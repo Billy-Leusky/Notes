@@ -2646,6 +2646,157 @@ $('#s-cpexp').onclick = () => {
   if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(() => download(f)); else download(f);
 };
 
+// ---------- Doigtés : diagrammes d'accords (guitare / piano) ----------
+// Notes de l'accord à partir de son suffixe (m7, sus4, add9, 7b9…) → intervalles en demi-tons
+function chordIntervals(rest) {
+  let q = String(rest || '').replace(/[()\s]/g, '').replace(/♭/g, 'b').replace(/♯/g, '#');
+  const iv = new Set([0]);
+  let third = 4, fifth = 7;
+  if (/^(m(?!aj)|min|-)/.test(q)) { third = 3; q = q.replace(/^(min|m|-)/, ''); }
+  if (/^(dim|°|o(?![a-z]))/.test(q)) { third = 3; fifth = 6; q = q.replace(/^(dim|°|o)/, ''); if (/^7/.test(q)) { iv.add(9); q = q.slice(1); } }
+  else if (/^(ø|m7b5)/.test(q)) { third = 3; fifth = 6; iv.add(10); q = q.replace(/^(ø7?|m7b5)/, ''); }
+  if (/^(aug|\+)/.test(q)) { fifth = 8; q = q.replace(/^(aug|\+)/, ''); }
+  if (/^5/.test(q) && !/^5\d/.test(q)) { third = null; q = q.slice(1); }
+  const ext = q.match(/^(maj|ma|M|Δ|△)?(13|11|9|7|6)/);
+  if (ext) {
+    const n = +ext[2], maj = !!ext[1];
+    if (n === 6) iv.add(9);
+    else { iv.add(maj ? 11 : 10); if (n >= 9) iv.add(2); if (n === 11) iv.add(5); if (n >= 13) iv.add(9); }
+    q = q.slice(ext[0].length);
+  } else if (/^(maj|M|Δ)$/.test(q)) { iv.add(11); q = ''; }
+  if (/^\/?6/.test(q)) { iv.add(9); q = q.replace(/^\/?6/, ''); }
+  let m;
+  while ((m = q.match(/(sus2|sus4|sus|add2|add9|add4|add11|b5|#5|b9|#9|#11|b13|2|4|9|11|13)/))) {
+    const t = m[1];
+    if (t === 'sus2') third = 2; else if (t === 'sus4' || t === 'sus') third = 5;
+    else if (t === 'add2' || t === 'add9' || t === '2' || t === '9') iv.add(2);
+    else if (t === 'add4' || t === 'add11' || t === '4' || t === '11') iv.add(5);
+    else if (t === 'b5') fifth = 6; else if (t === '#5') fifth = 8;
+    else if (t === 'b9') iv.add(1); else if (t === '#9') iv.add(3); else if (t === '#11') iv.add(6);
+    else if (t === 'b13') iv.add(8); else if (t === '13') iv.add(9);
+    q = q.replace(t, '');
+  }
+  if (third != null) iv.add(third);
+  iv.add(fifth);
+  return [...iv].sort((a, b) => a - b);
+}
+// Qualité « standard » pour retrouver une forme connue
+function chordQual(rest) {
+  const r = String(rest || '').replace(/[()\s]/g, '').replace(/♭/g, 'b').replace(/♯/g, '#').replace(/^min/, 'm').replace(/^-/, 'm').replace(/^(Δ|△|M(?=7|9|$)|ma(?=7|9))/, 'maj').replace(/^°/, 'dim').replace(/^ø7?/, 'm7b5').replace(/add2/, 'add9').replace(/^sus$/, 'sus4');
+  return r;
+}
+// Formes ouvertes (de la 6e corde grave à la 1re aiguë ; -1 = corde non jouée)
+const OPEN = {
+  'C': '-1,3,2,0,1,0', 'Cmaj7': '-1,3,2,0,0,0', 'C7': '-1,3,2,3,1,0', 'Cadd9': '-1,3,2,0,3,0', 'Csus4': '-1,3,3,0,1,1', 'Csus2': '-1,3,0,0,1,3', 'C6': '-1,3,2,2,1,0',
+  'D': '-1,-1,0,2,3,2', 'Dm': '-1,-1,0,2,3,1', 'D7': '-1,-1,0,2,1,2', 'Dmaj7': '-1,-1,0,2,2,2', 'Dm7': '-1,-1,0,2,1,1', 'Dsus4': '-1,-1,0,2,3,3', 'Dsus2': '-1,-1,0,2,3,0', 'D6': '-1,-1,0,2,0,2', 'Dadd9': '-1,-1,0,2,3,0', 'D5': '-1,-1,0,2,3,-1',
+  'E': '0,2,2,1,0,0', 'Em': '0,2,2,0,0,0', 'E7': '0,2,0,1,0,0', 'Em7': '0,2,2,0,3,0', 'Emaj7': '0,2,1,1,0,0', 'Esus4': '0,2,2,2,0,0', 'E5': '0,2,2,-1,-1,-1', 'Eadd9': '0,2,2,1,0,2', 'Em9': '0,2,0,0,0,2', 'E9': '0,2,0,1,0,2', 'E7sus4': '0,2,0,2,0,0',
+  'F': '1,3,3,2,1,1', 'Fmaj7': '-1,-1,3,2,1,0', 'Fadd9': '-1,-1,3,2,1,3',
+  'G': '3,2,0,0,0,3', 'G7': '3,2,0,0,0,1', 'Gmaj7': '3,2,0,0,0,2', 'G6': '3,2,0,0,0,0', 'Gadd9': '3,-1,0,2,0,3', 'Gsus4': '3,3,0,0,1,3', 'Gsus2': '3,0,0,0,3,3', 'G5': '3,5,5,-1,-1,-1',
+  'A': '-1,0,2,2,2,0', 'Am': '-1,0,2,2,1,0', 'A7': '-1,0,2,0,2,0', 'Am7': '-1,0,2,0,1,0', 'Amaj7': '-1,0,2,1,2,0', 'Asus4': '-1,0,2,2,3,0', 'Asus2': '-1,0,2,2,0,0', 'A6': '-1,0,2,2,2,2', 'Aadd9': '-1,0,2,4,2,0', 'A7sus4': '-1,0,2,0,3,0', 'A5': '-1,0,2,2,-1,-1', 'Am9': '-1,0,5,5,0,0',
+  'B7': '-1,2,1,2,0,2',
+  // accords avec basse
+  'D/F#': '2,0,0,2,3,2', 'G/B': '-1,2,0,0,0,3', 'C/E': '0,3,2,0,1,0', 'C/G': '3,3,2,0,1,0', 'F/A': '-1,0,3,2,1,1', 'Am/G': '3,0,2,2,1,0', 'D/A': '-1,0,0,2,3,2', 'G/D': '-1,-1,0,0,0,3', 'Em/D': '-1,-1,0,0,0,0', 'A/C#': '-1,4,2,2,2,0', 'C/B': '-1,2,2,0,1,0', 'D/C': '-1,3,0,2,3,2', 'G/F#': '2,2,0,0,0,3', 'Em/G': '3,2,2,0,0,0',
+};
+// Formes barrées : écarts par rapport à la case de la fondamentale (null = non jouée)
+const SHAPE_E = { '': [0, 2, 2, 1, 0, 0], m: [0, 2, 2, 0, 0, 0], '7': [0, 2, 0, 1, 0, 0], m7: [0, 2, 0, 0, 0, 0], maj7: [0, null, 1, 1, 0, null], sus4: [0, 2, 2, 2, 0, 0], '6': [0, 2, 2, 1, 2, 0], m6: [0, 2, 2, 0, 2, 0], dim: [0, 1, 2, 0, null, null], dim7: [0, 1, 2, 0, 2, 0], aug: [0, 3, 2, 1, 1, 0], '9': [0, 2, 0, 1, 0, 2], add9: [0, 2, 2, 1, 0, 2], m9: [0, 2, 0, 0, 0, 2], '7sus4': [0, 2, 0, 2, 0, 0], m7b5: [0, 1, 0, 0, null, null], '5': [0, 2, 2, null, null, null] };
+const SHAPE_A = { '': [null, 0, 2, 2, 2, 0], m: [null, 0, 2, 2, 1, 0], '7': [null, 0, 2, 0, 2, 0], m7: [null, 0, 2, 0, 1, 0], maj7: [null, 0, 2, 1, 2, 0], sus4: [null, 0, 2, 2, 3, 0], sus2: [null, 0, 2, 2, 0, 0], '6': [null, 0, 2, 2, 2, 2], m6: [null, 0, 2, 2, 1, 2], dim: [null, 0, 1, 2, 1, null], dim7: [null, 0, 1, 2, 1, 2], aug: [null, 0, 3, 2, 2, 1], '9': [null, 0, -1, 0, 0, 0], add9: [null, 0, 2, 4, 2, 0], m9: [null, 0, -2, 0, 0, null], '7sus4': [null, 0, 2, 0, 3, 0], m7b5: [null, 0, 1, 0, 1, null], '5': [null, 0, 2, 2, null, null], madd9: [null, 0, 2, 4, 1, 0], m11: [null, 0, 0, 0, 1, 0], maj9: [null, 0, -1, 1, 0, null], '13': [null, 0, -1, 0, 2, 2] };
+const OPEN_STR = [4, 9, 2, 7, 11, 4];
+const SHARP_EN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+// Recherche automatique d'un doigté (accords rares) : toutes les notes, 4 cases d'écart au plus
+function searchVoicing(root, iv, bass) {
+  const tones = new Set(iv.map(i => (root + i) % 12)), low = bass != null ? bass : root;
+  const allowed = new Set([...tones, low]);
+  let best = null;
+  for (let base = 0; base <= 9; base++) {
+    const opts = OPEN_STR.map(s => { const o = [-1]; for (let f = base === 0 ? 0 : base; f <= base + 3; f++) if (allowed.has((s + f) % 12)) o.push(f); if (base > 0 && allowed.has(s)) o.push(0); return [...new Set(o)]; });
+    const cur = [];
+    const rec = i => {
+      if (i === 6) {
+        const pl = cur.map((f, k) => f < 0 ? null : (OPEN_STR[k] + f) % 12);
+        const first = pl.findIndex(x => x != null); if (first < 0 || pl[first] !== low) return;
+        if (cur.slice(first).some(f => f < 0)) return; // pas de corde étouffée au milieu
+        const got = new Set(pl.filter(x => x != null)); if ([...tones].some(t => !got.has(t) && !(t === (root + 7) % 12 && tones.size > 3))) return;
+        const fr = cur.filter(f => f > 0), span = fr.length ? Math.max(...fr) - Math.min(...fr) : 0; if (span > 3) return;
+        const fingers = fr.length - Math.max(0, fr.filter(f => f === Math.min(...fr)).length - 1); if (fingers > 4) return;
+        const opens = cur.filter(f => f === 0).length, mx = fr.length ? Math.max(...fr) : 0;
+        const score = (6 - first) * 3 - span * 1.5 - (fr.length ? Math.min(...fr) : 0) * 0.8 + opens * 0.5 - (opens && mx > 4 ? 3 : 0);
+        if (!best || score > best.score) best = { score, f: cur.slice() };
+        return;
+      }
+      for (const f of opts[i]) { cur.push(f); rec(i + 1); cur.pop(); }
+    };
+    rec(0);
+  }
+  return best ? best.f : null;
+}
+function guitarVoicing(ch) {
+  const c = parseChord(ch); if (!c) return null;
+  const q = chordQual(c.rest), name = SHARP_EN[c.root] + q, flat = ROOTS[c.root] + q;
+  const bassN = c.bass != null ? SHARP_EN[c.bass] : '';
+  const key = n => c.bass != null ? n + '/' + bassN : n;
+  for (const n of [name, flat]) if (OPEN[key(n)]) return OPEN[key(n)].split(',').map(Number);
+  if (c.bass == null || c.bass === c.root) {
+    for (const n of [name, flat]) if (OPEN[n]) return OPEN[n].split(',').map(Number);
+    const e = SHAPE_E[q], a = SHAPE_A[q];
+    const rE = (c.root - 4 + 12) % 12, rA0 = (c.root - 9 + 12) % 12;
+    const rA = a && rA0 + Math.min(...a.filter(o => o != null)) < 0 ? rA0 + 12 : rA0; // forme qui descendrait sous le sillet
+    const mk = (sh, r) => sh.map(o => o == null ? -1 : r + o);
+    if (e && a) return rA < rE ? mk(a, rA) : mk(e, rE);
+    if (e) return mk(e, rE); if (a) return mk(a, rA);
+  }
+  return searchVoicing(c.root, chordIntervals(c.rest), c.bass);
+}
+function guitarSVG(fr) {
+  const W = 104, H = 128, x0 = 17, y0 = 26, dx = 14, dy = 19, fretsN = 5;
+  const played = fr.filter(f => f > 0), mx = played.length ? Math.max(...played) : 0, mn = played.length ? Math.min(...played) : 0;
+  const start = mx <= 5 ? 1 : mn;
+  let s = `<svg viewBox="0 0 ${W} ${H}" class="gdg">`;
+  for (let i = 0; i < 6; i++) s += `<line x1="${x0 + i * dx}" y1="${y0}" x2="${x0 + i * dx}" y2="${y0 + fretsN * dy}"/>`;
+  for (let j = 0; j <= fretsN; j++) s += `<line x1="${x0}" y1="${y0 + j * dy}" x2="${x0 + 5 * dx}" y2="${y0 + j * dy}"${j === 0 && start === 1 ? ' class="nut"' : ''}/>`;
+  if (start > 1) s += `<text x="${x0 - 9}" y="${y0 + dy * 0.68}" class="fn">${start}</text>`;
+  fr.forEach((f, i) => { const x = x0 + i * dx; if (f < 0) s += `<text x="${x}" y="${y0 - 7}" class="mk">×</text>`; else if (f === 0) s += `<circle cx="${x}" cy="${y0 - 11}" r="4" class="op"/>`; });
+  // barré : la plus basse corde jouée est appuyée à la case la plus basse
+  const first = fr.findIndex(f => f >= 0);
+  let barre = null;
+  if (mn > 0 && fr[first] === mn && fr.filter(f => f === mn).length >= 2) { let last = 5; while (fr[last] !== mn) last--; if (last > first && fr.slice(first, last + 1).every(f => f >= mn)) barre = [first, last]; }
+  if (barre) { const y = y0 + (mn - start + 0.5) * dy; s += `<rect x="${x0 + barre[0] * dx - 6}" y="${y - 6}" width="${(barre[1] - barre[0]) * dx + 12}" height="12" rx="6" class="fd"/>`; }
+  fr.forEach((f, i) => { if (f > 0 && !(barre && f === mn && i >= barre[0] && i <= barre[1])) s += `<circle cx="${x0 + i * dx}" cy="${y0 + (f - start + 0.5) * dy}" r="5.6" class="fd"/>`; });
+  return s + '</svg>';
+}
+function pianoSVG(ch) {
+  const c = parseChord(ch); if (!c) return '';
+  const iv = chordIntervals(c.rest), keys = new Map();
+  // la basse éventuelle à gauche, puis l'accord à partir de la fondamentale, au-dessus de la basse
+  if (c.bass != null && c.bass !== c.root) { keys.set(c.bass, 'b'); iv.forEach(i => { let m = c.root + i; while (m <= c.bass) m += 12; keys.set(m, 'k'); }); }
+  else iv.forEach(i => keys.set(c.root + i, 'k'));
+  const WK = [0, 2, 4, 5, 7, 9, 11], BK = [[1, 0], [3, 1], [6, 3], [8, 4], [10, 5]];
+  const ww = 9, H = 50, oct = Math.max(...keys.keys()) >= 24 ? 3 : 2, W = ww * 7 * oct;
+  const cl = m => keys.has(m) ? ' ' + keys.get(m) : '';
+  let s = `<svg viewBox="-1 -1 ${W + 2} ${H + 2}" class="pdg">`;
+  for (let o = 0; o < oct; o++) WK.forEach((p, i) => { s += `<rect x="${(o * 7 + i) * ww}" y="0" width="${ww}" height="${H}" class="w${cl(o * 12 + p)}"/>`; });
+  for (let o = 0; o < oct; o++) BK.forEach(([p, i]) => { s += `<rect x="${(o * 7 + i) * ww + ww * 0.65}" y="0" width="${ww * 0.7}" height="${H * 0.6}" class="bk${cl(o * 12 + p)}"/>`; });
+  return s + '</svg>';
+}
+// Accords distincts de la fiche, dans l'ordre d'apparition, transposés
+function renderDiagrams(text, opts) {
+  const { semis = 0, flats = false, inst = 'guitar' } = opts || {};
+  const doc = parseChordPro(text), seen = new Map();
+  for (const s of doc.sections) for (const l of s.lines) if (l.segs) for (const x of l.segs) if (x.chord) {
+    const c = parseChord(x.chord); if (!c) continue;
+    const tc = SHARP_EN[((c.root + semis) % 12 + 12) % 12] + c.rest + (c.bass != null ? '/' + SHARP_EN[((c.bass + semis) % 12 + 12) % 12] : '');
+    const label = showChord(x.chord, semis, flats);
+    if (!seen.has(label)) seen.set(label, tc);
+  }
+  if (!seen.size) return '<p class="empty-st">Aucun accord dans la fiche.</p>';
+  const cells = [...seen].map(([label, tc]) => {
+    let fig = '';
+    if (inst === 'piano') fig = pianoSVG(tc);
+    else { const v = guitarVoicing(tc); fig = v ? guitarSVG(v) : '<div class="nodg">?</div>'; }
+    return `<figure class="dg"><figcaption>${esc(label)}</figcaption>${fig}</figure>`;
+  });
+  return `<div class="dgs ${inst}">${cells.join('')}</div>`;
+}
+
 // ---------- Affichage ----------
 function cpState(t) {
   const song = songs.get(t.id), it = t.item ? items.get(t.item) : null;
@@ -2674,11 +2825,15 @@ function renderChords(t) {
   document.querySelectorAll('#chords [data-nt]').forEach(b => b.classList.toggle('on', b.dataset.nt === notation));
   $('#cp-out').style.setProperty('--cpfs', pref('cpSize', '17') + 'px');
   $('#cp-editbtn').classList.toggle('hidden', !canEdit(st.song.team));
-  html($('#cp-out'), renderChordPro(st.song.chordpro || '', { semis: st.semis, flats: st.flats, mode }));
+  const inst = pref('dgInst', 'guitar');
+  document.querySelectorAll('#chords [data-inst]').forEach(b => b.classList.toggle('on', b.dataset.inst === inst));
+  $('#cp-inst').classList.toggle('hidden', mode !== 'diag');
+  html($('#cp-out'), mode === 'diag' ? renderDiagrams(st.song.chordpro || '', { semis: st.semis, flats: st.flats, inst }) : renderChordPro(st.song.chordpro || '', { semis: st.semis, flats: st.flats, mode }));
 }
 $('#chords').addEventListener('click', e => {
   const b = e.target.closest('button'); const t = topNav(); if (!b || !t || t.v !== 'chords') return;
   if (b.dataset.cpmode) setPref('cpMode', b.dataset.cpmode);
+  else if (b.dataset.inst) setPref('dgInst', b.dataset.inst);
   else if (b.dataset.tr) t.tr = (t.tr || 0) + +b.dataset.tr;
   else if (b.dataset.capo) t.capo = Math.max(0, Math.min(11, (t.capo || 0) + +b.dataset.capo));
   else if (b.dataset.nt) { notation = b.dataset.nt; setPref('notation', notation); }
@@ -2755,7 +2910,10 @@ function drawStageCp(set, it, song) {
   $('#st-speed').textContent = pref('stageSpeed', '3');
   $('#st-auto').classList.toggle('on', stageAuto);
   const st = cpState({ id: song.id, item: it.id });
-  html($('#st-cp'), renderChordPro(song.chordpro, { semis: st.semis, flats: st.flats, mode }));
+  const inst = pref('dgInst', 'guitar');
+  document.querySelectorAll('#st-cptools [data-inst]').forEach(b => b.classList.toggle('on', b.dataset.inst === inst));
+  $('#st-inst').classList.toggle('hidden', mode !== 'diag');
+  html($('#st-cp'), mode === 'diag' ? renderDiagrams(song.chordpro, { semis: st.semis, flats: st.flats, inst }) : renderChordPro(song.chordpro, { semis: st.semis, flats: st.flats, mode }));
 }
 // Défilement automatique (vitesse 1 à 10)
 function stageScroll(on) {
@@ -2781,6 +2939,7 @@ $('#st-auto').onclick = () => stageScroll(!stageAuto);
 $('#st-cptools').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.scm) setPref('stageCpMode', b.dataset.scm);
+  else if (b.dataset.inst) setPref('dgInst', b.dataset.inst);
   else if (b.dataset.sfs) setPref('stageCpSize', String(Math.max(14, Math.min(40, +pref('stageCpSize', '22') + 2 * b.dataset.sfs))));
   else if (b.dataset.ssp) setPref('stageSpeed', String(Math.max(1, Math.min(10, +pref('stageSpeed', '3') + +b.dataset.ssp))));
   else return;

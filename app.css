@@ -439,3 +439,24 @@ textarea.fld{resize:vertical;line-height:1.4}
 .sheet .report em{color:var(--mute);font-style:normal}
 .cpout .wd{display:inline-flex;white-space:nowrap;vertical-align:bottom}
 .cpout .sg .c:empty{padding-right:0}
+/* Doigtés (diagrammes d'accords) */
+.dgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--cpfs) * 5.4),1fr));gap:10px 8px;margin:12px 0}
+.dgs.piano{grid-template-columns:repeat(auto-fill,minmax(calc(var(--cpfs) * 8),1fr))}
+.dg{margin:0;display:flex;flex-direction:column;align-items:center;padding:8px 4px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.dg figcaption{font-weight:700;font-size:1.05em;margin-bottom:2px;color:var(--ink)}
+.dg svg{width:100%;height:auto;display:block}
+.gdg line{stroke:var(--mute);stroke-width:1}
+.gdg line.nut{stroke:var(--ink);stroke-width:4}
+.gdg .fd{fill:var(--acc)}
+.gdg .op{fill:none;stroke:var(--ink);stroke-width:1.4}
+.gdg text{fill:var(--ink);font:600 11px system-ui,sans-serif;text-anchor:middle}
+.gdg text.fn{text-anchor:end;font-size:10px}
+.pdg rect{stroke:#555;stroke-width:.7}
+.pdg .w{fill:#fff}.pdg .bk{fill:#222}
+.pdg .k{fill:var(--acc)}.pdg .b{fill:#3b82f6}
+.nodg{font-size:2em;color:var(--mute);padding:20px}
+#stage .stcp .dg{background:#1c1c1e;border-color:#333}
+#stage .stcp .dg figcaption{color:#fff}
+#stage .stcp .gdg line{stroke:#888}#stage .stcp .gdg line.nut{stroke:#eee}
+#stage .stcp .gdg text{fill:#eee}#stage .stcp .gdg .op{stroke:#eee}
+#stage .stcp .gdg .fd,#stage .stcp .pdg .k{fill:#ffa45c}
