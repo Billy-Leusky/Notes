@@ -696,3 +696,7 @@ input[type=date].fld,.fld[type=date]{min-height:40px}
 /* changement de chant : glissement doux */
 .stmain{transition:opacity .18s,transform .18s var(--ease)}
 .stmain.fade{opacity:0;transform:translateY(8px)}
+#body ol{padding-left:24px;margin:4px 0}
+#body li{margin:2px 0}
+#body a{color:var(--acc);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;cursor:pointer}
+#body b{font-weight:650}

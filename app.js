@@ -189,6 +189,9 @@ $('.tools').addEventListener('click', e => {
 body.addEventListener('click', e => {
   const cb = e.target.closest('.cb');
   if (cb) { cb.classList.toggle('on'); sched(); }
+  // liens (ex. vidéo YouTube) : s'ouvrent au toucher
+  const a = e.target.closest('a[href]');
+  if (a && /^https?:/i.test(a.getAttribute('href'))) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); }
 });
 // Lecteurs audio (notes, fiches de chant, chants d'un set)
 const recChanged = cont => { sched(); save(); };
