@@ -482,3 +482,5 @@ textarea.fld{resize:vertical;line-height:1.4}
 #stage .stcp .ms.rs::before,#stage .stcp .ms.re::after{color:#ddd}
 #stage .stcp .estn{color:#888}
 .cpout .ms.rs b:first-child{padding-left:.85em}.cpout .ms.re b:last-child{padding-right:.85em}
+.updbar{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));z-index:20;display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--acc);color:#fff;padding:10px 12px 10px 16px;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);font-weight:600;font-size:15px}
+.updbar button{background:#fff;color:var(--acc);border:0;border-radius:10px;padding:8px 12px;font-weight:700}

@@ -1962,6 +1962,30 @@ $('#set-share').onclick = () => {
 // L'app elle-même est gardée sur l'appareil : elle s'ouvre même sans réseau. Les modifications
 // faites hors ligne sont envoyées au retour du réseau.
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(e => console.warn('hors ligne indisponible', e));
+// Nouvelle version en ligne ? (l'app installée sur l'écran d'accueil peut rester ouverte des jours)
+const APP_V = +((document.querySelector('.ver') || {}).textContent || '').replace(/\D/g, '') || 0;
+let lastCheck = 0;
+async function checkUpdate() {
+  if (!/^https?:$/.test(location.protocol) || !navigator.onLine || Date.now() - lastCheck < 60000 || document.querySelector('.updbar')) return;
+  lastCheck = Date.now();
+  try {
+    const t = await (await fetch('index.html?check=' + Date.now(), { cache: 'no-store' })).text();
+    const v = +((t.match(/· v(\d+)/) || [])[1] || 0);
+    if (v > APP_V) {
+      const bar = document.createElement('div'); bar.className = 'updbar';
+      bar.innerHTML = `<span>Nouvelle version disponible (v${v})</span><button type="button">Mettre à jour</button>`;
+      bar.querySelector('button').onclick = async () => {
+        try { const r = await navigator.serviceWorker.getRegistration(); if (r) await r.update(); } catch (e) {}
+        location.reload();
+      };
+      document.body.append(bar);
+    }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+addEventListener('online', checkUpdate);
+setInterval(checkUpdate, 15 * 60000);
+setTimeout(checkUpdate, 3000);
 
 
 // =====================================================================
