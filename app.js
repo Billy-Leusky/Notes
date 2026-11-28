@@ -2475,11 +2475,11 @@ const isHeading = line => /^\s*(\d+\s*(er|ere|re|e|ème|eme|nd|rd|th|st)?\s+)?(i
 // Lecture d'un texte ChordPro → { meta, sections: [{ label, name, lines }] }
 function parseChordPro(text) {
   const meta = {}, sections = [];
-  let sec = null, verseN = 0, raw = false;
+  let sec = null, verseN = 0, raw = false, at = -1;
   const open = (name, env) => {
     const so = sectionOf(name, env);
     if (so && so.t === 'C' && !so.n) so.n = ++verseN; else if (so && so.t === 'C') verseN = so.n;
-    sec = { label: so ? so.t + (so.n || '') : null, name: name || '', lines: [] };
+    sec = { label: so ? so.t + (so.n || '') : null, name: name || '', lines: [], at };
     sections.push(sec);
   };
   const push = l => { if (!sec) { sec = { label: null, name: '', lines: [] }; sections.push(sec); } sec.lines.push(l); };
@@ -2489,6 +2489,7 @@ function parseChordPro(text) {
     if (m2) lines.push(m2[1], m2[2]); else lines.push(l);
   }
   for (const line of lines) {
+    at++;
     const d = line.trim().match(/^\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}$/i);
     if (d) {
       const k = d[1].toLowerCase(); let v = (d[2] || '').trim();
@@ -2501,13 +2502,15 @@ function parseChordPro(text) {
       else if (k === 'time') meta.time = v;
       else if (k === 'capo') meta.capo = v;
       else if (/^(start_of_|so)(verse|chorus|bridge|v|c|b)$/.test(k)) { const env = { v: 'verse', c: 'chorus', b: 'bridge' }[k.replace(/^(start_of_|so)/, '')] || k.replace(/^(start_of_|so)/, ''); open(v || { verse: 'Couplet', chorus: 'Refrain', bridge: 'Pont' }[env], env); }
-      else if (/^(start_of_|so)(tab|grid|t|g)$/.test(k)) raw = true;
+      else if (/^(start_of_|so)(tab|t)$/.test(k)) raw = true;
+      else if (/^(start_of_|so)(grid|g)$/.test(k)) raw = 'grid';
       else if (/^(end_of_|eo)(tab|grid|t|g)$/.test(k)) raw = false;
       else if (/^(end_of_|eo)/.test(k)) sec = null;
       else if (['comment', 'c', 'comment_italic', 'ci', 'comment_box', 'cb', 'highlight'].includes(k)) { if (isHeading(v) || sectionOf(v)) open(v.replace(/:\s*$/, '')); else push({ type: 'cm', text: v }); }
       else if (k === 'chorus') push({ type: 'cm', text: '(Refrain)' });
       continue;
     }
+    if (raw === 'grid') { if (line.trim()) push({ type: 'grid', text: line }); continue; }
     if (raw) { push({ type: 'raw', text: line }); continue; }
     if (/^\s*#/.test(line)) continue; // commentaire ChordPro
     if (isHeading(line) && !/\[/.test(line)) { open(line.trim().replace(/:\s*$/, '')); continue; }
@@ -2519,7 +2522,66 @@ function parseChordPro(text) {
   }
   // lignes vides en trop au début / à la fin de chaque section
   for (const s2 of sections) { while (s2.lines[0] && s2.lines[0].type === 'blank') s2.lines.shift(); while (s2.lines.length && s2.lines[s2.lines.length - 1].type === 'blank') s2.lines.pop(); }
-  return { meta, sections: sections.filter(x => x.lines.length || x.label) };
+  return { meta, sections: sections.filter(x => x.lines.length || x.label), src: lines };
+}
+// ---------- Mesures ----------
+// Ligne de grille ChordPro : « |: G . . . | D . Em . | % | C . . . :| x2 »
+// | barre de mesure, |: et :| reprises, « . » ou « / » = le temps continue, % = mesure répétée
+const REP_RE = /^\(?\s*[x×]\s*(\d+)\s*\)?$/i;
+function parseGridLine(t) {
+  const toks = String(t).match(/:?\|{1,2}[:.]?|[^\s|]+/g) || [];
+  const row = { measures: [], rep: '' };
+  const hasBars = toks.some(x => x.includes('|'));
+  let cur = null;
+  const close = () => { if (cur && (cur.groups.length || cur.sim)) row.measures.push(cur); cur = null; };
+  const fresh = () => ({ groups: [], sim: false, rs: false, re: false });
+  for (let i = 0; i < toks.length; i++) {
+    let tk = toks[i];
+    if (/\|/.test(tk)) {
+      if (tk.startsWith(':')) { if (cur && (cur.groups.length || cur.sim)) cur.re = true; else if (row.measures.length) row.measures[row.measures.length - 1].re = true; }
+      close(); cur = fresh(); if (tk.endsWith(':')) cur.rs = true;
+      continue;
+    }
+    const r = tk.match(REP_RE); if (r) { row.rep = '×' + r[1]; continue; }
+    if (!cur) cur = fresh();
+    if (/^[./\-–]+$/.test(tk)) { for (let k = 0; k < tk.length; k++) { if (cur.groups.length) cur.groups[cur.groups.length - 1].n++; else cur.groups.push({ chord: null, n: 1 }); } continue; }
+    if (tk === '%') { cur.sim = true; continue; }
+    if (parseChord(tk)) { cur.groups.push({ chord: tk, n: 1 }); if (!hasBars) close(); continue; }
+  }
+  close();
+  return row;
+}
+// Sans grille écrite : estimation, un accord = une mesure, une ligne de paroles = une ligne de grille
+function autoRows(sec) {
+  const rows = [];
+  for (const l of sec.lines) {
+    if (l.type !== 'ly') continue;
+    const txt = l.segs.map(x => x.text).join('').trim(), r = txt.match(REP_RE);
+    if (r && rows.length && !l.segs.some(x => x.chord)) { rows[rows.length - 1].rep = '×' + r[1]; continue; }
+    const ch = l.segs.filter(x => x.chord).map(x => x.chord);
+    if (!ch.length) continue;
+    const ms = ch.map(c => ({ groups: [{ chord: c, n: 1 }] })), last = rows[rows.length - 1];
+    // lignes courtes regroupées par 4 mesures
+    if (last && !last.rep && last.measures.length + ms.length <= 4) last.measures.push(...ms);
+    else rows.push({ measures: ms, rep: '' });
+  }
+  return rows;
+}
+function barsHTML(rows, C, est) {
+  return rows.map(r => `<div class="brow"><div class="bars${est ? ' est' : ''}">${r.measures.map(m => `<span class="ms${m.rs ? ' rs' : ''}${m.re ? ' re' : ''}">${m.sim ? '<i class="sim">%</i>' : m.groups.map(g => `<b style="flex-grow:${g.n}">${g.chord ? C(g.chord) : '<i>·</i>'}</b>`).join('')}</span>`).join('')}</div>${r.rep ? `<em class="rep">${esc(r.rep)}</em>` : ''}</div>`).join('');
+}
+// Ajoute une grille de mesures (à préciser) dans chaque section qui n'en a pas encore
+function addGrids(text, sig) {
+  const doc = parseChordPro(text), beats = beatsOf(sig), ins = new Map();
+  for (const sct of doc.sections) {
+    if (sct.at < 0 || sct.lines.some(l => l.type === 'grid')) continue;
+    const rows = autoRows(sct); if (!rows.length) continue;
+    ins.set(sct.at, ['{start_of_grid}', ...rows.map(r => '| ' + r.measures.map(m => m.groups[0].chord + ' .'.repeat(beats - 1)).join(' | ') + ' |' + (r.rep ? ' x' + r.rep.slice(1) : '')), '{end_of_grid}']);
+  }
+  if (!ins.size) return null;
+  const out = [];
+  doc.src.forEach((l, i) => { out.push(l); if (ins.has(i)) out.push(...ins.get(i)); });
+  return out.join('\n');
 }
 // Texte « accords au-dessus des paroles » → ChordPro (pour les fichiers qui ne sont pas en ChordPro)
 const isChordToken = w => /^[(|]*$/.test(w) || (parseChord(w.replace(/[()|]/g, '')) && /^[A-GDRMFSL][^\s]*$/.test(w) && w.replace(/[()|]/g, '').length <= 12 && !/^(La|Le|Les|Si|Sa|Mi|Do|Fa|Re|De|Des|Du|Sol)[a-zàâäéèêëïîôöùûüç]{2,}$/.test(w));
@@ -2548,13 +2610,21 @@ function renderChordPro(text, opts) {
   if (!doc.sections.length) return '<p class="empty-st">Pas encore de paroles ni d\'accords.</p>';
   const head = s => s.label || s.name ? `<div class="sec">${s.label ? `<span class="pill" style="--c:${secColor(s.label.replace(/\d+$/, ''))}">${esc(s.label)}</span>` : ''}${s.name ? `<span class="sn">${esc(s.name)}</span>` : ''}</div>` : '';
   const C = ch => esc(showChord(ch, semis, flats));
-  return doc.sections.map(s => {
+  let est = false;
+  const body = doc.sections.map(s => {
+    const grid = s.lines.filter(l => l.type === 'grid').map(l => parseGridLine(l.text)).filter(r => r.measures.length || r.rep);
     if (mode === 'grid') {
-      const rows = s.lines.filter(l => l.type === 'ly').map(l => l.segs.filter(x => x.chord).map(x => x.chord)).filter(r => r.length);
+      if (grid.length) return head(s) + barsHTML(grid, C, false);
+      const rows = autoRows(s);
       if (!rows.length && !s.label) return '';
-      return head(s) + (rows.length ? rows.map(r => `<div class="gl">${r.map(ch => `<b>${C(ch)}</b>`).join('')}</div>`).join('') : '<div class="cm">(sans accords)</div>');
+      if (rows.length) est = true;
+      return head(s) + (rows.length ? barsHTML(rows, C, true) : '<div class="cm">(sans accords)</div>');
     }
+    // en mode paroles, la grille écrite s'affiche pour les parties sans paroles accordées (intro, pont instrumental…)
+    const lyr = s.lines.some(l => l.type === 'ly' && l.segs.some(x => x.chord));
+    let gridDone = false;
     return head(s) + s.lines.map(l => {
+      if (l.type === 'grid') { if (lyr || gridDone) return ''; gridDone = true; return barsHTML(grid, C, false); }
       if (l.type === 'blank') return '<div class="ln"></div>';
       if (l.type === 'cm') return `<div class="cm">${esc(l.text)}</div>`;
       if (l.type === 'raw') return `<div class="raw">${esc(l.text)}</div>`;
@@ -2576,6 +2646,7 @@ function renderChordPro(text, opts) {
       return `<div class="ln">${words.map(ws => ws.length > 1 ? `<span class="wd">${ws.map(sg).join('')}</span>` : sg(ws[0])).join('')}</div>`;
     }).join('');
   }).join('');
+  return (est ? `<p class="estn">${opts && opts.estNote || 'Durées estimées : 1 accord = 1 mesure.'}</p>` : '') + body;
 }
 
 // ---------- Fiche du chant : bloc « Paroles et accords » ----------
@@ -2825,6 +2896,8 @@ function renderChords(t) {
   document.querySelectorAll('#chords [data-nt]').forEach(b => b.classList.toggle('on', b.dataset.nt === notation));
   $('#cp-out').style.setProperty('--cpfs', pref('cpSize', '17') + 'px');
   $('#cp-editbtn').classList.toggle('hidden', !canEdit(st.song.team));
+  const missing = mode === 'grid' && canEdit(st.song.team) && parseChordPro(st.song.chordpro || '').sections.some(x => !x.lines.some(l => l.type === 'grid') && autoRows(x).length && x.at >= 0);
+  $('#cp-bars').classList.toggle('hidden', !missing);
   const inst = pref('dgInst', 'guitar');
   document.querySelectorAll('#chords [data-inst]').forEach(b => b.classList.toggle('on', b.dataset.inst === inst));
   $('#cp-inst').classList.toggle('hidden', mode !== 'diag');
@@ -2839,6 +2912,12 @@ $('#chords').addEventListener('click', e => {
   else if (b.dataset.nt) { notation = b.dataset.nt; setPref('notation', notation); }
   else if (b.dataset.fs) setPref('cpSize', String(Math.max(12, Math.min(34, +pref('cpSize', '17') + 2 * b.dataset.fs))));
   else if (b.id === 'cp-editbtn') return go('cpedit', { id: t.id });
+  else if (b.id === 'cp-bars') {
+    const s = songs.get(t.id), nt = addGrids(s.chordpro || '', s.sig); if (!nt) return;
+    edit('song', s, { chordpro: nt });
+    toast('Mesures ajoutées : corrige-les dans l\'éditeur (un point = un temps de plus).', 6000);
+    return go('cpedit', { id: t.id });
+  }
   else return;
   render();
 });
@@ -2861,7 +2940,7 @@ function renderCpEdit(t) {
   const degs = i0 == null ? [] : minor ? [[0, 'm'], [3, ''], [5, 'm'], [7, 'm'], [8, ''], [10, ''], [7, '']] : [[0, ''], [2, 'm'], [4, 'm'], [5, ''], [7, ''], [9, 'm'], [7, '7']];
   const N = NAMES.en[useFlats(k) ? 'f' : 's'].map(x => x.replace('♯', '#').replace('♭', 'b'));
   const chords = [...new Set(degs.map(([d, q]) => N[(i0 + d) % 12] + q))];
-  html($('#cpe-chords'), '<button class="chb" data-ins="[]" type="button">[ ]</button>' + chords.map(c => `<button class="chb" data-ins="[${c}]" type="button">${esc(showChord(c, 0, useFlats(k)))}</button>`).join(''));
+  html($('#cpe-chords'), '<button class="chb" data-ins="[]" type="button">[ ]</button><button class="chb" data-ins=" | " type="button">|</button><button class="chb" data-ins=" ." type="button">·</button><button class="chb" data-grid="1" type="button">Grille</button>' + chords.map(c => `<button class="chb" data-ins="[${c}]" type="button">${esc(showChord(c, 0, useFlats(k)))}</button>`).join(''));
   if (t.focus) { t.focus = false; setTimeout(() => $('#cp-text').focus(), 60); }
 }
 $('#cp-text').addEventListener('input', () => { const t = topNav(); const s = t && songs.get(t.id); if (s) edit('song', s, { chordpro: $('#cp-text').value }); });
@@ -2876,6 +2955,7 @@ $('.cpkeys').addEventListener('pointerdown', e => { if (e.target.closest('button
 $('.cpkeys').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.ins) { insertCp(b.dataset.ins, b.dataset.ins === '[]' ? 1 : 0); return; }
+  if (b.dataset.grid) { const ta = $('#cp-text'), before = ta.value.slice(0, ta.selectionStart || 0); insertCp(`${before && !before.endsWith('\n') ? '\n' : ''}{start_of_grid}\n|  |\n{end_of_grid}\n`, '  |\n{end_of_grid}\n'.length - 1); return; }
   const sec = SEC_INS.find(x => x[0] === b.dataset.sec); if (!sec) return;
   const ta = $('#cp-text'), before = ta.value.slice(0, ta.selectionStart || 0);
   const nl = before && !before.endsWith('\n') ? '\n' : '';
