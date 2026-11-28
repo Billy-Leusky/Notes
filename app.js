@@ -957,9 +957,9 @@ function keySheet(k, onPick, inherit) {
 
 // ---------- Structures ----------
 const SEC = {
-  I: ['Intro', '#6e6e78'], C: ['Couplet', '#2f6fe0'], PR: ['Pré-refrain', '#0b8a8a'], R: ['Refrain', '#dd5f12'],
-  P: ['Pont', '#7c4ddb'], Inst: ['Instrumental', '#15803d'], Int: ['Interlude', '#5b8a12'], Tag: ['Tag', '#c42a71'],
-  Vamp: ['Vamp', '#a36f05'], Fin: ['Fin', '#3f4b5c']
+  I: ['Intro', '#7d7266'], C: ['Couplet', '#3b5f9a'], PR: ['Pré-refrain', '#2f7d78'], R: ['Refrain', '#a8742f'],
+  P: ['Pont', '#7a4a86'], Inst: ['Instrumental', '#4f7a3a'], Int: ['Interlude', '#6f7d2e'], Tag: ['Tag', '#a33b5c'],
+  Vamp: ['Vamp', '#b0852a'], Fin: ['Fin', '#4a3b2e']
 };
 const ALIAS = { intro: 'I', i: 'I', couplet: 'C', c: 'C', v: 'C', pr: 'PR', prerefrain: 'PR', refrain: 'R', r: 'R', ch: 'R', pont: 'P', p: 'P', b: 'P', bridge: 'P',
   inst: 'Inst', instrumental: 'Inst', solo: 'Inst', int: 'Int', interlude: 'Int', tag: 'Tag', vamp: 'Vamp', fin: 'Fin', f: 'Fin', outro: 'Fin', o: 'Fin', end: 'Fin' };
