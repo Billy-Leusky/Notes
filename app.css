@@ -411,3 +411,24 @@ textarea.fld{resize:vertical;line-height:1.4}
 .cphelp{font-size:13px}
 .cpout .ln.co{display:flex;flex-wrap:wrap;gap:.2em 1.1em}
 .cpout .ln.co .c{font-weight:700;color:var(--acc)}
+
+/* ---------- Accords en mode scène ---------- */
+.stcptools{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:4px 12px 8px}
+.stcptools .seg.small{border-color:#333}
+.stcptools .seg.small button{background:#1c1c1e;color:#ddd}
+.stcptools .seg.small button.on{background:var(--acc);color:#fff}
+.stcptools .cpctl button{background:#1c1c1e;border-color:#333;color:#eee;width:auto;min-width:34px;padding:0 8px}
+.stcptools .cpctl b{color:#eee}
+.stcptools .auto.on{background:var(--acc);border-color:var(--acc);color:#fff}
+#stage.withcp .stmain{justify-content:flex-start;gap:8px;text-align:left}
+#stage.withcp #st-title{font-size:clamp(24px,5vw,40px);text-align:center}
+#stage.withcp .stkeyrow{justify-content:center}
+#stage.withcp .stkey{font-size:clamp(28px,6vw,52px)}
+#stage.withcp .stmeta,#stage.withcp .stline{text-align:center;font-size:16px}
+#stage.withcp .stpills .pill{font-size:15px;padding:4px 10px;border-radius:9px}
+#stage.withcp .stbeat{min-height:14px}
+#stage .stcp{--cpfs:22px;color:#f5f5f5;margin-top:6px;padding-bottom:45vh}
+#stage .stcp .sg .c,#stage .stcp .ln.co .c{color:#ffa45c}
+#stage .stcp .sec .sn{color:#aaa}
+#stage .stcp .cm{color:#999}
+#stage .stcp .gl b{background:#1c1c1e;border-color:#333;color:#fff}

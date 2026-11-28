@@ -1754,7 +1754,7 @@ function openStage(set, i = 0) {
   try { const d = document.documentElement; if (d.requestFullscreen && !document.fullscreenElement) d.requestFullscreen().catch(() => {}); } catch (e) {}
 }
 function closeStage() {
-  stageArmed = false;
+  stageArmed = false; stageScroll(false);
   if (M.src === 'stage') metroStop();
   keepAwake(false); stageLeave();
   try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {}
@@ -1783,6 +1783,7 @@ function renderStage(t) {
   $('#st-next').textContent = nx ? 'Ensuite : ' + itemTitle(nx) + (itemKey(nx) ? ' — ' + keyLabel(itemKey(nx)) : '') : 'Dernier chant du set';
   $('#st-prev').disabled = t.i === 0; $('#st-nextb').disabled = !nx;
   stageMetroSync();
+  drawStageCp(set, it, song);
   const team = !!(set.team && user && stageCh);
   $('#st-lead').classList.toggle('hidden', !(team && canEdit(set.team)));
   $('#st-lead').classList.toggle('on', stageLead);
@@ -1799,7 +1800,7 @@ function stageGo(d, abs) {
   const n = itemsOf(t.id).length; if (!n) return;
   const i = Math.max(0, Math.min(n - 1, abs != null ? abs : (t.i || 0) + d));
   if (i === t.i) return;
-  t.i = i;
+  t.i = i; stageScroll(false);
   const m = document.querySelector('.stmain'); m.classList.add('fade');
   setTimeout(() => { render(); m.classList.remove('fade'); m.scrollTop = 0; }, 120);
   if (stageLead && abs == null) stageSend();
@@ -2663,6 +2664,60 @@ $('#cpedit').addEventListener('click', e => {
   const b = e.target.closest('[data-cpe]'); const t = topNav(); if (!b || !t) return;
   t.prev = b.dataset.cpe === 'prev'; render();
 });
+
+
+// ---------- Paroles et accords en mode scène ----------
+// Bouton « Accords » : la grille (ou les paroles) du chant affiché, dans la tonalité du jour,
+// avec taille réglable et défilement automatique.
+let stageAuto = false, stageRaf = 0, stageLast = 0;
+function drawStageCp(set, it, song) {
+  const has = !!(song && clean(song.chordpro || ''));
+  const on = has && pref('stageCp', '1') === '1';
+  $('#st-cpbtn').classList.toggle('hidden', !has);
+  $('#st-cpbtn').classList.toggle('on', on);
+  $('#st-cptools').classList.toggle('hidden', !on);
+  $('#stage').classList.toggle('withcp', on);
+  $('#st-cp').classList.toggle('hidden', !on);
+  if (!on) { stageScroll(false); html($('#st-cp'), ''); return; }
+  const mode = pref('stageCpMode', 'lyrics');
+  document.querySelectorAll('[data-scm]').forEach(b => b.classList.toggle('on', b.dataset.scm === mode));
+  $('#st-cp').style.setProperty('--cpfs', pref('stageCpSize', '22') + 'px');
+  $('#st-speed').textContent = pref('stageSpeed', '3');
+  $('#st-auto').classList.toggle('on', stageAuto);
+  const st = cpState({ id: song.id, item: it.id });
+  html($('#st-cp'), renderChordPro(song.chordpro, { semis: st.semis, flats: st.flats, mode }));
+}
+// Défilement automatique (vitesse 1 à 10)
+function stageScroll(on) {
+  stageAuto = on; cancelAnimationFrame(stageRaf);
+  $('#st-auto').classList.toggle('on', on);
+  if (!on) return;
+  const m = document.querySelector('.stmain');
+  stageLast = performance.now();
+  let pos = m.scrollTop; // position exacte (le navigateur arrondit les petits pas à 0)
+  const step = now => {
+    if (!stageAuto) return;
+    const dt = Math.min(0.1, (now - stageLast) / 1000); stageLast = now;
+    if (Math.abs(m.scrollTop - pos) > 3) pos = m.scrollTop; // défilé à la main entre-temps
+    pos += dt * (+pref('stageSpeed', '3')) * 9;
+    m.scrollTop = pos;
+    if (m.scrollTop + m.clientHeight >= m.scrollHeight - 2) { stageScroll(false); return; }
+    stageRaf = requestAnimationFrame(step);
+  };
+  stageRaf = requestAnimationFrame(step);
+}
+$('#st-cpbtn').onclick = () => { setPref('stageCp', pref('stageCp', '1') === '1' ? '0' : '1'); render(); };
+$('#st-auto').onclick = () => stageScroll(!stageAuto);
+$('#st-cptools').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.scm) setPref('stageCpMode', b.dataset.scm);
+  else if (b.dataset.sfs) setPref('stageCpSize', String(Math.max(14, Math.min(40, +pref('stageCpSize', '22') + 2 * b.dataset.sfs))));
+  else if (b.dataset.ssp) setPref('stageSpeed', String(Math.max(1, Math.min(10, +pref('stageSpeed', '3') + +b.dataset.ssp))));
+  else return;
+  render();
+});
+// Toucher le texte met le défilement en pause ; changer de chant ou quitter l'arrête
+document.querySelector('.stmain').addEventListener('touchstart', () => { if (stageAuto) stageScroll(false); }, { passive: true });
 
 // ---------- Démarrage ----------
 await migrateLocal();
