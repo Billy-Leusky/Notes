@@ -597,3 +597,44 @@ button:active{opacity:.72}
 .setact button{border:0;background:var(--card);box-shadow:var(--sh1);border-radius:12px;white-space:nowrap;font-size:15px;padding:0 12px;min-width:max-content}
 .setact button.ok{background:var(--gold);box-shadow:0 4px 14px rgba(125,84,32,.28)}
 input[type=date].fld,.fld[type=date]{min-height:40px}
+
+/* ---------- Accueil : cartes repensées ---------- */
+/* Chant : vignette de tonalité façon pochette */
+.songc{flex-direction:row;align-items:center;gap:12px;padding:10px 12px}
+.songc .art{flex:none;width:52px;height:52px;border-radius:12px;display:grid;place-items:center;background:var(--gold);color:#fff;font-family:var(--disp);font-weight:700;font-size:17px;letter-spacing:-.02em;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.25),0 2px 6px rgba(125,84,32,.25);text-shadow:0 1px 1px rgba(0,0,0,.15)}
+.songc .art.none{background:var(--fill);color:var(--mute);box-shadow:none;text-shadow:none;font-size:22px}
+.songc .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.songc .cpb{flex:none;font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--acc);border:1px solid color-mix(in srgb,var(--acc) 45%,transparent);border-radius:5px;padding:1px 4px}
+/* Set : date en vignette calendrier */
+.setc .dt{width:50px;border-radius:11px;overflow:hidden;background:var(--card);box-shadow:inset 0 0 0 .5px var(--line),0 1px 3px rgba(40,25,10,.08);padding:0 0 4px}
+.setc .dt small{display:block;background:var(--gold);color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.06em;padding:2px 0 1px;margin-bottom:1px}
+.setc .dt b{font-size:24px;color:var(--ink);line-height:1.15}
+@media(prefers-color-scheme:dark){.setc .dt{background:#2a241d}}
+/* Carte « Prochain set » */
+.hero{grid-column:1/-1;position:relative;overflow:hidden;border-radius:20px;padding:18px 18px 16px;color:#fff;cursor:pointer;
+  background:radial-gradient(120% 90% at 100% 0%,rgba(226,192,138,.55),transparent 55%),linear-gradient(150deg,#3a2a1a 0%,#24190f 60%,#16100a 100%);
+  box-shadow:0 14px 34px rgba(40,25,10,.28),inset 0 0 0 .5px rgba(255,255,255,.08);margin-bottom:6px}
+.hero::after{content:"";position:absolute;right:-18px;top:-10px;width:120px;height:170px;background:url(logo-mark.png) center/contain no-repeat;opacity:.16;transform:rotate(8deg);pointer-events:none}
+.hero:active{transform:scale(.99)}
+.hero .hl{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.hero .hl span{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#e7c78f}
+.hero .hl em{font-style:normal;font-size:13px;color:rgba(255,255,255,.65)}
+.hero h2{margin:4px 0 10px;font-family:var(--disp);font-size:26px;font-weight:700;letter-spacing:-.025em;line-height:1.15;color:#fff}
+.hero ol{list-style:none;margin:0 0 14px;padding:0;counter-reset:h}
+.hero li{counter-increment:h;display:flex;align-items:center;gap:10px;padding:6px 0;border-top:.5px solid rgba(255,255,255,.1);font-size:15px}
+.hero li::before{content:counter(h);width:18px;text-align:center;font-size:12px;font-weight:600;color:rgba(255,255,255,.45);font-variant-numeric:tabular-nums}
+.hero li span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero li b{font-size:12px;font-weight:700;color:#e7c78f;background:rgba(231,199,143,.14);border-radius:6px;padding:2px 7px}
+.hero li.more{color:rgba(255,255,255,.55);font-size:13px}.hero li.more::before{content:""}
+.hero .hplay{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;border-radius:20px;background:linear-gradient(135deg,#f0d29c,#c9964d);color:#2a1d10;font-weight:700;font-size:15px;box-shadow:0 4px 14px rgba(201,150,77,.4)}
+.hero .hplay svg{width:15px;height:15px;fill:currentColor;stroke:none}
+.hero .hplay:active{transform:scale(.95)}
+/* Grand titre qui se réduit en défilant */
+#list .top,#list .top h1,#list .brand,#list .top p{transition:all .28s var(--ease)}
+#list.compact .top{padding-top:8px;padding-bottom:4px}
+#list.compact .top h1{font-size:22px}
+#list.compact .brand{height:0;margin:0;opacity:0;overflow:hidden}
+#list.compact .top p{opacity:0;height:0;margin:0}
+#list.compact .space{margin-top:4px}
+#list.compact .search{margin-top:4px}
+.grid h4{margin-top:14px}

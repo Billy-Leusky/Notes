@@ -1328,6 +1328,27 @@ async function goBack() {
   render();
 }
 document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', goBack));
+// Bouton retour du téléphone (Android, navigateur) : une entrée « garde » dans l'historique
+// intercepte le retour ; on ferme alors la fenêtre ouverte ou on revient à l'écran précédent.
+// Sur l'accueil (onglet Sets), deux appuis rapprochés quittent l'app.
+let exitArmed = 0;
+const guard = () => { if (!history.state || history.state.app !== 'in') history.pushState({ app: 'in' }, ''); };
+try { history.replaceState({ app: 'root' }, ''); guard(); } catch (e) {}
+addEventListener('popstate', async () => {
+  if (history.state && history.state.app === 'in') return;
+  const shs = document.querySelectorAll('.sheet');
+  let done = true;
+  if (shs.length) { const sh = shs[shs.length - 1], c = sh.querySelector('.cancel'); if (c) c.click(); else sh.remove(); }
+  else if (!$('#editor').classList.contains('hidden')) $('#back').click();
+  else if (nav.length) await goBack();
+  else if (tab !== 'sets') { tab = 'sets'; setPref('tab', tab); $('#q').value = ''; renderTab(); }
+  else done = false;
+  if (done) { haptic(); exitArmed = 0; guard(); return; }
+  if (Date.now() - exitArmed < 2500) { history.back(); return; } // 2e appui : on quitte
+  exitArmed = Date.now();
+  toast('Appuie encore sur retour pour quitter');
+  setTimeout(() => { if (Date.now() - exitArmed >= 2400) guard(); }, 2500);
+});
 function render(fresh) {
   const t = topNav();
   if (!t) { showView('list'); renderTab(); return; }
@@ -1356,8 +1377,16 @@ function renderTab() {
   $('#grid').classList.toggle('rows', tab !== 'notes');
   return tab === 'notes' ? renderNotes() : tab === 'songs' ? renderSongs() : renderSets();
 }
+$('#grid').addEventListener('scroll', () => {
+  const y = $('#grid').scrollTop, l = $('#list');
+  if (y > 70 && !l.classList.contains('compact')) l.classList.add('compact');
+  else if (y < 8 && l.classList.contains('compact')) l.classList.remove('compact');
+}, { passive: true });
+const haptic = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} };
 $('.tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
+  if (b.dataset.tab !== tab) haptic();
+  $('#list').classList.remove('compact');
   tab = b.dataset.tab; setPref('tab', tab); $('#q').value = ''; renderTab(); $('#grid').scrollTop = 0;
 });
 $('#space').onclick = spaceSheet;
@@ -1396,7 +1425,9 @@ $('#new').onclick = () => {
   const s = create('set', { name: '', date: todayISO(), notes: '' }, team);
   go('set', { id: s.id, focus: true });
 };
-$('#grid').addEventListener('click', e => {
+$('#grid').addEventListener('click', async e => {
+  const pl = e.target.closest('[data-play]');
+  if (pl) { const st = sets.get(pl.dataset.play); if (st) { await go('set', { id: st.id }); openStage(st, 0); } return; }
   const so = e.target.closest('[data-song]'); if (so) return go('song', { id: so.dataset.song });
   const se = e.target.closest('[data-set]'); if (se) return go('set', { id: se.dataset.set });
 });
@@ -1406,7 +1437,7 @@ function renderSongs() {
   const mine = [...songs.values()].filter(inSpace);
   const list = mine.sort(cmpTitle).filter(s => !q || [s.title, s.artist, s.style].join(' ').toLowerCase().includes(q));
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
-  html($('#grid'), list.length ? list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${s.key ? `<span class="key">${esc(keyLabel(s.key))}</span>` : ''}</span><span class="meta">${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || '—')}</span>${pillsHTML(s.struct, true)}</button>`).join('')
+  html($('#grid'), list.length ? list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || '—')}</span>${pillsHTML(s.struct, true)}</span></button>`).join('')
     : `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'}</div>`);
 }
 function renderSets() {
@@ -1418,9 +1449,19 @@ function renderSets() {
   $('#count').textContent = mine.length + (mine.length > 1 ? ' sets' : ' set');
   const card = (s, p) => {
     const d = dParse(s.date);
-    return `<button class="setc${p ? ' past' : ''}" data-set="${esc(s.id)}"><span class="dt">${d ? `<small>${d.toLocaleDateString('fr-FR', { weekday: 'short' })}</small><b>${d.getDate()}</b><small>${d.toLocaleDateString('fr-FR', { month: 'short' })}</small>` : '<b>—</b>'}</span><span class="bd"><b>${esc(clean(s.name || '') || 'Set sans nom')}</b><span>${esc(setSummary(s))}</span><span>${esc(itemsOf(s.id).map(itemTitle).join(' · ') || 'Aucun chant')}</span></span></button>`;
+    return `<button class="setc${p ? ' past' : ''}" data-set="${esc(s.id)}"><span class="dt">${d ? `<small>${d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b>` : '<small>&nbsp;</small><b>—</b>'}</span><span class="bd"><b>${esc(clean(s.name || '') || 'Set sans nom')}</b><span>${esc(setSummary(s))}</span><span>${esc(itemsOf(s.id).map(itemTitle).join(' · ') || 'Aucun chant')}</span></span></button>`;
   };
-  html($('#grid'), (up.length ? '<h4>À venir</h4>' + up.map(s => card(s)).join('') : '') + (past.length ? '<h4>Passés</h4>' + past.map(s => card(s, true)).join('') : '')
+  const hero = s => {
+    const d = dParse(s.date), its = itemsOf(s.id);
+    const days = d ? Math.round((dParse(s.date) - dParse(today)) / 864e5) : null;
+    const when = days == null ? 'Prochain set' : days === 0 ? 'Aujourd\'hui' : days === 1 ? 'Demain' : 'Dans ' + days + ' jours';
+    return `<div class="hero" data-set="${esc(s.id)}" role="button" tabindex="0"><div class="hl"><span>${when}</span>${d ? `<em>${esc(d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</em>` : ''}</div>`
+      + `<h2>${esc(clean(s.name || '') || 'Set sans nom')}</h2>`
+      + `<ol>${its.slice(0, 6).map(it => `<li><span>${esc(itemTitle(it))}</span>${itemKey(it) ? `<b>${esc(keyLabel(itemKey(it)))}</b>` : ''}</li>`).join('')}${its.length > 6 ? `<li class="more">+ ${its.length - 6} autre${its.length > 7 ? 's' : ''}</li>` : ''}${its.length ? '' : '<li class="more">Aucun chant pour l\'instant</li>'}</ol>`
+      + (its.length ? `<button class="hplay" data-play="${esc(s.id)}" type="button"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Mode scène</button>` : '') + '</div>';
+  };
+  const first = !q && up[0];
+  html($('#grid'), (first ? hero(first) : '') + (up.length > (first ? 1 : 0) ? '<h4>À venir</h4>' + up.slice(first ? 1 : 0).map(s => card(s)).join('') : '') + (past.length ? '<h4>Passés</h4>' + past.map(s => card(s, true)).join('') : '')
     || `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun set.<br>Touchez + pour préparer le premier.' : 'Aucun set dans l\'équipe pour l\'instant.'}</div>`);
 }
 
