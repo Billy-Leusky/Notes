@@ -1352,6 +1352,7 @@ function renderTab() {
   $('#q').placeholder = { sets: 'Rechercher un set ou un chant', songs: 'Rechercher un chant, un auteur, un style', notes: 'Rechercher' }[tab];
   $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note' }[tab]);
   $('#new').classList.toggle('hidden', tab !== 'notes' && !canEdit(space || null));
+  $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null));
   $('#grid').classList.toggle('rows', tab !== 'notes');
   return tab === 'notes' ? renderNotes() : tab === 'songs' ? renderSongs() : renderSets();
 }
@@ -1360,6 +1361,34 @@ $('.tabs').addEventListener('click', e => {
   tab = b.dataset.tab; setPref('tab', tab); $('#q').value = ''; renderTab(); $('#grid').scrollTop = 0;
 });
 $('#space').onclick = spaceSheet;
+// Import en lot de fichiers ChordPro : une fiche par chant (ou complète un chant du même nom sans accords)
+$('#cp-batch').onclick = () => $('#cp-batchfile').click();
+$('#cp-batchfile').addEventListener('change', async () => {
+  const files = [...($('#cp-batchfile').files || [])]; $('#cp-batchfile').value = '';
+  if (!files.length) return;
+  const team = space || null, rep = [];
+  const norm = t => clean(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  for (const f of files) {
+    const name = clean(f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '));
+    try {
+      if (f.size > 1024 * 1024) { rep.push(['ignoré', name, 'fichier trop lourd']); continue; }
+      const text = toChordPro((await f.text()).replace(/\r/g, ''));
+      if (!clean(text)) { rep.push(['ignoré', name, 'fichier vide']); continue; }
+      const title = clean(parseChordPro(text).meta.title || '') || name;
+      const same = [...songs.values()].find(x => (x.team || '') === (team || '') && norm(x.title) === norm(title));
+      if (same && clean(same.chordpro || '')) { rep.push(['ignoré', title, 'a déjà des accords']); continue; }
+      if (same) { edit('song', same, cpFill(same, text)); rep.push(['complété', title, '']); continue; }
+      const s = create('song', { title: '', artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '' }, team);
+      edit('song', s, { title, ...cpFill({ ...s, title }, text) });
+      rep.push(['créé', title, [s.key && keyLabel(s.key), s.bpm && s.bpm + ' BPM'].filter(Boolean).join(' · ')]);
+    } catch (e) { rep.push(['ignoré', name, 'illisible']); }
+  }
+  refreshStyles(); renderTab();
+  const n = k => rep.filter(r => r[0] === k).length;
+  const sh = sheet('<p>Import terminé</p><small></small><ul class="report"></ul><button class="ok cancel">OK</button>');
+  sh.querySelector('small').textContent = [n('créé') && n('créé') + ' chant' + (n('créé') > 1 ? 's' : '') + ' créé' + (n('créé') > 1 ? 's' : ''), n('complété') && n('complété') + ' complété' + (n('complété') > 1 ? 's' : ''), n('ignoré') && n('ignoré') + ' ignoré' + (n('ignoré') > 1 ? 's' : '')].filter(Boolean).join(' · ');
+  sh.querySelector('.report').innerHTML = rep.map(([k, t, d]) => `<li><b>${esc(t)}</b> — ${k}${d ? ` <em>(${esc(d)})</em>` : ''}</li>`).join('');
+});
 $('#new').onclick = () => {
   if (tab === 'notes') return newNote();
   const team = space || null;
@@ -2549,24 +2578,52 @@ $('#s-cpview').onclick = () => { const s = curSong(); if (s) go('chords', { id: 
 $('#s-cpedit').onclick = () => { const s = curSong(); if (s && canEdit(s.team)) go('cpedit', { id: s.id }); };
 $('#it-cp').onclick = () => { const c = curItem(); if (c && c.song) go('chords', { id: c.song.id, item: c.it.id }); };
 $('#s-cpimp').onclick = () => $('#s-cpfile').click();
+// Tonalité d'un fichier ChordPro ({key: Bb}, {key: Sibm}…) → format de l'app (« Bb », « Bbm »)
+const metaKey = k => { const m = String(k || '').trim().match(/^(.*?)(m(in)?)?$/i); const c = m && parseChord(m[1]); return c ? ROOTS[c.root] + (m[2] ? 'm' : '') : ''; };
+// Structure du chant d'après les sections du ChordPro (I, C1, R, C2…) ; répétitions à la suite → ×2
+function structFromCp(text) {
+  const st = [];
+  for (const sec of parseChordPro(text).sections) {
+    if (!sec.label) continue;
+    const t = sec.label.replace(/\d+$/, ''), n = +(sec.label.match(/\d+$/) || [0])[0];
+    const last = st[st.length - 1];
+    if (last && last.t === t && last.n === n) last.x++; else st.push({ t, n, x: 1, i: '' });
+  }
+  return st;
+}
+// Champs de la fiche remplis par un texte ChordPro (seulement les champs encore vides)
+function cpFill(s, text) {
+  const meta = parseChordPro(text).meta, fill = { chordpro: text };
+  if (meta.title && !clean(s.title || '')) fill.title = meta.title;
+  if (meta.artist && !clean(s.artist || '')) fill.artist = meta.artist;
+  if (meta.key && !s.key && metaKey(meta.key)) fill.key = metaKey(meta.key);
+  if (meta.tempo && !s.bpm && parseInt(meta.tempo, 10)) fill.bpm = String(parseInt(meta.tempo, 10));
+  if (meta.time && !s.sig && ['4/4', '3/4', '6/8', '12/8', '2/4'].includes(meta.time)) fill.sig = meta.time;
+  if (!(s.struct || []).length) { const st = structFromCp(text); if (st.length) fill.struct = st; }
+  return fill;
+}
+function applyCpText(s, raw, how) {
+  const text = toChordPro(String(raw || '').replace(/\r/g, ''));
+  if (!clean(text)) { toast('Rien à importer : le texte est vide.'); return; }
+  const go2 = () => { const fill = cpFill(s, text); edit('song', s, fill); render(); toast(how + (Object.keys(fill).length > 1 ? ' (fiche complétée)' : '')); };
+  if (clean(s.chordpro || '')) ask('Remplacer les paroles et accords actuels ?', go2); else go2();
+}
 $('#s-cpfile').addEventListener('change', async () => {
   const f = $('#s-cpfile').files && $('#s-cpfile').files[0]; $('#s-cpfile').value = '';
   const s = curSong(); if (!f || !s) return;
   if (f.size > 1024 * 1024) { toast('Fichier trop lourd pour une grille d\'accords.'); return; }
-  const text = toChordPro(await f.text());
-  const apply = () => {
-    const meta = parseChordPro(text).meta, fill = { chordpro: text };
-    // Les infos du fichier remplissent les champs encore vides de la fiche
-    if (meta.title && !clean(s.title || '')) fill.title = meta.title;
-    if (meta.artist && !clean(s.artist || '')) fill.artist = meta.artist;
-    if (meta.key && !s.key) { const k = parseChord(meta.key.replace(/m$/, '')); if (k) fill.key = ROOTS[k.root] + (/m$/.test(meta.key) ? 'm' : ''); }
-    if (meta.tempo && !s.bpm) fill.bpm = String(parseInt(meta.tempo, 10) || '');
-    if (meta.time && !s.sig && ['4/4', '3/4', '6/8', '12/8', '2/4'].includes(meta.time)) fill.sig = meta.time;
-    edit('song', s, fill); render();
-    toast('Paroles et accords importés' + (Object.keys(fill).length > 1 ? ' (fiche complétée)' : ''));
-  };
-  if (clean(s.chordpro || '')) ask('Remplacer les paroles et accords actuels par ce fichier ?', apply); else apply();
+  applyCpText(s, await f.text(), 'Paroles et accords importés');
 });
+// « Coller » : le texte copié (ex. depuis l'éditeur ChordPro de Charts) devient la grille du chant
+$('#s-cppaste').onclick = async () => {
+  const s = curSong(); if (!s) return;
+  let text = '';
+  try { text = navigator.clipboard && navigator.clipboard.readText ? await navigator.clipboard.readText() : ''; } catch (e) { text = ''; }
+  if (clean(text)) { applyCpText(s, text, 'Paroles et accords collés'); return; }
+  // Presse-papiers inaccessible ou vide : on ouvre l'éditeur pour coller à la main
+  go('cpedit', { id: s.id, focus: true });
+  toast('Colle le texte ici (appui long › Coller).');
+};
 $('#s-cpexp').onclick = () => {
   const s = curSong(); if (!s || !clean(s.chordpro || '')) return;
   let text = s.chordpro;

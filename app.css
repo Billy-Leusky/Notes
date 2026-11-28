@@ -432,3 +432,8 @@ textarea.fld{resize:vertical;line-height:1.4}
 #stage .stcp .sec .sn{color:#aaa}
 #stage .stcp .cm{color:#999}
 #stage .stcp .gl b{background:#1c1c1e;border-color:#333;color:#fff}
+.batchrow{padding:0 16px 4px}
+.batchrow button{width:100%;height:42px;border-radius:12px;border:1px dashed var(--line);color:var(--acc);font-weight:600;background:none}
+.sheet .report{max-height:40vh;overflow:auto;font-size:14px;margin:0;padding-left:18px}
+.sheet .report li{margin:3px 0}
+.sheet .report em{color:var(--mute);font-style:normal}
