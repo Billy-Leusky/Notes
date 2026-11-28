@@ -630,11 +630,69 @@ input[type=date].fld,.fld[type=date]{min-height:40px}
 .hero .hplay svg{width:15px;height:15px;fill:currentColor;stroke:none}
 .hero .hplay:active{transform:scale(.95)}
 /* Grand titre qui se réduit en défilant */
-#list .top,#list .top h1,#list .brand,#list .top p{transition:all .28s var(--ease)}
-#list.compact .top{padding-top:8px;padding-bottom:4px}
-#list.compact .top h1{font-size:22px}
-#list.compact .brand{height:0;margin:0;opacity:0;overflow:hidden}
-#list.compact .top p{opacity:0;height:0;margin:0}
-#list.compact .space{margin-top:4px}
-#list.compact .search{margin-top:4px}
+/* En défilant : fine séparation sous l'en-tête, sans changer sa hauteur (pas de tremblement) */
+#list .search{position:relative;z-index:1}
+#list .grid{transition:box-shadow .25s}
+#list.compact .grid{box-shadow:inset 0 .5px 0 var(--line)}
+#list .brand{transition:opacity .25s}
+#list.compact .brand{opacity:.35}
 .grid h4{margin-top:14px}
+
+/* =====================================================================
+   Mode scène : même univers que la carte « Prochain set »
+   ===================================================================== */
+#stage{background:radial-gradient(120% 55% at 50% -8%,rgba(201,150,77,.30),transparent 60%),radial-gradient(90% 40% at 100% 100%,rgba(125,84,32,.18),transparent 70%),#0b0806;color:#f6efe4}
+#stage::before{content:"";position:absolute;right:-40px;top:70px;width:220px;height:320px;background:url(logo-mark.png) center/contain no-repeat;opacity:.06;transform:rotate(10deg);pointer-events:none}
+#stage>*{position:relative}
+/* barre du haut : capsules en verre */
+.stbar{padding:8px 12px 4px;gap:8px}
+.stq{height:36px;padding:0 12px 0 8px;border-radius:18px;background:rgba(255,255,255,.08);color:#e9dfd0;font-weight:500;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.stset b{color:#f6efe4;font-size:15px;letter-spacing:-.01em}
+.stset span{color:rgba(246,239,228,.5);font-size:12px;font-weight:500}
+.stbtn{height:36px;border:0;border-radius:18px;background:rgba(255,255,255,.08);color:#e9dfd0;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);padding:0 14px}
+.stbtn.on{background:linear-gradient(135deg,#f0d29c,#c9964d);color:#2a1d10;box-shadow:0 4px 14px rgba(201,150,77,.35)}
+/* progression dans le set : un segment par chant, touchable */
+.stprog{display:flex;gap:4px;padding:4px 16px 6px}
+.stprog button{flex:1;height:14px;position:relative;background:none}
+.stprog button::after{content:"";position:absolute;left:0;right:0;top:5px;height:4px;border-radius:2px;background:rgba(255,255,255,.14);transition:background .3s}
+.stprog button.done::after{background:rgba(224,181,111,.5)}
+.stprog button.on::after{background:linear-gradient(90deg,#f0d29c,#c9964d);box-shadow:0 0 10px rgba(224,181,111,.6)}
+.stprog:empty{display:none}
+/* outils accords : capsules en verre */
+.stcptools .seg.small{background:rgba(255,255,255,.08);border-radius:10px;padding:2px}
+.stcptools .seg.small button{color:#e9dfd0}
+.stcptools .seg.small button.on{background:rgba(255,255,255,.2);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.stcptools .cpctl button{background:rgba(255,255,255,.08);color:#e9dfd0;border-radius:9px}
+.stcptools .auto.on{background:linear-gradient(135deg,#f0d29c,#c9964d);color:#2a1d10}
+/* bloc titre */
+#st-title{font-family:var(--disp);font-weight:700;letter-spacing:-.035em;color:#fff;text-wrap:balance}
+.stkey{background:linear-gradient(160deg,#f6dcaa 0%,#d9a95f 45%,#a8742f 100%);-webkit-background-clip:text;background-clip:text;color:transparent!important;font-family:var(--disp);font-weight:800;letter-spacing:-.03em;filter:drop-shadow(0 4px 18px rgba(201,150,77,.35))}
+.storig{color:rgba(246,239,228,.45);font-size:16px;font-weight:500}
+.stmeta{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;font-size:15px!important}
+.stmeta span{padding:4px 12px;border-radius:14px;background:rgba(255,255,255,.08);color:#e9dfd0;font-weight:600;font-variant-numeric:tabular-nums}
+.stmeta:empty{display:none}
+.stpills .pill{box-shadow:0 4px 14px rgba(0,0,0,.35),inset 0 0 0 .5px rgba(255,255,255,.18)}
+.stline{color:#e9dfd0}
+.stnote{color:#f0d9a8}
+/* paroles et accords */
+#stage .stcp{color:#f6efe4}
+#stage .stcp .sec{margin-top:22px}
+#stage .stcp .sec .sn{color:rgba(246,239,228,.55);letter-spacing:.02em}
+#stage .stcp .sg .c,#stage .stcp .ln.co .c,#stage .stcp .ms b{color:#e7c27f}
+#stage .stcp .bars,#stage .stcp .ms{border-color:rgba(246,239,228,.75)}
+#stage .stcp .ms{border-bottom-color:rgba(255,255,255,.08);background:rgba(255,255,255,.03)}
+#stage .stcp .dg{background:rgba(255,255,255,.06);border-radius:14px}
+#stage .stcp .gdg .fd,#stage .stcp .pdg .k{fill:#e7c27f}
+/* barre du bas : verre, chant suivant en carte */
+.stnext{border-top:0;padding:10px 12px calc(12px + env(safe-area-inset-bottom));gap:10px;background:linear-gradient(to top,rgba(11,8,6,.95) 40%,rgba(11,8,6,0));-webkit-backdrop-filter:none;backdrop-filter:none}
+.stnext button{width:58px;height:58px;border-radius:29px;background:rgba(255,255,255,.1);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);font-size:30px;color:#fff;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.12)}
+.stnext #st-nextb:not(:disabled){background:linear-gradient(135deg,#f0d29c,#c9964d);color:#2a1d10;box-shadow:0 6px 20px rgba(201,150,77,.35)}
+.stnext button:active:not(:disabled){transform:scale(.92)}
+#st-next{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:58px;border-radius:16px;background:rgba(255,255,255,.06);padding:4px 10px;line-height:1.25;white-space:normal}
+#st-next small{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:rgba(231,194,127,.85)}
+#st-next b{font-size:15px;font-weight:600;color:#f6efe4;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#st-next i{font-style:normal;font-size:12px;font-weight:700;color:#e7c27f;background:rgba(231,194,127,.14);border-radius:6px;padding:1px 6px;margin-top:2px}
+.stleader{color:#e7c27f}
+/* changement de chant : glissement doux */
+.stmain{transition:opacity .18s,transform .18s var(--ease)}
+.stmain.fade{opacity:0;transform:translateY(8px)}

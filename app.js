@@ -1379,8 +1379,7 @@ function renderTab() {
 }
 $('#grid').addEventListener('scroll', () => {
   const y = $('#grid').scrollTop, l = $('#list');
-  if (y > 70 && !l.classList.contains('compact')) l.classList.add('compact');
-  else if (y < 8 && l.classList.contains('compact')) l.classList.remove('compact');
+  l.classList.toggle('compact', y > 6); // effet visuel seulement : la hauteur de l'en-tête ne change pas
 }, { passive: true });
 const haptic = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} };
 $('.tabs').addEventListener('click', e => {
@@ -1833,7 +1832,7 @@ function renderStage(t) {
   const set = sets.get(t.id), its = itemsOf(set.id);
   $('#st-set').textContent = clean(set.name || '') || 'Set';
   if (!its.length) {
-    $('#st-pos').textContent = ''; $('#st-title').textContent = 'Aucun chant dans ce set';
+    $('#st-pos').textContent = ''; $('#st-title').textContent = 'Aucun chant dans ce set'; html($('#st-prog'), '');
     for (const id of ['#st-key', '#st-orig', '#st-meta', '#st-lead-name', '#st-note', '#st-pnote', '#st-next']) $(id).textContent = '';
     html($('#st-pills'), ''); $('#st-prev').disabled = $('#st-nextb').disabled = true;
     return;
@@ -1844,13 +1843,14 @@ function renderStage(t) {
   $('#st-title').textContent = itemTitle(it);
   $('#st-key').textContent = k ? keyLabel(k) : '';
   $('#st-orig').textContent = it.key && song && song.key && it.key !== song.key ? 'orig. ' + keyLabel(song.key) : '';
-  $('#st-meta').textContent = [song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style].filter(Boolean).join(' · ');
+  html($('#st-meta'), [song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join(''));
+  html($('#st-prog'), its.map((x, i) => `<button class="${i < t.i ? 'done' : i === t.i ? 'on' : ''}" data-sti="${i}" type="button" aria-label="${esc(itemTitle(x))}"></button>`).join(''));
   html($('#st-pills'), pillsHTML(itemSt(it)) || '');
   $('#st-lead-name').textContent = it.lead ? 'Lead : ' + it.lead : '';
   $('#st-note').textContent = it.note ? '↳ ' + it.note : '';
   const pn = [pnoteOf(it.id), song && pnoteOf(song.id)].filter(x => x && clean(x.text || '')).map(x => clean(x.text)).join(' · ');
   $('#st-pnote').textContent = pn ? '✎ ' + pn : '';
-  $('#st-next').textContent = nx ? 'Ensuite : ' + itemTitle(nx) + (itemKey(nx) ? ' — ' + keyLabel(itemKey(nx)) : '') : 'Dernier chant du set';
+  html($('#st-next'), nx ? `<small>Ensuite</small><b>${esc(itemTitle(nx))}</b>${itemKey(nx) ? `<i>${esc(keyLabel(itemKey(nx)))}</i>` : ''}` : '<small>Fin du set</small><b>Dernier chant</b>');
   $('#st-prev').disabled = t.i === 0; $('#st-nextb').disabled = !nx;
   stageMetroSync();
   drawStageCp(set, it, song);
@@ -1876,6 +1876,7 @@ function stageGo(d, abs) {
   if (stageLead && abs == null) stageSend();
 }
 $('#st-prev').onclick = () => stageGo(-1);
+$('#st-prog').addEventListener('click', e => { const b = e.target.closest('[data-sti]'); if (b) { stageGo(0, +b.dataset.sti); if (stageLead) setTimeout(stageSend, 150); } });
 $('#st-nextb').onclick = () => stageGo(1);
 {
   let sx = null, sy = 0;
