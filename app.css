@@ -437,3 +437,5 @@ textarea.fld{resize:vertical;line-height:1.4}
 .sheet .report{max-height:40vh;overflow:auto;font-size:14px;margin:0;padding-left:18px}
 .sheet .report li{margin:3px 0}
 .sheet .report em{color:var(--mute);font-style:normal}
+.cpout .wd{display:inline-flex;white-space:nowrap;vertical-align:bottom}
+.cpout .sg .c:empty{padding-right:0}

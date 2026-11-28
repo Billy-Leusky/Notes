@@ -2463,15 +2463,15 @@ function showChord(ch, semis, flats) {
 const SEC_WORDS = [[/^(intro)/, 'I'], [/^(pre|pr[eé])[ -]?(refrain|chorus)/, 'PR'], [/^(couplet|verse|strophe|v)$|^(couplet|verse|strophe)/, 'C'], [/^(refrain|chorus|ref)/, 'R'], [/^(pont|bridge)/, 'P'],
   [/^(instrumental|inst|solo)/, 'Inst'], [/^(interlude)/, 'Int'], [/^(tag)/, 'Tag'], [/^(vamp)/, 'Vamp'], [/^(outro|fin|ending|coda)/, 'Fin']];
 function sectionOf(name, env) {
-  const s = String(name || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
-  const n = (s.match(/(\d+)/) || [])[1];
-  const w = s.replace(/[\d:.]/g, '').trim();
+  const s = String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)/g, '').trim();
+  const n = (s.match(/(\d+)/) || [])[1]; // « Couplet 2 », « 2ème couplet », « 1er couplet »
+  const w = s.replace(/^\d+\s*(er|ere|re|e|eme|nd|rd|th|st)?\s+/, '').replace(/[\d:.]/g, '').trim(); // mot de section après un ordinal
   let t = null;
   for (const [re, code] of SEC_WORDS) if (re.test(w)) { t = code; break; }
   if (!t) t = { verse: 'C', chorus: 'R', bridge: 'P' }[env] || null;
   return t ? { t, n: n ? +n : 0 } : null;
 }
-const isHeading = line => /^\s*(intro|couplet|verse|strophe|refrain|chorus|pont|bridge|pr[eé][ -]?(refrain|chorus)|outro|fin|ending|coda|solo|instrumental|interlude|tag|vamp)\s*\d*\s*:?\s*(x\s*\d+)?\s*$/i.test(line);
+const isHeading = line => /^\s*(\d+\s*(er|ere|re|e|ème|eme|nd|rd|th|st)?\s+)?(intro|couplet|verse|strophe|refrain|chorus|pont|bridge|pr[eé][ -]?(refrain|chorus)|outro|fin|ending|coda|solo|instrumental|interlude|tag|vamp)\s*\d*\s*:?\s*(x\s*\d+)?\s*$/i.test(line);
 // Lecture d'un texte ChordPro → { meta, sections: [{ label, name, lines }] }
 function parseChordPro(text) {
   const meta = {}, sections = [];
@@ -2494,7 +2494,8 @@ function parseChordPro(text) {
       const k = d[1].toLowerCase(); let v = (d[2] || '').trim();
       const lab = v.match(/label\s*=\s*"([^"]*)"/i); if (lab) v = lab[1];
       if (['title', 't'].includes(k)) meta.title = v;
-      else if (['subtitle', 'st', 'artist', 'composer'].includes(k)) meta.artist = meta.artist || v;
+      else if (k === 'artist') meta.artist = v; // l'artiste passe avant le sous-titre
+      else if (['subtitle', 'st', 'composer'].includes(k)) { meta.subtitle = v; if (!meta.artist) meta.artist = v; }
       else if (k === 'key') meta.key = v;
       else if (k === 'tempo') meta.tempo = v;
       else if (k === 'time') meta.time = v;
@@ -2560,7 +2561,19 @@ function renderChordPro(text, opts) {
       if (!l.segs.some(x => x.chord)) return `<div class="ln">${esc(l.segs.map(x => x.text).join(''))}</div>`;
       // ligne d'accords seuls (intro, pont instrumental…) : sur une seule ligne
       if (l.segs.every(x => !x.text.trim())) return `<div class="ln co">${l.segs.filter(x => x.chord).map(x => `<span class="c">${C(x.chord)}</span>`).join('')}</div>`;
-      return `<div class="ln">${l.segs.map(x => `<span class="sg"><span class="c">${x.chord ? C(x.chord) : ''}</span><span class="l">${esc(x.text || (x.chord ? ' ' : ''))}</span></span>`).join('')}</div>`;
+      // Découpage en mots : le retour à la ligne se fait entre les mots, jamais au milieu d'un
+      // mot qui porte un accord (« bouj[Bm]é » reste entier)
+      const pieces = [];
+      for (const x of l.segs) {
+        const toks = (x.text || '').match(/\S*\s*/g).filter(Boolean);
+        if (!toks.length) toks.push(x.chord ? ' ' : '');
+        toks.forEach((tk, i) => pieces.push({ chord: i ? null : x.chord, text: tk }));
+      }
+      const words = []; let w = [];
+      pieces.forEach((pc, i) => { w.push(pc); if (/\s$/.test(pc.text) || i === pieces.length - 1) { words.push(w); w = []; } });
+      if (w.length) words.push(w);
+      const sg = pc => `<span class="sg"><span class="c">${pc.chord ? C(pc.chord) : ''}</span><span class="l">${esc(pc.text)}</span></span>`;
+      return `<div class="ln">${words.map(ws => ws.length > 1 ? `<span class="wd">${ws.map(sg).join('')}</span>` : sg(ws[0])).join('')}</div>`;
     }).join('');
   }).join('');
 }
