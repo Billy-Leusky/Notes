@@ -491,3 +491,109 @@ textarea.fld{resize:vertical;line-height:1.4}
 .brand span{font-family:var(--serif);font-size:13px;letter-spacing:.32em;color:var(--ink)}
 #cp-title,.scroller>h2{font-family:var(--serif);font-weight:400}
 
+
+/* =====================================================================
+   Finition « Apple » : matériaux translucides, relief léger, typographie système
+   ===================================================================== */
+:root{--bg:#f4f1eb;--card:#fff;--ink:#1f1913;--mute:#8a8075;--line:rgba(60,45,30,.12);
+  --fill:rgba(118,108,98,.12);--fill2:rgba(118,108,98,.08);--mat:rgba(250,248,244,.78);
+  --sh1:0 .5px 1px rgba(40,25,10,.05),0 2px 10px rgba(40,25,10,.05);--sh2:0 10px 34px rgba(40,25,10,.14),0 2px 6px rgba(40,25,10,.06);
+  --sys:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+  --disp:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",system-ui,sans-serif;--ease:cubic-bezier(.32,.72,0,1)}
+@media(prefers-color-scheme:dark){:root{--bg:#0f0c09;--card:#1c1813;--ink:#f5efe6;--mute:#9d9284;--line:rgba(255,240,220,.1);
+  --fill:rgba(118,108,98,.26);--fill2:rgba(118,108,98,.16);--mat:rgba(24,20,15,.72);--sh1:0 0 0 .5px rgba(255,240,220,.06);--sh2:0 12px 40px rgba(0,0,0,.5)}}
+html,body{font-family:var(--sys);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;letter-spacing:-.011em}
+button{transition:transform .18s var(--ease),opacity .18s,background-color .2s,box-shadow .2s}
+button:active{opacity:.72}
+
+/* Grands titres */
+.top{padding:20px 20px 6px}
+.top h1{font-family:var(--disp);font-weight:700;font-size:34px;letter-spacing:-.025em;line-height:1.12}
+.top p{font-size:13px;margin-top:2px}
+.brand{margin:0 0 6px}.brand img{height:26px}.brand span{font-size:11.5px;letter-spacing:.38em;color:var(--mute)}
+.form h2,#cp-title,.scroller>h2{font-family:var(--disp);font-weight:700;letter-spacing:-.02em}
+.big,#title{font-family:var(--disp);font-weight:700;letter-spacing:-.022em}
+.grid h4,.form h3{font-size:12.5px;font-weight:500;letter-spacing:.02em;color:var(--mute);margin-left:16px}
+
+/* Barres translucides */
+.bar{position:sticky;top:0;z-index:3;background:var(--mat);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid var(--line);min-height:48px}
+.back{font-size:17px;font-weight:400;letter-spacing:-.02em}
+.tabs{background:var(--mat);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--line);padding-top:2px}
+.tabs button{font-size:10.5px;font-weight:500;letter-spacing:.01em}
+.tabs button svg{width:25px;height:25px;stroke-width:1.7}
+.tabs button.on svg{stroke-width:2.1}
+.tools{background:var(--mat);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--line)}
+.cptools{border-bottom:.5px solid var(--line)}
+
+/* Recherche et champs : remplissage gris, sans contour */
+.search{background:var(--fill);border:0;border-radius:11px;height:38px;margin:10px 16px 6px}
+.search input{font-size:17px}
+.search input::placeholder{color:var(--mute)}
+.fld,.sheet input{background:var(--fill2);border:0;border-radius:11px}
+.fld:focus,.sheet input:focus{box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 28%,transparent)}
+
+/* Cartes : relief léger, pas de bordure */
+.card,.setc,.songc,.itc,.rec,.dg{border:0;border-radius:14px;box-shadow:var(--sh1)}
+.card:active,.setc:active,.songc:active,.itc:active{transform:scale(.985)}
+.grid{gap:10px;padding-left:16px;padding-right:16px}
+.setc .dt b{font-family:var(--disp);font-weight:600;letter-spacing:-.02em}
+.songc .l1 b,.setc .bd b,.card b{font-weight:600;letter-spacing:-.015em}
+.key{border-radius:7px;font-weight:600}
+.pill{font-weight:600;border-radius:8px}
+.space{background:var(--fill);border:0;color:var(--ink);font-weight:500}
+.cloud{background:var(--fill);border:0}
+
+/* Bouton + : plus discret, ombre dorée douce */
+.fab{width:56px;height:56px;box-shadow:0 8px 24px rgba(125,84,32,.32),0 2px 6px rgba(125,84,32,.18)}
+.fab:active{transform:scale(.92)}
+
+/* Commandes segmentées iOS : piste grise, pastille blanche */
+.seg.small,.sheet .seg{background:var(--fill);border:0;border-radius:9px;padding:2px;gap:0;overflow:visible}
+.seg.small button,.sheet .seg button{background:transparent;border:0;border-radius:7px;color:var(--ink);font-weight:500;height:30px;margin:0}
+.sheet .seg button{height:34px}
+.seg.small button.on,.sheet .seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)}
+@media(prefers-color-scheme:dark){.seg.small button.on,.sheet .seg button.on{background:#5a524a}}
+.cpctl button{background:var(--fill);border:0;border-radius:8px;height:30px;width:32px;font-weight:600}
+.sheet .grid12 button,.sheet .chips button{background:var(--fill2);border:0}
+.sheet .grid12 button.on,.sheet .chips button.on{background:var(--acc);color:#fff}
+
+/* Feuilles : fond flouté, poignée, entrée animée */
+.sheet{background:rgba(0,0,0,.28);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);animation:fadeIn .25s ease}
+.sheet>div{border-radius:14px 14px 0 0;padding:26px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:var(--sh2);position:relative;animation:sheetUp .42s var(--ease);max-height:92vh;overflow-y:auto}
+.sheet>div::before{content:"";position:absolute;top:7px;left:50%;width:36px;height:5px;margin-left:-18px;border-radius:3px;background:var(--line)}
+.sheet p{font-size:15px;font-weight:600;color:var(--ink)}
+.sheet button{border-radius:12px;font-weight:600;font-size:17px}
+.sheet .cancel{background:var(--fill2);color:var(--acc)}
+.sheet small{font-size:12.5px}
+@media(min-width:700px){.sheet{align-items:center;justify-content:center}.sheet>div{width:440px;border-radius:16px;animation:pop .32s var(--ease)}}
+@keyframes sheetUp{from{transform:translateY(100%)}to{transform:none}}
+@keyframes fadeIn{from{opacity:0}}
+@keyframes pop{from{opacity:0;transform:scale(.94)}}
+
+/* Toasts et bandeaux en matériau flouté */
+.toast{background:var(--mat);color:var(--ink);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-radius:14px;box-shadow:var(--sh2);font-weight:500;padding:11px 18px;animation:pop .3s var(--ease)}
+.recbar{border-radius:16px;box-shadow:var(--sh2)}
+.updbar{border-radius:14px;box-shadow:var(--sh2);animation:sheetUp .45s var(--ease)}
+
+/* Changement de vue en douceur */
+.view:not(.hidden){animation:viewIn .32s var(--ease)}
+#stage:not(.hidden){animation:fadeIn .3s ease}
+@keyframes viewIn{from{opacity:.4;transform:translateX(16px)}}
+
+/* Mode scène : matériaux sombres iOS */
+#stage{background:#000}
+#st-title{font-family:var(--disp);font-weight:700;letter-spacing:-.03em}
+.stbtn{border-radius:10px;font-weight:600}
+.stcptools .seg.small{background:rgba(118,118,128,.24)}
+.stcptools .seg.small button{background:transparent;color:#eee}
+.stcptools .seg.small button.on{background:#636366;color:#fff;box-shadow:0 3px 8px rgba(0,0,0,.3)}
+.stcptools .cpctl button{background:rgba(118,118,128,.24);border:0;border-radius:8px}
+.stnext{-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
+#stage .stcp .dg{background:#1c1c1e;border:0}
+
+@media(prefers-reduced-motion:reduce){.view:not(.hidden),.sheet,.sheet>div,.toast,.updbar{animation:none}}
+.sheet{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(0,0,0,.32)}
+.sheet .alt{background:var(--fill2)}
+.setact button{border:0;background:var(--card);box-shadow:var(--sh1);border-radius:12px;white-space:nowrap;font-size:15px;padding:0 12px;min-width:max-content}
+.setact button.ok{background:var(--gold);box-shadow:0 4px 14px rgba(125,84,32,.28)}
+input[type=date].fld,.fld[type=date]{min-height:40px}
