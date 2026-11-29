@@ -446,11 +446,25 @@ async function startRec(opts) {
   if (rec) return;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Enregistrement non disponible ici. Ouvre l'app dans Safari, via une adresse https."); return; }
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (e) { toast('Accès au micro refusé (Réglages › Safari › Micro)'); return; }
+  // Mode « musique » (par défaut) : son brut, sans les traitements prévus pour les appels
+  // (annulation d'écho, réduction de bruit, gain automatique), qui abîment la musique :
+  // son étouffé, coupures, volume qui « pompe ». Mode « voix » : traitements activés.
+  const music = pref('recMode', 'music') === 'music', mic = pref('micId', '');
+  const want = { echoCancellation: !music, noiseSuppression: !music, autoGainControl: !music, channelCount: { ideal: music ? 2 : 1 }, sampleRate: { ideal: 48000 } };
+  if (mic) want.deviceId = { exact: mic };
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: want }); }
+  catch (e) {
+    if (e && e.name === 'NotAllowedError') { toast('Accès au micro refusé (Réglages › Safari › Micro)'); return; }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: !music, noiseSuppression: !music, autoGainControl: !music } }); }
+    catch (e2) { try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e3) { toast('Accès au micro refusé (Réglages › Safari › Micro)'); return; } }
+  }
   stopPlay();
-  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
-  const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  // AAC (lu partout, iPhone comme Android) si possible, sinon Opus ; débit élevé pour la musique
+  const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const ro = { audioBitsPerSecond: music ? 192000 : 96000 }; if (type) ro.mimeType = type;
+  let mr;
+  try { mr = new MediaRecorder(stream, ro); } catch (e) { mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined); }
+  startMeter(stream);
   const chunks = [];
   mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
   rec = { mr, stream, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone };
@@ -464,11 +478,35 @@ $('#pause').onclick = () => {
   else { rec.start = Date.now(); rec.mr.resume(); $('#pause').textContent = 'Pause'; }
 };
 $('#stop').onclick = () => stopRec();
+// Niveau du micro pendant l'enregistrement : rouge quand ça sature (s'éloigner de la source)
+let meter = null;
+function startMeter(stream) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const an = ctx.createAnalyser(); an.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize), bar = $('#lvl i'), box = $('#lvl');
+    let hot = 0, peakHold = 0;
+    const loop = () => {
+      if (!meter) return;
+      an.getFloatTimeDomainData(buf);
+      let pk = 0; for (let i = 0; i < buf.length; i++) { const v = Math.abs(buf[i]); if (v > pk) pk = v; }
+      peakHold = Math.max(pk, peakHold * 0.92);
+      const db = 20 * Math.log10(peakHold || 1e-6); // -60 dB … 0 dB
+      bar.style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
+      if (pk > 0.97) hot = Date.now();
+      box.classList.toggle('hot', Date.now() - hot < 1200);
+      meter.raf = requestAnimationFrame(loop);
+    };
+    meter = { ctx, raf: 0 }; loop();
+  } catch (e) { meter = null; }
+}
+function stopMeter() { if (!meter) return; cancelAnimationFrame(meter.raf); try { meter.ctx.close(); } catch (e) {} meter = null; $('#lvl').classList.remove('hot'); }
 function stopRec() {
   return new Promise(res => {
     const r = rec; if (!r) return res();
     const dur = elapsed() / 1000;
-    rec = null; clearInterval(r.iv);
+    rec = null; clearInterval(r.iv); stopMeter();
     $('#recbar').classList.add('hidden');
     r.mr.onstop = async () => {
       r.stream.getTracks().forEach(t => t.stop());
@@ -876,14 +914,29 @@ function cloudSheet() {
   } else {
     s.innerHTML = '<div><p>Synchroniser mes notes</p><small>Connecte-toi avec le même compte sur chaque appareil (téléphone, tablette…). Il faut aussi un compte pour travailler en équipe.</small><input class="em" type="email" placeholder="E-mail" autocomplete="email"><input class="pw" type="password" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password"><button class="ok in">Se connecter</button><button class="alt up">Créer un compte</button><button class="cancel">Annuler</button></div>';
   }
-  s.firstChild.insertAdjacentHTML('afterbegin', '<p>Réglages</p><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>');
-  const markN = () => s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation));
+  s.firstChild.insertAdjacentHTML('afterbegin', '<p>Réglages</p><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>'
+    + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique (son naturel)</button><button data-rq="voice">Voix (anti-bruit)</button></div>'
+    + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>');
+  const markN = () => { s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation)); s.querySelectorAll('[data-rq]').forEach(x => x.classList.toggle('on', x.dataset.rq === pref('recMode', 'music'))); };
   markN();
+  // Choix du micro (micro externe USB / Lightning, carte son…) quand il y en a plusieurs
+  (async () => {
+    try {
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+      if (devs.length < 2) return;
+      const sel = s.querySelector('.mic');
+      sel.innerHTML = '<option value="">Micro par défaut</option>' + devs.filter(d => d.deviceId && d.deviceId !== 'default').map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Micro ' + (i + 1))}</option>`).join('');
+      sel.value = pref('micId', ''); if (sel.value !== pref('micId', '')) sel.value = '';
+      sel.onchange = () => { setPref('micId', sel.value); toast(sel.value ? 'Micro choisi : ' + sel.options[sel.selectedIndex].text : 'Micro par défaut'); };
+      s.querySelector('.micsel').classList.remove('hidden');
+    } catch (e) {}
+  })();
   s.addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     if (b.dataset.n) { notation = b.dataset.n; setPref('notation', notation); markN(); render(); return; }
+    if (b.dataset.rq) { setPref('recMode', b.dataset.rq); markN(); toast(b.dataset.rq === 'music' ? 'Son naturel : idéal pour la musique' : 'Anti-bruit : idéal pour la voix parlée'); return; }
     if (b.classList.contains('now')) { s.remove(); await sync(true); toast(syncErr ? 'Erreur de synchro : ' + syncErr : 'Tout est synchronisé'); return; }
     if (b.classList.contains('out')) { await flush(); await sb.auth.signOut(); s.remove(); toast('Déconnecté. Tes données perso restent sur cet appareil.'); return; }
     const email = s.querySelector('.em').value.trim(), password = s.querySelector('.pw').value;

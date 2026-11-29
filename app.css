@@ -764,3 +764,9 @@ body.nosel{-webkit-user-select:none;user-select:none}
   .rec .x,.rec .sh,.rec .star,.rec .pick,.rec .wk{width:28px}
   .rec .pl{width:38px;height:38px}
 }
+/* Niveau du micro pendant l'enregistrement */
+.recbar .tm{flex:0 0 auto}
+.recbar .lvl{flex:1;min-width:50px;height:8px;border-radius:4px;background:rgba(127,127,127,.3);overflow:hidden;position:relative}
+.recbar .lvl i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:4px;background:linear-gradient(90deg,#34c759 0%,#34c759 70%,#ffcc00 88%,#ff3b30 100%);background-size:calc(100vw - 24px) 100%;transition:width .06s linear}
+.recbar .lvl.hot{box-shadow:0 0 0 2px #ff3b30;background:rgba(255,59,48,.35)}
+.sheet .micsel{display:block}
