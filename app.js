@@ -765,15 +765,25 @@ function undoLabel(g) {
   const o = g.ops[0], n = UNDO_KINDS[o.kind];
   const rm = g.ops.filter(x => x.op === 'remove');
   if (rm.length) { const top = ['set', 'song', 'item', 'rec', 'pnote'].find(k => rm.some(x => x.kind === k)); return 'Suppression (' + UNDO_KINDS[top] + ')'; }
-  if (o.op === 'create') return o.kind === 'item' ? 'Ajout au set' : 'Création (' + n + ')';
+  if (o.op === 'create') return o.kind === 'item' ? 'Ajout au set' : o.kind === 'rec' ? 'Nouvel enregistrement' : 'Création (' + n + ')';
   if (o.op === 'edit' && 'pos' in o.prev) return 'Déplacement';
   const F = { title: 'titre', name: 'nom', key: 'tonalité', struct: 'structure', bpm: 'tempo', notes: 'notes', note: 'note', lead: 'lead', chordpro: 'paroles et accords', tags: 'thèmes', degs: 'degrés', date: 'date', time: 'heure', place: 'lieu', artist: 'artiste', video: 'version YouTube', links: 'liens' };
   const k = Object.keys(o.prev || {})[0];
   return 'Modification' + (F[k] ? ' (' + F[k] + ')' : ' (' + n + ')');
 }
 function undoLast() {
-  const g = undoStack.pop();
-  if (!g) { toast('Rien à annuler.'); undoUI(); return; }
+  const g0 = undoStack[undoStack.length - 1];
+  if (!g0) { toast('Rien à annuler.'); undoUI(); return; }
+  // annuler la création d'un enregistrement l'efface (son compris) : on demande d'abord
+  const recs = g0.ops.filter(x => x.op === 'create' && x.kind === 'rec').map(x => recDocs.get(x.id)).filter(Boolean);
+  if (recs.length) {
+    ask('Annuler va supprimer ' + (recs.length > 1 ? 'les enregistrements ' : 'l\'enregistrement ') + recs.map(r => '« ' + (clean(r.title || '') || 'Sans titre') + ' »').join(', ') + '. Le son sera perdu.', () => { if (undoStack[undoStack.length - 1] === g0) undoApply(); }, recs.length > 1 ? 'Supprimer les enregistrements' : 'Supprimer l\'enregistrement');
+    return;
+  }
+  undoApply();
+}
+function undoApply() {
+  const g = undoStack.pop(); if (!g) return;
   undoing = true;
   const idMap = {};
   try {
@@ -823,7 +833,18 @@ function noteSnap() {
   noteSnapT = t; undoUI();
 }
 async function noteUndoLast() {
-  const s = noteUndo.pop(); if (!s) { toast('Rien à annuler dans cette note.'); return; }
+  const s0 = noteUndo[noteUndo.length - 1]; if (!s0) { toast('Rien à annuler dans cette note.'); return; }
+  // des enregistrements disparaîtraient de la note : on demande d'abord
+  const keep = new Set((s0.h.match(/data-id="([^"]+)"/g) || []).map(x => x.slice(9, -1)));
+  const lost = [...body.querySelectorAll('.rec')].filter(c => !keep.has(c.dataset.id));
+  if (lost.length) {
+    ask('Annuler va retirer ' + (lost.length > 1 ? 'les enregistrements ' : 'l\'enregistrement ') + lost.map(c => '« ' + (c.dataset.title || 'Sans titre') + ' »').join(', ') + ' de la note.', () => { if (noteUndo[noteUndo.length - 1] === s0) noteUndoApply(); }, lost.length > 1 ? 'Retirer les enregistrements' : 'Retirer l\'enregistrement');
+    return;
+  }
+  noteUndoApply();
+}
+async function noteUndoApply() {
+  const s = noteUndo.pop(); if (!s) return;
   body.innerHTML = s.h; $('#title').value = s.title;
   for (const old of body.querySelectorAll('.rec')) { const c = chip(old.dataset.id, +old.dataset.d || 0, old.dataset.title); old.replaceWith(c); loadAudio(c.dataset.id); }
   noteSnapT = 0; dirty = touched = true; save(); undoUI();
@@ -2103,6 +2124,7 @@ function newRec(parentId, team, title, part) {
     const ts = now(); for (const k in r) if (k !== 'id') o._ts[k] = ts;
     if (o.team && user) { o._by = user.id; o._ts._by = ts; }
     recDocs.set(id, o); storeLocal('rec', o);
+    undoRecord('create', 'rec', o); // annulable (avec confirmation : le son serait effacé)
     refreshUI(true);
   };
 }
