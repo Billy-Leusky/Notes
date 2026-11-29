@@ -175,6 +175,12 @@ $('.tools').addEventListener('click', e => {
   const c = b.dataset.cmd;
   if (c === 'struct') {
     toggleStructure(placeRange());
+  } else if (c === 'pills') {
+    const r = placeRange(); r.deleteContents();
+    const blk = noteStBlock([]), after = document.createElement('div'); after.innerHTML = '<br>';
+    r.insertNode(after); r.insertNode(blk);
+    sched(); noteStSheet(blk);
+    return;
   } else if (c === 'check') {
     const r = placeRange(); r.deleteContents();
     const d = document.createElement('div');
@@ -187,8 +193,30 @@ $('.tools').addEventListener('click', e => {
   sched();
 });
 
+// ---------- Structure dans une note (pastilles I, C1, R… avec commentaires) ----------
+// Bloc non modifiable au clavier : on le touche pour ouvrir l'éditeur de structure.
+function noteStBlock(st) {
+  const d = document.createElement('div'); d.className = 'nst'; d.contentEditable = 'false';
+  d.dataset.st = stText(st); d.innerHTML = pillsHTML(st) || '<span class="nste">Structure : touche pour ajouter des parties</span>';
+  return d;
+}
+function noteStSheet(blk) {
+  const sh = sheet('<p>Structure</p><small>Touche les parties dans l\'ordre. Touche une pastille pour ajouter un commentaire (doux, fort…), la déplacer ou la supprimer. Tu peux aussi la faire glisser.</small><div class="nstedit"></div><button class="ok cancel">OK</button><button class="alt rmst">Retirer la structure de la note</button>');
+  const draw = st => { blk.dataset.st = stText(st); blk.innerHTML = pillsHTML(st) || '<span class="nste">Structure : touche pour ajouter des parties</span>'; sched(); };
+  structEditor(sh.querySelector('.nstedit'), () => parseSt(blk.dataset.st || ''), st => draw(st));
+  sh.querySelector('.rmst').onclick = () => { blk.remove(); sched(); sh.remove(); };
+  // en fermant : le curseur revient juste sous le bloc, pour continuer à écrire
+  sh.querySelector('.cancel').addEventListener('click', () => {
+    if (!blk.isConnected) return;
+    let nx = blk.nextSibling;
+    if (!nx || nx.nodeType !== 1 || nx.classList.contains('nst') || nx.classList.contains('rec')) { nx = document.createElement('div'); nx.innerHTML = '<br>'; blk.after(nx); }
+    setTimeout(() => { body.focus(); caretAt(nx, 0); range = getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : range; }, 30);
+  });
+}
 // Clics dans la note : cases à cocher + lecteurs audio
 body.addEventListener('click', e => {
+  const nst = e.target.closest('.nst');
+  if (nst) { e.preventDefault(); noteStSheet(nst); return; }
   const cb = e.target.closest('.cb');
   if (cb) { cb.classList.toggle('on'); sched(); }
   // liens (ex. vidéo YouTube) : s'ouvrent au toucher
@@ -1211,7 +1239,8 @@ const secLabel = s => s.t + (s.n || '');
 const secColor = t => (SEC[t] || ['', '#888'])[1];
 function pillsHTML(st, sm) {
   if (!st || !st.length) return '';
-  return `<span class="pills${sm ? ' sm' : ''}">` + st.map((s, i) => `<span class="pill" data-i="${i}" style="--c:${secColor(s.t)}">${esc(secLabel(s))}${s.x > 1 ? '<b>×' + s.x + '</b>' : ''}${s.i ? '<em>' + esc(s.i) + '</em>' : ''}</span>`).join('') + '</span>';
+  // le commentaire (« doux », « fort »…) s'affiche à côté de la pastille, dans sa couleur
+  return `<span class="pills${sm ? ' sm' : ''}">` + st.map((s, i) => `<span class="pill${s.i ? ' wc' : ''}" data-i="${i}" style="--c:${secColor(s.t)}"><span class="pk">${esc(secLabel(s))}${s.x > 1 ? '<b>×' + s.x + '</b>' : ''}</span>${s.i ? '<em>' + esc(s.i) + '</em>' : ''}</span>`).join('') + '</span>';
 }
 const stText = st => (st || []).map(s => secLabel(s) + (s.x > 1 ? 'x' + s.x : '') + (s.i ? '(' + s.i + ')' : '')).join(' ');
 // Saisie rapide : « I C1 R C2 R P Rx2 C3(doux) Fin »
@@ -1260,7 +1289,7 @@ function structEditor(host, getSt, setSt) {
     const sh = sheet('<p></p><small>Répétitions</small><div class="stepper"><button class="xm">−</button><span class="xv"></span><button class="xp">+</button></div>'
       + '<small>Numéro</small><div class="stepper"><button class="nm2">−</button><span class="nv"></span><button class="np">+</button></div>'
       + '<small>Indication</small><input class="ind fld" placeholder="Ex. doux, batterie seule…" autocomplete="off"><div class="chips">'
-      + ['doux', 'fort', 'batterie seule', 'piano seul', 'a cappella', '+1 (modulation)', 'crescendo', 'break'].map(c => `<button class="chip">${c}</button>`).join('')
+      + ['doux', 'fort', 'crescendo', 'piano seul', 'batterie seule', 'a cappella', 'tous', 'break', 'ralenti', '+1 modulation'].map(c => `<button class="chip">${c}</button>`).join('')
       + '</div><div class="row2"><button class="alt left">← Avant</button><button class="alt right">Après →</button></div><button class="ok okb">OK</button><button class="danger rm">Supprimer la section</button><button class="cancel">Annuler</button>');
     const ind = sh.querySelector('.ind'); ind.value = s0.i || '';
     const upd = () => {

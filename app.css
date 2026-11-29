@@ -980,3 +980,20 @@ body.recording .recbtn#s-rec,body.recording .recbtn#it-rec{background:#ff3b30;bo
 /* Zones tactiles plus grandes pour les petits boutons (sans changer leur apparence) */
 .rec .wk,.rec .sh,.rec .x,.rec .star,.rec .pick,.rec .rn,.itc .mv button,.cpctl button,.stcptools .cpctl button,.icopick button{position:relative}
 .rec .wk::before,.rec .sh::before,.rec .x::before,.rec .star::before,.rec .pick::before,.rec .rn::before,.itc .mv button::before,.cpctl button::before{content:"";position:absolute;inset:-7px -3px}
+/* Pastilles : commentaire affiché à côté (« C1 doux ») */
+.pill .pk{display:inline-flex;align-items:center;gap:3px}
+.pill.wc{background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c);padding:0 9px 0 0;gap:6px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 35%,transparent)}
+.pill.wc .pk{background:var(--c);color:#fff;border-radius:inherit;padding:4px 9px}
+.pill.wc em{font-style:italic;font-weight:600;font-size:12px;opacity:1;margin:0;white-space:nowrap}
+.pills.sm .pill.wc .pk{padding:2px 7px}
+.pills.sm .pill.wc{padding-right:7px;gap:4px}
+@media(prefers-color-scheme:dark){.pill.wc{background:color-mix(in srgb,var(--c) 28%,transparent);color:color-mix(in srgb,var(--c) 45%,#fff)}}
+#stage .pill.wc{background:color-mix(in srgb,var(--c) 30%,transparent);color:#fff}
+.stpills .pill.wc .pk{padding:8px 16px}
+.stpills .pill.wc em{font-size:.62em;padding-right:4px}
+#stage.withcp .stpills .pill.wc .pk{padding:4px 10px}
+/* Structure dans une note */
+#body .nst{display:block;margin:6px 0;padding:8px 10px;border-radius:12px;background:var(--fill2);cursor:pointer;-webkit-user-select:none;user-select:none}
+#body .nst .pills{display:flex;flex-wrap:wrap;gap:6px}
+#body .nste{color:var(--mute);font-size:14px}
+.sheet .nstedit .palette button{height:40px}
