@@ -963,6 +963,19 @@ async function drawUsage(box) {
     html(box, '<em>Impossible de calculer l\'espace pour l\'instant (connexion ?).</em>' + local);
   }
 }
+// ---------- Icône de l'app (noire ou blanche) ----------
+// Le choix change l'icône proposée à l'installation (écran d'accueil). Une app déjà installée
+// garde son icône : iPhone et Android ne laissent pas un site la changer ensuite.
+const appIcon = () => pref('appIcon', 'noir') === 'blanc' ? 'blanc' : 'noir';
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function applyIcon() {
+  const n = appIcon();
+  const set = (id, href) => { const l = document.getElementById(id); if (l && l.getAttribute('href') !== href) l.setAttribute('href', href); };
+  set('lnk-touch', 'icon-' + n + '-180.png'); set('lnk-icon', 'icon-' + n + '-192.png');
+  set('lnk-manifest', n === 'blanc' ? 'manifest-blanc.webmanifest' : 'manifest.webmanifest');
+  document.documentElement.style.setProperty('--appico', 'url(icon-' + n + '-180.png)'); // petite icône dans l'en-tête
+}
+applyIcon();
 function cloudSheet() {
   const s = document.createElement('div'); s.className = 'sheet';
   if (!sb) {
@@ -974,10 +987,17 @@ function cloudSheet() {
   } else {
     s.innerHTML = '<div><p>Synchroniser mes notes</p><small>Connecte-toi avec le même compte sur chaque appareil (téléphone, tablette…). Il faut aussi un compte pour travailler en équipe.</small><input class="em" type="email" placeholder="E-mail" autocomplete="email"><input class="pw" type="password" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password"><button class="ok in">Se connecter</button><button class="alt up">Créer un compte</button><button class="cancel">Annuler</button></div>';
   }
-  s.firstChild.insertAdjacentHTML('afterbegin', '<p>Réglages</p><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>'
+  s.firstChild.insertAdjacentHTML('afterbegin', '<p>Paramètres</p><small>Icône de l\'app</small><div class="icopick"><button data-ico="noir"><img src="icon-noir-180.png" alt=""><span>Noire</span></button><button data-ico="blanc"><img src="icon-blanc-180.png" alt=""><span>Blanche</span></button></div><small class="icohelp"></small><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>'
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole.</small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
+  const markIco = () => {
+    s.querySelectorAll('[data-ico]').forEach(x => x.classList.toggle('on', x.dataset.ico === appIcon()));
+    s.querySelector('.icohelp').textContent = installed()
+      ? 'App déjà installée : pour voir la nouvelle icône sur l\'écran d\'accueil, supprime le raccourci puis réinstalle l\'app (Partager › Sur l\'écran d\'accueil).'
+      : 'Choisis l\'icône avant d\'installer l\'app sur l\'écran d\'accueil.';
+  };
+  markIco();
   const markN = () => { s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation)); s.querySelectorAll('[data-rq]').forEach(x => x.classList.toggle('on', x.dataset.rq === pref('recMode', 'music'))); };
   markN();
   // Choix du micro (micro externe USB / Lightning, carte son…) quand il y en a plusieurs
@@ -996,6 +1016,7 @@ function cloudSheet() {
     const b = e.target.closest('button');
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
+    if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
     if (b.dataset.n) { notation = b.dataset.n; setPref('notation', notation); markN(); render(); return; }
     if (b.dataset.rq) { setPref('recMode', b.dataset.rq); markN(); toast(b.dataset.rq === 'music' ? 'Son naturel : idéal pour la musique' : 'Anti-bruit : idéal pour la voix parlée'); return; }
     if (b.classList.contains('now')) { s.remove(); await sync(true); toast(syncErr ? 'Erreur de synchro : ' + syncErr : 'Tout est synchronisé'); return; }
