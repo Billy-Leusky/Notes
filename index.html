@@ -15,14 +15,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&display=swap">
 <title>Sets & Notes</title>
-<link rel="stylesheet" href="app.css?v=47">
+<link rel="stylesheet" href="app.css?v=48">
 </head>
 <body>
 <!-- ========== Accueil : onglets Sets / Chants / Notes ========== -->
 <section id="list" class="view">
-  <div class="top"><div><div class="brand"><span class="neu glyph" aria-hidden="true"></span><span class="neu">SETS &amp; NOTES</span><img class="mar-only" src="logo-mark.png" alt=""><span class="mar-only">MARANATHA</span></div><h1 id="h1">Sets</h1><p><span id="count"></span> <span id="sync"></span> <span class="ver">· v47</span></p><button id="space" class="space hidden" type="button"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.4 5 2.8 5 5.8"/></svg><span></span><i>▾</i></button></div><button class="cloud" id="cloud" aria-label="Réglages et synchronisation"><svg viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 9.5z"/></svg></button></div>
+  <div class="top"><div><div class="brand"><span class="neu glyph" aria-hidden="true"></span><span class="neu">SETS &amp; NOTES</span><img class="mar-only" src="logo-mark.png" alt=""><span class="mar-only">MARANATHA</span></div><h1 id="h1">Sets</h1><p><span id="count"></span> <span id="sync"></span> <span class="ver">· v48</span></p><button id="space" class="space hidden" type="button"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.4 5 2.8 5 5.8"/></svg><span></span><i>▾</i></button></div><button class="cloud" id="cloud" aria-label="Réglages et synchronisation"><svg viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 9.5z"/></svg></button></div>
   <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Rechercher"></label>
   <div class="batchrow hidden" id="batchrow"><button id="cp-batch" type="button">Importer des fichiers ChordPro</button><input id="cp-batchfile" type="file" multiple accept=".cho,.chopro,.chordpro,.crd,.pro,.txt,text/plain" hidden></div>
+  <div id="tagbar" class="tagbar hidden"></div>
   <div id="grid" class="grid"></div>
   <button class="fab" id="new" aria-label="Nouveau"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <nav class="tabs">
@@ -74,6 +75,8 @@
     </div>
     <button id="s-metro" class="metrobtn" type="button"></button>
     <label class="lbl">Style / feel<input id="s-style" class="fld" list="styles" placeholder="Gospel, ballade, pop…" autocomplete="off"></label>
+    <h3>Thèmes</h3>
+    <div id="s-tags" class="tags"></div>
     <h3>Structure</h3>
     <div id="s-struct"></div>
     <h3>Paroles et accords</h3>
@@ -84,9 +87,11 @@
         <button id="s-cpedit" class="edit-only" type="button">Créer</button>
         <button id="s-cppaste" class="edit-only" type="button">Coller</button>
         <button id="s-cpimp" class="edit-only" type="button">Importer un fichier</button>
+        <button id="s-cpphoto" class="edit-only" type="button">Photo</button>
         <button id="s-cpexp" type="button">Exporter</button>
       </div>
       <input id="s-cpfile" type="file" accept=".cho,.chopro,.chordpro,.crd,.pro,.txt,text/plain" hidden>
+      <input id="s-cpimg" type="file" accept="image/*" multiple hidden>
     </div>
     <h3>Versions YouTube</h3>
     <div id="s-vids" class="vids"></div>
@@ -115,21 +120,26 @@
     <button class="ib edit-only" id="set-del" aria-label="Supprimer le set"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
   </div>
   <div class="scroller form">
+    <div id="set-tplbar" class="tplbar hidden"><span><b>Modèle de set</b><small>Les sets créés à partir de lui reprennent ces chants, l'heure, le lieu et les notes.</small></span><button id="set-tpluse" type="button">Créer un set</button></div>
     <input id="set-name" class="big" placeholder="Nom (ex. Culte du dimanche)" autocomplete="off">
     <div class="fields two">
-      <label>Date<input id="set-date" class="fld" type="date"></label>
+      <label class="nodate">Date<input id="set-date" class="fld" type="date"></label>
+      <label>Heure<input id="set-time" class="fld" type="time"></label>
     </div>
+    <div class="fields one"><label>Lieu<input id="set-place" class="fld" placeholder="Ex. Église, Villa Canaan…" autocomplete="off"></label></div>
     <p id="set-sum" class="info"></p>
     <p id="set-mod" class="info mod"></p>
     <div class="setact">
       <button id="set-play" class="ok" type="button"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>Mode scène</button>
       <button id="set-yt" type="button"><svg viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.5"/></svg>Écouter</button>
       <button id="set-share" type="button"><svg viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>Partager</button>
+      <button id="set-cal" type="button"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M12 13v5M9.5 15.5h5"/></svg>Calendrier</button>
     </div>
     <div id="set-items" class="items"></div>
     <button class="addbtn edit-only" id="set-add" type="button">+ Ajouter un chant</button>
     <h3>Notes du set</h3>
     <textarea id="set-notes" class="fld" rows="3" placeholder="Infos générales, horaires, consignes…"></textarea>
+    <button class="linkbtn edit-only notpl" id="set-tpl" type="button">☆ Enregistrer comme modèle</button>
   </div>
 </section>
 
@@ -208,6 +218,14 @@
   </div>
 </section>
 
+<!-- ========== Set partagé (lecture seule, sans compte) ========== -->
+<section id="shared" class="view hidden">
+  <div class="scroller">
+    <div class="shhead"><div class="brand"><span class="glyph" aria-hidden="true"></span><span>SETS &amp; NOTES · LECTURE SEULE</span></div><h1 id="sh-title"></h1><p id="sh-meta"></p></div>
+    <div id="sh-body"></div>
+  </div>
+</section>
+
 <!-- ========== Mode scène ========== -->
 <section id="stage" class="view hidden">
   <div class="stbar">
@@ -251,6 +269,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="vendor/diff_match_patch.js?v=1"></script>
-<script src="app.js?v=47"></script>
+<script src="app.js?v=48"></script>
 </body>
 </html>

@@ -257,3 +257,39 @@ as $$
 $$;
 revoke all on function public.usage_stats() from public, anon;
 grant execute on function public.usage_stats() to authenticated;
+
+-- Partage d'un set en lecture seule (lien secret, sans compte)
+create or replace function public.shared_set(p_token text)
+returns json
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with s as (
+    select d.id, d.data from public.docs d
+    where d.kind = 'set' and not d.deleted and length(coalesce(p_token, '')) >= 20 and d.data->>'shareToken' = p_token
+    limit 1
+  ),
+  its as (
+    select i.data from public.docs i, s
+    where i.kind = 'item' and not i.deleted and i.data->>'setId' = s.id
+  ),
+  sg as (
+    select d.id, d.data from public.docs d
+    where d.kind = 'song' and not d.deleted and d.id in (select its.data->>'songId' from its)
+  )
+  select case when exists (select 1 from s) then json_build_object(
+    'set', (select json_build_object('name', s.data->>'name', 'date', s.data->>'date', 'time', s.data->>'time', 'place', s.data->>'place', 'notes', s.data->>'notes') from s),
+    'items', (select coalesce(json_agg(json_build_object(
+        'songId', its.data->>'songId', 'title', its.data->>'title', 'key', its.data->>'key', 'pos', its.data->'pos',
+        'note', its.data->>'note', 'lead', its.data->>'lead', 'struct', its.data->'struct', 'degs', its.data->'degs',
+        'chordpro', its.data->>'chordpro', 'video', its.data->>'video')
+        order by (its.data->>'pos')::numeric), '[]'::json) from its),
+    'songs', (select coalesce(json_object_agg(sg.id, json_build_object(
+        'title', sg.data->>'title', 'artist', sg.data->>'artist', 'key', sg.data->>'key', 'bpm', sg.data->>'bpm', 'sig', sg.data->>'sig',
+        'struct', sg.data->'struct', 'chordpro', sg.data->>'chordpro', 'videos', sg.data->'videos', 'links', sg.data->>'links')), '{}'::json) from sg)
+  ) else null end;
+$$;
+revoke all on function public.shared_set(text) from public;
+grant execute on function public.shared_set(text) to anon, authenticated;

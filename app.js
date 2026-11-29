@@ -14,9 +14,10 @@ const I = {
 };
 
 function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.append(t); setTimeout(() => t.remove(), 3500); }
-function ask(msg, ok) {
+function ask(msg, ok, label = 'Supprimer') {
   const s = document.createElement('div'); s.className = 'sheet';
-  s.innerHTML = '<div><p></p><button class="danger">Supprimer</button><button class="cancel">Annuler</button></div>';
+  s.innerHTML = '<div><p></p><button class="danger"></button><button class="cancel">Annuler</button></div>';
+  s.querySelector('.danger').textContent = label;
   s.querySelector('p').textContent = msg;
   s.onclick = e => { if (e.target.classList.contains('danger')) ok(); if (e.target === s || e.target.tagName === 'BUTTON') s.remove(); };
   document.body.append(s);
@@ -1271,6 +1272,7 @@ const parseDur = v => { const m = String(v || '').trim().match(/^(\d{1,3})(?:\s*
 const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const dParse = iso => /^\d{4}-\d\d-\d\d$/.test(iso || '') ? new Date(iso + 'T12:00:00') : null;
 const dShort = iso => { const d = dParse(iso); return d ? d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : ''; };
+const dLong = iso => { const d = dParse(iso); return d ? d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : ''; };
 function ago(t) {
   if (!t) return '';
   const s = (now() - t) / 1000;
@@ -1585,6 +1587,7 @@ function renderTab() {
   $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note' }[tab]);
   $('#new').classList.toggle('hidden', tab !== 'notes' && !canEdit(space || null));
   $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null));
+  if (tab !== 'songs') $('#tagbar').classList.add('hidden');
   $('#grid').classList.toggle('rows', tab !== 'notes');
   return tab === 'notes' ? renderNotes() : tab === 'songs' ? renderSongs() : renderSets();
 }
@@ -1601,6 +1604,7 @@ $('.tabs').addEventListener('click', e => {
   tab = b.dataset.tab; setPref('tab', tab); $('#q').value = ''; renderTab(); $('#grid').scrollTop = 0;
 });
 $('#space').onclick = spaceSheet;
+$('#tagbar').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
 // Import en lot de fichiers ChordPro : une fiche par chant (ou complète un chant du même nom sans accords)
 $('#cp-batch').onclick = () => $('#cp-batchfile').click();
 $('#cp-batchfile').addEventListener('change', async () => {
@@ -1633,9 +1637,79 @@ $('#new').onclick = () => {
   if (tab === 'notes') return newNote();
   const team = space || null;
   if (tab === 'songs') { const s = create('song', { title: '', artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '' }, team); return go('song', { id: s.id, focus: true }); }
-  const s = create('set', { name: '', date: todayISO(), notes: '' }, team);
-  go('set', { id: s.id, focus: true });
+  const tpls = [...sets.values()].filter(x => x.template && (x.team || null) === team).sort((a, b) => clean(a.name || '').localeCompare(clean(b.name || ''), 'fr'));
+  if (!tpls.length) { const s = create('set', { name: '', date: todayISO(), notes: '' }, team); return go('set', { id: s.id, focus: true }); }
+  newSetSheet(team, tpls);
 };
+// ---------- Thèmes des chants ----------
+const TAG_SUGG = ['Louange', 'Adoration', 'Célébration', 'Prière', 'Consécration', 'Sainte-Cène', 'Offrande', 'Bienvenue', 'Envoi', 'Noël', 'Pâques', 'Mariage', 'Baptême', 'Enfants', 'Créole', 'Anglais'];
+function drawTags(s) {
+  const ed = canEdit(s.team), mine = s.tags || [];
+  const known = new Set(mine); for (const x of songs.values()) if ((x.team || null) === (s.team || null)) for (const g of x.tags || []) known.add(g);
+  const all = [...new Set([...TAG_SUGG, ...[...known].sort((a, b) => a.localeCompare(b, 'fr'))])];
+  html($('#s-tags'), ed ? all.map(g => `<button type="button" data-tag="${esc(g)}" class="${mine.includes(g) ? 'on' : ''}">${esc(g)}</button>`).join('') + '<button type="button" class="add" data-tagadd="1">+ Autre</button>'
+    : mine.length ? mine.map(g => `<span class="on">${esc(g)}</span>`).join('') : '<span class="empty-st">Aucun thème.</span>');
+}
+$('#s-tags').addEventListener('click', e => {
+  const s = curSong(), b = e.target.closest('button'); if (!s || !b || !canEdit(s.team)) return;
+  const set = t => { edit('song', s, { tags: t }); drawTags(s); };
+  if (b.dataset.tag) { const g = b.dataset.tag, t = s.tags || []; set(t.includes(g) ? t.filter(x => x !== g) : [...t, g]); haptic(); }
+  else if (b.dataset.tagadd) {
+    const sh = sheet('<p>Nouveau thème</p><input class="fld tg" placeholder="Ex. Saint-Esprit, Guérison…" autocomplete="off" maxlength="30"><button class="ok go">Ajouter</button><button class="cancel">Annuler</button>');
+    const inp = sh.querySelector('.tg'); setTimeout(() => inp.focus(), 60);
+    const go = () => { const g = clean(inp.value).replace(/^#/, ''); if (!g) return; const n = g[0].toUpperCase() + g.slice(1); const t = s.tags || []; if (!t.includes(n)) set([...t, n]); sh.remove(); };
+    sh.querySelector('.go').onclick = go; inp.addEventListener('keydown', e2 => { if (e2.key === 'Enter') { e2.preventDefault(); go(); } });
+  }
+});
+// ---------- Modèles de set ----------
+// Un modèle est un set marqué « template » (sans date) : nom, heure, lieu, notes et chants
+// (avec leurs réglages). On crée un nouveau set à partir de lui en un geste.
+const DOW = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+function nextDow(dow) { // prochaine date (aujourd'hui compris) pour ce jour de la semaine
+  const d = dParse(todayISO()); if (dow == null || dow === '') return todayISO();
+  d.setDate(d.getDate() + ((+dow - d.getDay() + 7) % 7));
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+// Nom du nouveau set : nom du modèle + date (« Culte du 6 décembre »)
+const tplName = t => { const d = dParse(nextDow(t.dow)); return clean(t.name || '') + (d ? ' du ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : ''); };
+function copySet(src, fields, team) {
+  const c = create('set', { name: '', date: '', notes: '', ...fields }, team);
+  for (const it of itemsOf(src.id)) {
+    const f = { setId: c.id, songId: it.songId, title: it.title, key: it.key || null, struct: it.struct || null, lead: it.lead || '', note: it.note || '', pos: it.pos };
+    if (it.degs) f.degs = it.degs; if (it.chordpro) f.chordpro = it.chordpro; if (it.video) f.video = it.video;
+    create('item', f, team);
+  }
+  return c;
+}
+function newSetSheet(team, tpls) {
+  const sh = sheet('<p>Nouveau set</p><button class="ok blank">Set vide</button><small>Ou à partir d\'un modèle :</small><div class="tpls"></div><button class="cancel">Annuler</button>');
+  html(sh.querySelector('.tpls'), tpls.map(t => { const n = itemsOf(t.id).length; return `<div class="tplrow"><button class="use" data-tpl="${esc(t.id)}"><b>${esc(clean(t.name || '') || 'Modèle')}</b><em>${[n + ' chant' + (n > 1 ? 's' : ''), t.dow !== '' && t.dow != null ? 'le ' + DOW[t.dow] : '', t.time, t.place].filter(Boolean).map(esc).join(' · ')}</em></button><button class="ed" data-edtpl="${esc(t.id)}" aria-label="Modifier le modèle">✎</button></div>`; }).join(''));
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('blank')) { sh.remove(); const s = create('set', { name: '', date: todayISO(), notes: '' }, team); return go('set', { id: s.id, focus: true }); }
+    if (b.dataset.edtpl) { sh.remove(); return go('set', { id: b.dataset.edtpl }); }
+    if (b.dataset.tpl) {
+      const t = sets.get(b.dataset.tpl); if (!t) return;
+      sh.remove();
+      const c = copySet(t, { name: tplName(t), date: nextDow(t.dow), notes: t.notes || '', time: t.time || '', place: t.place || '' }, team);
+      go('set', { id: c.id });
+      toast('Set créé à partir du modèle « ' + clean(t.name || '') + ' » : vérifie la date.');
+    }
+  });
+}
+function saveAsTemplate(s) {
+  const sh = sheet('<p>Enregistrer comme modèle</p><small>Le modèle garde les chants (avec tonalités, structures, notes, degrés), l\'heure, le lieu et les notes. Pas la date ni les enregistrements.</small><input class="fld tn" placeholder="Nom du modèle (ex. Culte du dimanche)" autocomplete="off"><label class="chk"><input type="checkbox" class="dw"> <span></span></label><button class="ok go">Enregistrer le modèle</button><button class="cancel">Annuler</button>');
+  const d = dParse(s.date), inp = sh.querySelector('.tn');
+  inp.value = clean(s.name || '').replace(/\s*(du|le)?\s*\d{1,2}(er)?\s+[a-zéû]+(\s+\d{4})?\s*$/i, '').trim() || clean(s.name || '');
+  sh.querySelector('.chk span').textContent = d ? 'Proposer automatiquement le prochain ' + DOW[d.getDay()] : '';
+  sh.querySelector('.chk').classList.toggle('hidden', !d); sh.querySelector('.dw').checked = !!d;
+  sh.querySelector('.go').onclick = () => {
+    const name = clean(inp.value); if (!name) { inp.focus(); return; }
+    copySet(s, { name, template: true, dow: d && sh.querySelector('.dw').checked ? d.getDay() : '', notes: s.notes || '', time: s.time || '', place: s.place || '' }, s.team);
+    sh.remove(); toast('Modèle « ' + name + ' » enregistré : il sera proposé avec le bouton +.');
+  };
+  setTimeout(() => inp.focus(), 60);
+}
 $('#grid').addEventListener('click', async e => {
   const pl = e.target.closest('[data-play]');
   if (pl) { const st = sets.get(pl.dataset.play); if (st) { await go('set', { id: st.id }); openStage(st, 0); } return; }
@@ -1646,14 +1720,19 @@ const cmpTitle = (a, b) => clean(a.title || '').localeCompare(clean(b.title || '
 function renderSongs() {
   const q = $('#q').value.trim().toLowerCase();
   const mine = [...songs.values()].filter(inSpace);
-  const list = mine.sort(cmpTitle).filter(s => !q || [s.title, s.artist, s.style].join(' ').toLowerCase().includes(q));
+  // Thèmes présents dans cet espace : barre de filtres
+  const used = new Map(); for (const x of mine) for (const g of x.tags || []) used.set(g, (used.get(g) || 0) + 1);
+  let tf = pref('tagFilter', ''); if (tf && !used.has(tf)) tf = '';
+  html($('#tagbar'), used.size ? `<button data-tf="" class="${tf ? '' : 'on'}">Tous</button>` + [...used].sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([g, n]) => `<button data-tf="${esc(g)}" class="${g === tf ? 'on' : ''}">${esc(g)} <i>${n}</i></button>`).join('') : '');
+  $('#tagbar').classList.toggle('hidden', !used.size);
+  const list = mine.sort(cmpTitle).filter(s => (!tf || (s.tags || []).includes(tf)) && (!q || [s.title, s.artist, s.style, ...(s.tags || [])].join(' ').toLowerCase().includes(q)));
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
-  html($('#grid'), list.length ? list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || '—')}</span>${pillsHTML(s.struct, true)}</span></button>`).join('')
+  html($('#grid'), list.length ? list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || '—')}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}</span></button>`).join('')
     : `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'}</div>`);
 }
 function renderSets() {
   const q = $('#q').value.trim().toLowerCase(), today = todayISO();
-  const mine = [...sets.values()].filter(inSpace);
+  const mine = [...sets.values()].filter(x => inSpace(x) && !x.template);
   const list = mine.filter(s => !q || [s.name, ...itemsOf(s.id).map(itemTitle)].join(' ').toLowerCase().includes(q));
   const up = list.filter(s => (s.date || '9999') >= today).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const past = list.filter(s => (s.date || '9999') < today).sort((a, b) => b.date.localeCompare(a.date));
@@ -1666,7 +1745,7 @@ function renderSets() {
     const d = dParse(s.date), its = itemsOf(s.id);
     const days = d ? Math.round((dParse(s.date) - dParse(today)) / 864e5) : null;
     const when = days == null ? 'Prochain set' : days === 0 ? 'Aujourd\'hui' : days === 1 ? 'Demain' : 'Dans ' + days + ' jours';
-    return `<div class="hero" data-set="${esc(s.id)}" role="button" tabindex="0"><div class="hl"><span>${when}</span>${d ? `<em>${esc(d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</em>` : ''}</div>`
+    return `<div class="hero" data-set="${esc(s.id)}" role="button" tabindex="0"><div class="hl"><span>${when}</span>${d ? `<em>${esc([d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), s.time && s.time.replace(':', 'h'), s.place].filter(Boolean).join(' · '))}</em>` : ''}</div>`
       + `<h2>${esc(clean(s.name || '') || 'Set sans nom')}</h2>`
       + `<ol>${its.slice(0, 6).map(it => `<li><span>${esc(itemTitle(it))}</span>${itemKey(it) ? `<b>${esc(keyLabel(itemKey(it)))}</b>` : ''}</li>`).join('')}${its.length > 6 ? `<li class="more">+ ${its.length - 6} autre${its.length > 7 ? 's' : ''}</li>` : ''}${its.length ? '' : '<li class="more">Aucun chant pour l\'instant</li>'}</ol>`
       + (its.length ? `<button class="hplay" data-play="${esc(s.id)}" type="button"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Mode scène</button>` : '') + '</div>';
@@ -1821,12 +1900,12 @@ function renderSong(t) {
   setV('#s-bpm', s.bpm || ''); setV('#s-sig', s.sig || ''); setV('#s-dur', s.dur ? fmt(s.dur) : '');
   setV('#s-style', s.style || ''); setV('#s-links', s.links || ''); setV('#s-notes', s.notes || '');
   $('#s-mod').textContent = modLine(s);
-  drawLinks(s); songSt.draw(); drawMetroBtns();
+  drawLinks(s); songSt.draw(); drawMetroBtns(); drawTags(s);
   renderRecs($('#s-recs'), s.id, songSuggest(s), [officialOf(s.id)], { st: s.struct });
   drawCpInfo(s);
   drawVideos(s);
   drawPnote('#s-mine', '#s-pnote', s);
-  const used = [...sets.values()].filter(x => itemsOf(x.id).some(i => i.songId === s.id)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const used = [...sets.values()].filter(x => !x.template && itemsOf(x.id).some(i => i.songId === s.id)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   html($('#s-used'), used.length ? used.map(x => `<button data-goset="${esc(x.id)}">${esc((dShort(x.date) ? dShort(x.date) + ' · ' : '') + (clean(x.name || '') || 'Set sans nom'))} ›</button>`).join('') : '<span>Dans aucun set pour l\'instant.</span>');
   if (t.focus) { t.focus = false; setTimeout(() => $('#s-title').focus(), 60); }
 }
@@ -1861,7 +1940,7 @@ $('#s-rec').onclick = () => {
 $('#s-used').addEventListener('click', e => { const b = e.target.closest('[data-goset]'); if (b) go('set', { id: b.dataset.goset }); });
 $('#s-del').onclick = () => {
   const s = curSong(); if (!s) return;
-  const n = [...sets.values()].filter(x => itemsOf(x.id).some(i => i.songId === s.id)).length;
+  const n = [...sets.values()].filter(x => !x.template && itemsOf(x.id).some(i => i.songId === s.id)).length;
   ask('Supprimer ce chant de la bibliothèque ?' + (n ? ` Il est utilisé dans ${n} set${n > 1 ? 's' : ''} (son titre y restera).` : ''), async () => {
     if (rec) await stopRec();
     for (const r of recsOf(s.id)) remove('rec', r);
@@ -1874,6 +1953,11 @@ const curSet = () => { const t = topNav(); return t && (t.v === 'set' || t.v ===
 function renderSet(t) {
   const s = sets.get(t.id);
   setV('#set-name', s.name || ''); setV('#set-date', s.date || ''); setV('#set-notes', s.notes || '');
+  setV('#set-time', s.time || ''); setV('#set-place', s.place || '');
+  // Un modèle de set s'ouvre comme un set, sans date ni mode scène
+  $('#set').classList.toggle('tpl', !!s.template);
+  $('#set-tplbar').classList.toggle('hidden', !s.template);
+  $('#set [data-back] span').textContent = s.template ? 'Modèles' : $('#set [data-back] span').textContent;
   $('#set-mod').textContent = modLine(s);
   drawItems(s);
   if (t.focus) { t.focus = false; setTimeout(() => $('#set-name').focus(), 60); }
@@ -1923,13 +2007,15 @@ function bindSet(sel, f, ev = 'input') {
 bindSet('#set-name', v => ({ name: v }));
 bindSet('#set-date', v => ({ date: v }), 'change');
 bindSet('#set-notes', v => ({ notes: v }));
+bindSet('#set-time', v => ({ time: v }), 'change');
+bindSet('#set-place', v => ({ place: v }));
 $('#set-add').onclick = () => { const s = curSet(); if (s && canEdit(s.team)) songPicker(s); };
 function songPicker(set) {
   const sh = sheet('<p>Ajouter un chant</p><input class="fld pq" placeholder="Rechercher ou taper un nouveau titre…" autocomplete="off"><div class="pick"></div><button class="cancel">Fermer</button>');
   const q = sh.querySelector('.pq'), box = sh.querySelector('.pick');
   const draw = () => {
     const v = clean(q.value).toLowerCase(), inSet = new Set(itemsOf(set.id).map(i => i.songId));
-    const list = [...songs.values()].filter(s => (s.team || '') === (set.team || '') && clean(s.title || '') && (!v || [s.title, s.artist].join(' ').toLowerCase().includes(v))).sort(cmpTitle);
+    const list = [...songs.values()].filter(s => (s.team || '') === (set.team || '') && clean(s.title || '') && (!v || [s.title, s.artist, ...(s.tags || [])].join(' ').toLowerCase().includes(v))).sort(cmpTitle);
     box.innerHTML = (v && !list.some(s => clean(s.title).toLowerCase() === v) ? `<button class="create">+ Créer le chant « ${esc(clean(q.value))} »</button>` : '')
       + list.map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${inSet.has(s.id) ? '<em class="in">déjà dans le set</em>' : ''}${s.key ? `<span class="key">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('')
       || `<p class="empty-st">${v ? '' : 'Ta bibliothèque est vide : tape un titre pour créer un chant.'}</p>`;
@@ -1949,6 +2035,46 @@ function songPicker(set) {
     q.value = ''; draw();
   });
 }
+$('#set-tpl').onclick = () => { const s = curSet(); if (s && canEdit(s.team)) saveAsTemplate(s); };
+$('#set-tpluse').onclick = () => {
+  const t = curSet(); if (!t || !t.template) return;
+  const c = copySet(t, { name: tplName(t), date: nextDow(t.dow), notes: t.notes || '', time: t.time || '', place: t.place || '' }, t.team);
+  nav.pop(); nav.push({ v: 'set', id: c.id }); render(true);
+  toast('Set créé à partir du modèle : vérifie la date.');
+};
+// ---------- Ajouter au calendrier ----------
+function icsDate(date, time, addMin = 0) {
+  const d = new Date(date + 'T' + (time || '00:00') + ':00'); d.setMinutes(d.getMinutes() + addMin);
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + (time ? 'T' + p(d.getHours()) + p(d.getMinutes()) + '00' : '');
+}
+function calText(set) {
+  return itemsOf(set.id).map((it, i) => (i + 1) + '. ' + itemTitle(it) + (itemKey(it) ? ' (' + keyLabel(itemKey(it)) + ')' : '')).join('\n') + (clean(set.notes || '') ? '\n\n' + set.notes : '');
+}
+function calendarSheet(set) {
+  if (!set.date) { toast('Choisis d\'abord une date pour ce set.'); return; }
+  const name = clean(set.name || '') || 'Set', t = set.time || '';
+  const start = icsDate(set.date, t), end = t ? icsDate(set.date, t, 120) : icsDate(set.date, '', 0);
+  const allDayEnd = (() => { const d = dParse(set.date); d.setDate(d.getDate() + 1); return icsDate(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), ''); })();
+  const esc2 = v => String(v || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sets & Notes//FR', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', 'UID:' + set.id + '@sets-notes', 'DTSTAMP:' + now,
+    t ? 'DTSTART:' + start : 'DTSTART;VALUE=DATE:' + start, t ? 'DTEND:' + end : 'DTEND;VALUE=DATE:' + allDayEnd,
+    'SUMMARY:' + esc2(name), set.place ? 'LOCATION:' + esc2(set.place) : '', 'DESCRIPTION:' + esc2(calText(set)),
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc2(name), 'TRIGGER:-PT2H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+  const g = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(name) + '&dates=' + (t ? start + '/' + end : start + '/' + allDayEnd)
+    + '&details=' + encodeURIComponent(calText(set)) + (set.place ? '&location=' + encodeURIComponent(set.place) : '');
+  const sh = sheet('<p>Ajouter au calendrier</p><small></small><button class="ok ics">Calendrier du téléphone</button><button class="alt gg">Google Agenda</button><button class="cancel">Annuler</button>');
+  sh.querySelector('small').textContent = [dLong(set.date), t ? 'à ' + t.replace(':', 'h') + ' (durée prévue 2 h)' : 'journée entière', set.place].filter(Boolean).join(' · ') + ' — rappel 2 h avant.';
+  sh.querySelector('.ics').onclick = () => {
+    const f = new File([ics], (name.replace(/[\\/:*?"<>|]+/g, '') || 'set') + '.ics', { type: 'text/calendar' });
+    const u = URL.createObjectURL(f), a = document.createElement('a');
+    a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000); sh.remove();
+  };
+  sh.querySelector('.gg').onclick = () => { window.open(g, '_blank', 'noopener'); sh.remove(); };
+}
+$('#set-cal').onclick = () => { const s = curSet(); if (s) calendarSheet(s); };
 $('#set-dup').onclick = async () => {
   const s = curSet(); if (!s || !canEdit(s.team)) return;
   const c = create('set', { name: (clean(s.name || '') || 'Set') + ' (copie)', date: todayISO(), notes: s.notes || '' }, s.team);
@@ -2263,7 +2389,8 @@ function printSet(set) {
 $('#set-share').onclick = () => {
   const set = curSet(); if (!set) return;
   let wa = pref('shareFmt', 'wa') === 'wa';
-  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt pdf">PDF / imprimer</button><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt pdf">PDF / imprimer</button><div class="rolink"></div><button class="cancel">Fermer</button>');
+  drawRoLink(sh.querySelector('.rolink'), set);
   const text = () => setText(set, wa);
   const draw = () => {
     sh.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', (x.dataset.f === 'wa') === wa));
@@ -2283,6 +2410,74 @@ $('#set-share').onclick = () => {
     } else if (b.classList.contains('pdf')) { sh.remove(); printSet(set); }
   });
 };
+
+// ---------- Lien de lecture (sans compte) ----------
+// Le set reçoit un jeton secret ; la fonction « shared_set » du serveur ne renvoie le set qu'à
+// qui connaît ce jeton. « Arrêter le partage » efface le jeton : l'ancien lien ne marche plus.
+const roUrl = set => location.origin + location.pathname + '#lire=' + set.shareToken;
+function newToken() { const a = new Uint8Array(24); crypto.getRandomValues(a); return [...a].map(x => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 56]).join(''); }
+function drawRoLink(box, set) {
+  const ed = canEdit(set.team), on = !!set.shareToken;
+  box.innerHTML = '<small>Lien de lecture (sans compte)</small>' + (on
+    ? `<div class="rourl"></div><div class="row2"><button class="alt rocopy">Copier le lien</button>${navigator.share ? '<button class="alt rosend">Envoyer</button>' : ''}</div>${ed ? '<button class="alt rostop">Arrêter le partage</button>' : ''}<small class="rohelp">Toute personne qui a ce lien voit le set (chants, tonalités, structures, paroles et accords), sans pouvoir le modifier ni écouter les enregistrements.</small>`
+    : ed ? '<button class="alt romake">Créer un lien de lecture</button><small class="rohelp">Pour un musicien invité, un pasteur… : ils voient le set sans créer de compte.</small>' : '<small class="rohelp">Pas de lien de lecture pour ce set.</small>');
+  if (on) box.querySelector('.rourl').textContent = roUrl(set);
+  box.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('romake')) {
+      if (!user) { toast('Connecte-toi (icône nuage) pour créer un lien : le set doit être en ligne.'); return; }
+      edit('set', set, { shareToken: newToken() }); drawRoLink(box, set); syncSoon(50);
+      toast('Lien créé : il fonctionne dès que le set est synchronisé (quelques secondes).');
+    } else if (b.classList.contains('rocopy')) {
+      try { await navigator.clipboard.writeText(roUrl(set)); toast('Lien copié.'); } catch (er) { const r = document.createRange(); r.selectNodeContents(box.querySelector('.rourl')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Lien sélectionné : copie-le.'); }
+    } else if (b.classList.contains('rosend')) navigator.share({ title: clean(set.name || '') || 'Set', url: roUrl(set) }).catch(() => {});
+    else if (b.classList.contains('rostop')) ask('Arrêter le partage ? L\'ancien lien ne fonctionnera plus.', () => { edit('set', set, { shareToken: '' }); drawRoLink(box, set); syncSoon(50); toast('Partage arrêté.'); }, 'Arrêter le partage');
+  };
+}
+// Page de lecture ouverte depuis un lien #lire=…
+async function openShared(token) {
+  document.body.classList.add('rmode');
+  const box = $('#shared'); box.classList.remove('hidden');
+  html($('#sh-body'), '<p class="empty-st">Chargement du set…</p>');
+  let d = null;
+  try { const r = await sb.rpc('shared_set', { p_token: token }); if (r.error) throw r.error; d = typeof r.data === 'string' ? JSON.parse(r.data) : r.data; }
+  catch (e) { html($('#sh-body'), '<p class="empty-st">Impossible de charger le set. Vérifie ta connexion Internet.</p>'); return; }
+  if (!d || !d.set) { html($('#sh-body'), '<p class="empty-st">Ce lien n\'est plus valable : le partage a été arrêté ou le set supprimé.</p>'); return; }
+  const st = d.set, dd = dParse(st.date);
+  document.title = (clean(st.name || '') || 'Set') + ' – Sets & Notes';
+  $('#sh-title').textContent = clean(st.name || '') || 'Set';
+  $('#sh-meta').textContent = [dd && dLong(st.date), st.time && st.time.replace(':', 'h'), st.place].filter(Boolean).join(' · ');
+  const its = d.items || [], sgs = d.songs || {};
+  let mode = pref('roMode', 'lyrics');
+  const draw = () => {
+    html($('#sh-body'), (clean(st.notes || '') ? `<div class="shnotes">${esc(st.notes)}</div>` : '')
+      + `<div class="seg small shmode"><button data-rm="lyrics" class="${mode === 'lyrics' ? 'on' : ''}">Paroles + accords</button><button data-rm="grid" class="${mode === 'grid' ? 'on' : ''}">Grille</button><button data-rm="deg" class="${degOn() ? 'on' : ''}">Degrés</button></div>`
+      + its.map((it, i) => {
+        const sg = sgs[it.songId] || {}, base = sg.key || '', k = it.key || base;
+        const struct = it.struct || sg.struct || [];
+        const text = clean(it.chordpro || '') ? it.chordpro : sg.chordpro || '';
+        const semis = base && k && keyIdx(base) != null && keyIdx(k) != null ? (((keyIdx(k) - keyIdx(base)) % 12) + 18) % 12 - 6 : 0;
+        const vids = (Array.isArray(sg.videos) ? sg.videos.map(v => v.id) : []).concat(String(sg.links || '').split('\n').map(ytId).filter(Boolean));
+        const yt = it.video && vids.includes(it.video) ? it.video : vids[0];
+        const degs = it.degs || {}, dparts = partsOf(struct).filter(p => clean(degs[p] || ''));
+        return `<article class="shitem"><header><span class="num">${i + 1}</span><div><h3>${esc(clean(sg.title || it.title || '') || 'Chant')}</h3><p>${esc([sg.artist, sg.bpm && sg.bpm + ' BPM', sg.sig, it.lead && 'Lead : ' + it.lead].filter(Boolean).join(' · '))}</p></div>${k ? `<span class="key">${esc(keyLabel(k))}</span>` : ''}</header>`
+          + (struct.length ? pillsHTML(struct) : '') + (it.note ? `<p class="shnote">↳ ${esc(it.note)}</p>` : '')
+          + (dparts.length ? `<div class="shdegs">${dparts.map(p => { const nm = degsToNames(degs[p], k); return `<div><span class="pill" style="--c:${partColor(p)}">${esc(p)}</span><b>${esc(degs[p])}</b>${nm ? `<small>${esc(nm)}</small>` : ''}</div>`; }).join('')}</div>` : '')
+          + `<div class="shbtns">${clean(text) ? `<button data-open="${i}">Paroles et accords</button>` : ''}${yt ? `<a href="https://www.youtube.com/watch?v=${esc(yt)}" target="_blank" rel="noopener">▶ YouTube</a>` : ''}</div>`
+          + (clean(text) ? `<div class="cpout shcp hidden" data-cp="${i}">${renderChordPro(text, { semis, flats: useFlats(k), mode: mode === 'grid' ? 'grid' : 'lyrics', key: base })}</div>` : '')
+          + '</article>';
+      }).join('') + '<p class="shfoot">Partagé avec Sets &amp; Notes · lecture seule</p>');
+  };
+  draw();
+  $('#sh-body').onclick = e => {
+    const o = e.target.closest('[data-open]');
+    if (o) { const c = $('#sh-body').querySelector(`[data-cp="${o.dataset.open}"]`); c.classList.toggle('hidden'); o.classList.toggle('on', !c.classList.contains('hidden')); return; }
+    const m = e.target.closest('[data-rm]'); if (!m) return;
+    const opened = [...$('#sh-body').querySelectorAll('.shcp:not(.hidden)')].map(x => x.dataset.cp);
+    if (m.dataset.rm === 'deg') setPref('cpDeg', degOn() ? '0' : '1'); else { mode = m.dataset.rm; setPref('roMode', mode); }
+    draw(); for (const i of opened) { const c = $('#sh-body').querySelector(`[data-cp="${i}"]`); if (c) c.classList.remove('hidden'); const b = $('#sh-body').querySelector(`[data-open="${i}"]`); if (b) b.classList.add('on'); }
+  };
+}
 
 // =====================================================================
 // ==========  Fonctionnement sans Internet (service worker)  ==========
@@ -3057,6 +3252,83 @@ $('#s-cpview').onclick = () => { const s = curSong(); if (s) go('chords', { id: 
 $('#s-cpedit').onclick = () => { const s = curSong(); if (s && canEdit(s.team)) go('cpedit', { id: s.id }); };
 $('#it-cp').onclick = () => { const c = curItem(); if (c && c.song) go('chords', { id: c.song.id, item: c.it.id }); };
 $('#s-cpimp').onclick = () => $('#s-cpfile').click();
+// ---------- Import d'une grille d'accords par photo (reconnaissance de texte) ----------
+// La reconnaissance se fait sur l'appareil (Tesseract.js, chargé à la première utilisation).
+// La position de chaque mot est gardée pour que les accords restent au-dessus des bonnes
+// syllabes, puis le texte « accords au-dessus des paroles » est converti en ChordPro.
+const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let tessP = null;
+function loadTess() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (tessP) return tessP;
+  tessP = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = TESS_URL;
+    sc.onload = () => res(window.Tesseract);
+    sc.onerror = () => { tessP = null; rej(new Error('Lecture de photo indisponible : vérifie la connexion Internet.')); };
+    document.head.append(sc);
+  });
+  return tessP;
+}
+async function prepImage(file) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 2400 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.25)'; g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+function ocrLayout(data) {
+  const lines = (data.lines || []).filter(l => l.words && l.words.some(w => w.text.trim()));
+  if (!lines.length) return '';
+  const words = lines.flatMap(l => l.words.filter(w => w.text.trim()));
+  const med = a => { const v = a.slice().sort((x, y) => x - y); return v[Math.floor(v.length / 2)] || 1; };
+  const cw = med(words.filter(w => w.text.length > 1).map(w => (w.bbox.x1 - w.bbox.x0) / w.text.length)) || 10;
+  const lh = med(lines.map(l => l.bbox.y1 - l.bbox.y0));
+  const x0 = Math.min(...words.map(w => w.bbox.x0));
+  const out = []; let prev = null;
+  for (const l of lines.slice().sort((a, b) => a.bbox.y0 - b.bbox.y0)) {
+    if (prev != null && l.bbox.y0 - prev > lh * 0.9) out.push('');
+    let str = '';
+    for (const w of l.words.filter(w => w.text.trim()).sort((a, b) => a.bbox.x0 - b.bbox.x0)) {
+      let col = Math.round((w.bbox.x0 - x0) / cw);
+      if (str.length && col <= str.length) col = str.length + 1;
+      str = str.padEnd(col) + w.text.trim();
+    }
+    out.push(str.replace(/\s+$/, '')); prev = l.bbox.y1;
+  }
+  return out.join('\n');
+}
+$('#s-cpphoto').onclick = () => $('#s-cpimg').click();
+$('#s-cpimg').addEventListener('change', async () => {
+  const files = [...($('#s-cpimg').files || [])]; $('#s-cpimg').value = '';
+  const s = curSong(); if (!files.length || !s) return;
+  const sh = sheet('<p>Lecture de la photo…</p><small class="ocrst">Préparation…</small><span class="ubar"><i style="width:2%"></i></span><button class="cancel">Annuler</button>');
+  let stop = false; sh.querySelector('.cancel').addEventListener('click', () => { stop = true; });
+  const st = (t, p) => { sh.querySelector('.ocrst').textContent = t; if (p != null) sh.querySelector('.ubar i').style.width = Math.max(2, Math.round(p * 100)) + '%'; };
+  let worker;
+  try {
+    const T = await loadTess(); if (stop) return;
+    st('Chargement de la lecture de texte (la première fois, quelques secondes)…', 0.05);
+    let page = 0;
+    worker = await T.createWorker(['fra', 'eng'], 1, { logger: m => { if (m.status === 'recognizing text') st('Lecture' + (files.length > 1 ? ' de la photo ' + (page + 1) + '/' + files.length : '') + '…', (page + m.progress) / files.length); } });
+    await worker.setParameters({ preserve_interword_spaces: '1' });
+    const parts = [];
+    for (; page < files.length; page++) {
+      if (stop) break;
+      const { data } = await worker.recognize(await prepImage(files[page]));
+      parts.push(ocrLayout(data));
+    }
+    if (stop) return;
+    const raw = parts.join('\n\n').trim();
+    sh.remove();
+    if (!raw) { toast('Aucun texte trouvé sur la photo. Essaie avec une photo plus nette, bien droite.'); return; }
+    const cp = toChordPro(raw);
+    const ed = sheet('<p>Grille lue sur la photo</p><small>Vérifie et corrige si besoin (les accords sont entre crochets), puis valide.</small><textarea class="fld ocrtxt" rows="14" spellcheck="false" autocapitalize="off"></textarea><button class="ok use">Utiliser pour ce chant</button><button class="cancel">Annuler</button>');
+    ed.querySelector('.ocrtxt').value = cp;
+    ed.querySelector('.use').onclick = () => { const v = ed.querySelector('.ocrtxt').value; ed.remove(); applyCpText(s, v, 'Grille importée depuis la photo'); };
+  } catch (e) {
+    sh.remove(); toast(e && e.message ? e.message : 'La lecture de la photo a échoué.');
+  } finally { if (worker) worker.terminate().catch(() => {}); }
+});
 // Tonalité d'un fichier ChordPro ({key: Bb}, {key: Sibm}…) → format de l'app (« Bb », « Bbm »)
 const metaKey = k => { const m = String(k || '').trim().match(/^(.*?)(m(in)?)?$/i); const c = m && parseChord(m[1]); return c ? ROOTS[c.root] + (m[2] ? 'm' : '') : ''; };
 // Structure du chant d'après les sections du ChordPro (I, C1, R, C2…) ; répétitions à la suite → ×2
@@ -3279,7 +3551,7 @@ function verAction(t, what) {
     return go('cpedit', { id: s.id, item: it.id, focus: true });
   }
   if (what === 'edit') return go('cpedit', { id: s.id, item: it.id });
-  if (what === 'reset') ask('Revenir à l\'harmonie d\'origine ? Les changements faits pour ce set seront perdus.', () => { edit('item', it, { chordpro: '' }); render(); });
+  if (what === 'reset') ask('Revenir à l\'harmonie d\'origine ? Les changements faits pour ce set seront perdus.', () => { edit('item', it, { chordpro: '' }); render(); }, 'Revenir à l\'originale');
 }
 // Notation des accords : noms anglais, noms français ou degrés
 function setNt(v) { if (v === 'deg') setPref('cpDeg', '1'); else { setPref('cpDeg', '0'); notation = v; setPref('notation', v); } }
@@ -3480,6 +3752,8 @@ $('#st-cptools').addEventListener('click', e => {
 document.querySelector('.stmain').addEventListener('touchstart', () => { if (stageAuto) stageScroll(false); }, { passive: true });
 
 // ---------- Démarrage ----------
+const roToken = (location.hash.match(/lire=([A-Za-z0-9]{20,40})/) || [])[1];
+if (roToken && sb) { openShared(roToken); return; }
 await migrateLocal();
 await loadDocs();
 render();
