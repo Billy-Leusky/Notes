@@ -997,3 +997,9 @@ body.recording .recbtn#s-rec,body.recording .recbtn#it-rec{background:#ff3b30;bo
 #body .nst .pills{display:flex;flex-wrap:wrap;gap:6px}
 #body .nste{color:var(--mute);font-size:14px}
 .sheet .nstedit .palette button{height:40px}
+/* Annuler */
+.ib.undo:disabled{opacity:.3}
+#undopill{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:16;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:8px 8px 8px 16px;border-radius:22px;background:rgba(28,28,30,.92);color:#fff;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 10px 30px rgba(0,0,0,.3);font-size:14px;transition:opacity .25s,transform .35s var(--ease)}
+#undopill.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#undopill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#undopill button{flex:none;height:34px;padding:0 14px;border-radius:17px;background:rgba(255,255,255,.16);color:#ffd27a;font-weight:700}

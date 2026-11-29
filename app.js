@@ -69,7 +69,8 @@ const newNote = () => openNote({ id: uid(), title: '', html: '', text: '', recs:
 
 // ---------- Éditeur ----------
 async function openNote(n) {
-  cur = n; dirty = false; touched = false; range = null;
+  cur = n; dirty = false; touched = false; range = null; noteUndo = []; noteSnapT = 0;
+  setTimeout(undoUI);
   setTheme(null);
   $('#title').value = n.title || '';
   body.innerHTML = n.html || '';
@@ -112,6 +113,8 @@ function captureNote() {
   edit('note', cur, f);
   $('#date').textContent = dfmt(cur.edited);
 }
+$('#title').addEventListener('beforeinput', noteSnap);
+body.addEventListener('beforeinput', noteSnap);
 $('#title').addEventListener('input', sched);
 body.addEventListener('input', e => {
   // Entrée sur une ligne de structure : la nouvelle ligne reste une structure
@@ -172,6 +175,7 @@ function insertBlock(node) {
 $('.tools').addEventListener('pointerdown', e => { if (e.target.closest('button')) e.preventDefault(); });
 $('.tools').addEventListener('click', e => {
   const b = e.target.closest('[data-cmd]'); if (!b) return;
+  noteSnapT = 0; noteSnap(); noteSnapT = 0;
   const c = b.dataset.cmd;
   if (c === 'struct') {
     toggleStructure(placeRange());
@@ -179,7 +183,7 @@ $('.tools').addEventListener('click', e => {
     const r = placeRange(); r.deleteContents();
     const blk = noteStBlock([]), after = document.createElement('div'); after.innerHTML = '<br>';
     r.insertNode(after); r.insertNode(blk);
-    sched(); noteStSheet(blk);
+    sched(); noteStSheet(blk, true);
     return;
   } else if (c === 'check') {
     const r = placeRange(); r.deleteContents();
@@ -200,7 +204,8 @@ function noteStBlock(st) {
   d.dataset.st = stText(st); d.innerHTML = pillsHTML(st) || '<span class="nste">Structure : touche pour ajouter des parties</span>';
   return d;
 }
-function noteStSheet(blk) {
+function noteStSheet(blk, fresh) {
+  if (!fresh) { noteSnapT = 0; noteSnap(); noteSnapT = 0; }
   const sh = sheet('<p>Structure</p><small>Touche les parties dans l\'ordre. Touche une pastille pour ajouter un commentaire (doux, fort…), la déplacer ou la supprimer. Tu peux aussi la faire glisser.</small><div class="nstedit"></div><button class="ok cancel">OK</button><button class="alt rmst">Retirer la structure de la note</button>');
   const draw = st => { blk.dataset.st = stText(st); blk.innerHTML = pillsHTML(st) || '<span class="nste">Structure : touche pour ajouter des parties</span>'; sched(); };
   structEditor(sh.querySelector('.nstedit'), () => parseSt(blk.dataset.st || ''), st => draw(st));
@@ -355,6 +360,7 @@ function toggleStructure(r) {
 }
 // Place l'enregistrement juste sous sa ligne (après les autres enregistrements de cette ligne)
 function insertRec(c, line) {
+  noteSnapT = 0; noteSnap(); noteSnapT = 0;
   if (!line || !line.anchor.isConnected) return insertBlock(c);
   if (line.inside) line.anchor.append(c);
   else { let a = line.anchor; while (isRec(a.nextSibling)) a = a.nextSibling; a.after(c); }
@@ -520,7 +526,8 @@ function scrub(e, bar, apply) {
   const up = ev => {
     removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
     bar.classList.remove('scrub'); apply(frac(ev), true);
-    const stop = c2 => { c2.stopPropagation(); c2.preventDefault(); }; // pas de « clic » parasite après le geste
+    // pas de « clic » parasite juste après le geste (seulement celui-là : le toucher suivant passe)
+    const stop = c2 => { c2.stopPropagation(); c2.preventDefault(); removeEventListener('click', stop, true); };
     addEventListener('click', stop, true); setTimeout(() => removeEventListener('click', stop, true), 300);
   };
   addEventListener('pointermove', mv, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -724,6 +731,108 @@ const errText = e => (e && ((e.name && e.name !== 'Error' ? e.name + ' : ' : '')
 // Les modifications sont enregistrées sur l'appareil après 250 ms (au plus tard 1 s pendant une
 // saisie continue), puis envoyées aussitôt.
 const pend = new Map(); let pendT, pendSince = 0;
+// =====================================================================
+// =====================  Annuler la dernière action  ==================
+// =====================================================================
+// Chaque modification (chants, sets, chants de set, enregistrements, notes perso) est notée
+// avec l'état d'avant. Les modifications d'un même geste sont regroupées ; la frappe dans un
+// même champ aussi (une seule annulation pour un mot tapé). Une suppression est annulée en
+// recréant une copie (sans les enregistrements audio, qui sont effacés).
+const UNDO_KINDS = { song: 'chant', set: 'set', item: 'chant du set', rec: 'enregistrement', pnote: 'note perso' };
+let undoStack = [], undoing = false, undoT = 0;
+const undoClone = v => v == null ? v : JSON.parse(JSON.stringify(v));
+const undoFields = o => { const f = {}; for (const k in o) if (!META.includes(k) && k !== '_ts' && k !== '_by' && k !== 'owner') f[k] = undoClone(o[k]); return f; };
+function undoRecord(op, kind, o, fields) {
+  if (undoing || !UNDO_KINDS[kind] || !o) return;
+  const t = Date.now(), last = undoStack[undoStack.length - 1];
+  if (op === 'edit') {
+    // frappe continue dans le même champ : on garde la valeur d'origine
+    const keys = Object.keys(fields);
+    if (last && t - last.t < 1500 && last.ops.length === 1 && last.ops[0].op === 'edit' && last.ops[0].id === o.id && keys.every(k => k in last.ops[0].prev)) { last.t = t; return; }
+    const prev = {}; for (const k of keys) prev[k] = undoClone(o[k]);
+    pushUndo({ op, kind, id: o.id, prev }, t);
+  } else if (op === 'create') pushUndo({ op, kind, id: o.id }, t);
+  else pushUndo({ op, kind, id: o.id, team: o.team || null, fields: undoFields(o) }, t);
+}
+function pushUndo(entry, t) {
+  const last = undoStack[undoStack.length - 1];
+  // même geste (même tâche ou presque) : même annulation
+  if (last && t - last.t < 60 && !(last.ops.length === 1 && last.ops[0].op === 'edit' && entry.op === 'edit' && last.ops[0].id === entry.id)) { last.ops.push(entry); last.t = t; }
+  else { undoStack.push({ t, ops: [entry] }); if (undoStack.length > 60) undoStack.shift(); }
+  clearTimeout(undoT); undoT = setTimeout(undoUI, 80);
+}
+function undoLabel(g) {
+  const o = g.ops[0], n = UNDO_KINDS[o.kind];
+  const rm = g.ops.filter(x => x.op === 'remove');
+  if (rm.length) { const top = ['set', 'song', 'item', 'rec', 'pnote'].find(k => rm.some(x => x.kind === k)); return 'Suppression (' + UNDO_KINDS[top] + ')'; }
+  if (o.op === 'create') return o.kind === 'item' ? 'Ajout au set' : 'Création (' + n + ')';
+  if (o.op === 'edit' && 'pos' in o.prev) return 'Déplacement';
+  const F = { title: 'titre', name: 'nom', key: 'tonalité', struct: 'structure', bpm: 'tempo', notes: 'notes', note: 'note', lead: 'lead', chordpro: 'paroles et accords', tags: 'thèmes', degs: 'degrés', date: 'date', time: 'heure', place: 'lieu', artist: 'artiste', video: 'version YouTube', links: 'liens' };
+  const k = Object.keys(o.prev || {})[0];
+  return 'Modification' + (F[k] ? ' (' + F[k] + ')' : ' (' + n + ')');
+}
+function undoLast() {
+  const g = undoStack.pop();
+  if (!g) { toast('Rien à annuler.'); undoUI(); return; }
+  undoing = true;
+  const idMap = {};
+  try {
+    for (const x of g.ops.slice().reverse()) {
+      const M = MEM[x.kind];
+      if (x.op === 'edit') { const o = M && M.get(idMap[x.id] || x.id); if (o) edit(x.kind, o, undoClone(x.prev)); }
+      else if (x.op === 'create') { const o = M && M.get(x.id); if (o) remove(x.kind, o); }
+      else if (x.op === 'remove' && x.kind !== 'rec') {
+        const f = undoClone(x.fields);
+        if (f.setId && idMap[f.setId]) f.setId = idMap[f.setId];
+        if (f.songId && idMap[f.songId]) f.songId = idMap[f.songId];
+        if (x.kind === 'set') f.shareToken = '';
+        const c = create(x.kind, f, x.team); idMap[x.id] = c.id;
+        // un chant recréé : les sets qui l'utilisaient pointent vers la copie
+        if (x.kind === 'song') for (const it of items.values()) if (it.songId === x.id) edit('item', it, { songId: c.id });
+      }
+    }
+  } finally { undoing = false; }
+  // la vue affichée pointait peut-être vers un élément recréé
+  for (const t of nav) if (idMap[t.id]) t.id = idMap[t.id];
+  for (const t of nav) if (t.item && idMap[t.item]) t.item = idMap[t.item];
+  toast('Annulé : ' + undoLabel(g).toLowerCase() + (g.ops.some(x => x.op === 'remove' && (x.kind === 'set' || x.kind === 'rec')) ? ' (les enregistrements supprimés ne reviennent pas)' : ''));
+  try { navigator.vibrate && navigator.vibrate(10); } catch (e) {}
+  refreshUI(true); undoUI();
+}
+function undoUI() {
+  const can = undoStack.length > 0;
+  document.querySelectorAll('[data-undo]').forEach(b => { b.disabled = !can && !(b.closest('#editor') && noteUndo.length); b.title = can ? 'Annuler : ' + undoLabel(undoStack[undoStack.length - 1]) : 'Rien à annuler'; });
+  // petite bulle « Annuler » après un ajout, une suppression ou un déplacement
+  const g = undoStack[undoStack.length - 1];
+  if (g && Date.now() - g.t < 1000 && g.ops.some(x => x.op !== 'edit' || 'pos' in (x.prev || {}) || 'key' in (x.prev || {}) || 'struct' in (x.prev || {}))) showUndoPill(undoLabel(g));
+}
+let pillT = 0;
+function showUndoPill(label) {
+  let p = $('#undopill');
+  if (!p) { p = document.createElement('div'); p.id = 'undopill'; p.innerHTML = '<span></span><button type="button">Annuler</button>'; document.body.append(p); p.querySelector('button').onclick = () => { p.classList.remove('on'); undoLast(); }; }
+  p.querySelector('span').textContent = label;
+  p.classList.add('on'); clearTimeout(pillT); pillT = setTimeout(() => p.classList.remove('on'), 5000);
+}
+// ---------- Annuler dans une note (texte, mise en forme, structure) ----------
+let noteUndo = [], noteSnapT = 0;
+function noteSnap() {
+  if (!cur) return;
+  const h = noteDomHtml(), t = Date.now();
+  if (noteUndo.length && (noteUndo[noteUndo.length - 1].h === h || t - noteSnapT < 1200)) { noteSnapT = t; return; }
+  noteUndo.push({ h, title: $('#title').value }); if (noteUndo.length > 80) noteUndo.shift();
+  noteSnapT = t; undoUI();
+}
+async function noteUndoLast() {
+  const s = noteUndo.pop(); if (!s) { toast('Rien à annuler dans cette note.'); return; }
+  body.innerHTML = s.h; $('#title').value = s.title;
+  for (const old of body.querySelectorAll('.rec')) { const c = chip(old.dataset.id, +old.dataset.d || 0, old.dataset.title); old.replaceWith(c); loadAudio(c.dataset.id); }
+  noteSnapT = 0; dirty = touched = true; save(); undoUI();
+  try { navigator.vibrate && navigator.vibrate(10); } catch (e) {}
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-undo]'); if (!b) return;
+  if (b.closest('#editor')) noteUndoLast(); else undoLast();
+});
 function storeLocal(kind, o) {
   pend.set(kind + ':' + o.id, [kind, o]);
   if (!pendSince) pendSince = Date.now();
@@ -741,6 +850,7 @@ async function flush() {
 }
 // Modifie des champs d'un document (chaque champ modifié est horodaté)
 function edit(kind, o, fields) {
+  undoRecord('edit', kind, o, fields);
   const t = now(); o._ts = { ...(o._ts || {}) };
   for (const k in fields) { o[k] = fields[k]; o._ts[k] = t; }
   if (o.team && user) { o._by = user.id; o._ts._by = t; }
@@ -754,9 +864,11 @@ function create(kind, fields, team = null) {
   if (o.team && user) { o._by = user.id; o._ts._by = t; }
   if (MEM[kind]) MEM[kind].set(o.id, o);
   storeLocal(kind, o);
+  undoRecord('create', kind, o);
   return o;
 }
 function remove(kind, o) {
+  undoRecord('remove', kind, o);
   o.deleted = true; o.dirty = true; o.seq = (o.seq || 0) + 1;
   if (MEM[kind]) MEM[kind].delete(o.id);
   if (kind === 'rec') { delAudio(o.id); if (user && (!o.owner || o.owner === user.id)) cloudRemove([o.id]); }
@@ -1389,7 +1501,7 @@ function sortable(box, sel, onMove, opts = {}) {
     if (!s0.active) return;
     s0.el.classList.remove('dragging'); s0.el.style.transform = ''; box.classList.remove('sorting'); document.body.classList.remove('nosel');
     // le « clic » qui suit le lâcher ne doit pas ouvrir l'élément
-    const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    const stop = ev => { ev.stopPropagation(); ev.preventDefault(); removeEventListener('click', stop, true); };
     addEventListener('click', stop, true); setTimeout(() => removeEventListener('click', stop, true), 350);
     const to = items().indexOf(s0.el);
     box.__h = null; box.__sig = null;
@@ -1733,6 +1845,7 @@ function render(fresh) {
   $('#' + t.v).querySelectorAll('.form input, .form textarea, .form select, .form .fld').forEach(e => { if (!e.closest('.mine')) e.disabled = !ed; });
   ({ song: renderSong, set: renderSet, item: renderItem, stage: renderStage, chords: renderChords, cpedit: renderCpEdit })[t.v](t);
   if (fresh) scrollerOf(t.v).scrollTop = 0;
+  undoUI();
 }
 
 // ---------- Accueil : onglets ----------
@@ -3920,6 +4033,7 @@ document.querySelector('.stmain').addEventListener('touchstart', () => { if (sta
 const roToken = (location.hash.match(/lire=([A-Za-z0-9]{20,40})/) || [])[1];
 if (roToken && sb) { openShared(roToken); return; }
 await migrateLocal();
+undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
 render();
 if (sb) {
