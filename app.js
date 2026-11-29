@@ -522,7 +522,7 @@ function merge3(base, local, remote) {
 // Renvoie true s'il reste des différences locales à envoyer.
 // Textes libres fusionnés caractère par caractère ; les champs courts (titre de chant, artiste,
 // style, lead…) gardent la valeur la plus récente (fusionner « Pop » et « Gospel » n'aurait pas de sens).
-const MERGE_TEXT = { note: ['title', 'html', 'text'], song: ['notes', 'links', 'chordpro'], set: ['notes'], item: ['note'], pnote: ['text'] };
+const MERGE_TEXT = { note: ['title', 'html', 'text'], song: ['notes', 'links', 'chordpro'], set: ['notes'], item: ['note', 'chordpro'], pnote: ['text'] };
 function mergeFields(o, r, kind) {
   const base = o.base, ts = { ...(o._ts || {}) }, rts = r._ts || {};
   const keys = new Set([...Object.keys(fieldsOf(o)), ...Object.keys(fieldsOf(r))]);
@@ -1759,8 +1759,8 @@ function renderItem() {
   $('#it-info').textContent = song ? [song.key && 'Tonalité d\'origine : ' + keyLabel(song.key), song.bpm && song.bpm + ' BPM', song.sig, song.style].filter(Boolean).join(' · ') : 'Ce chant a été supprimé de la bibliothèque.';
   $('#it-mod').textContent = modLine(it);
   drawItemKey(c); drawMetroBtns();
-  $('#it-cp').classList.toggle('hidden', !(song && clean(song.chordpro || '')));
-  if (song && song.chordpro) $('#it-cp').textContent = 'Paroles et accords' + (itemKey(it) ? ' · ' + keyLabel(itemKey(it)) : '');
+  $('#it-cp').classList.toggle('hidden', !(song && clean(cpText(song, it))));
+  if (song && clean(cpText(song, it))) $('#it-cp').textContent = 'Paroles et accords' + (itemKey(it) ? ' · ' + keyLabel(itemKey(it)) : '') + (ownCp(it) ? ' · harmonie du set' : '');
   setV('#it-lead', it.lead || ''); setV('#it-note', it.note || '');
   $('#it-reset').classList.toggle('hidden', !it.struct);
   itSt.draw();
@@ -2512,11 +2512,20 @@ function readNote(str) {
   if (acc) { i += /#|♯/.test(acc[0]) ? 1 : -1; len += acc[0].length; }
   return [(i + 12) % 12, len];
 }
+// Degré écrit dans la fiche ([IV], [♭VII]…) → note, d'après la tonalité du chant affiché
+const RN_IDX = { I: 0, II: 1, III: 2, IV: 3, V: 4, VI: 5, VII: 6 };
+const DEG_RE = /^([#♯b♭]?)(VII|VI|IV|V|III|II|I)(?![IVX])/;
+function readDeg(str) {
+  if (!degRef) return null;
+  const m = String(str).match(DEG_RE); if (!m) return null;
+  const i = degRef.root + MAJ_ST[RN_IDX[m[2]]] + (m[1] ? (/[#♯]/.test(m[1]) ? 1 : -1) : 0);
+  return [(i % 12 + 12) % 12, m[0].length];
+}
 function parseChord(ch) {
-  const r = readNote(ch); if (!r) return null;
+  const r = readNote(ch) || readDeg(ch); if (!r) return null;
   let rest = ch.slice(r[1]), bass = null;
   const sl = rest.lastIndexOf('/');
-  if (sl >= 0) { const b = readNote(rest.slice(sl + 1)); if (b && b[1] === rest.length - sl - 1) { bass = b[0]; rest = rest.slice(0, sl); } }
+  if (sl >= 0) { const b = readNote(rest.slice(sl + 1)) || readDeg(rest.slice(sl + 1)); if (b && b[1] === rest.length - sl - 1) { bass = b[0]; rest = rest.slice(0, sl); } }
   return { root: r[0], rest, bass };
 }
 const keyIdx = k => { if (!k) return null; const r = parseChord(String(k).replace(/m$/, '')); return r ? r.root : null; };
@@ -2536,6 +2545,7 @@ function degRefOf(key) {
   return r && l != null ? { root: r[0], letter: l } : null;
 }
 function degName(str, idx) {
+  const w = String(str).match(DEG_RE); if (w && !/^[A-G]/.test(str)) return (w[1] ? (/[#♯]/.test(w[1]) ? '♯' : '♭') : '') + w[2];
   const l = letterOf(str);
   if (l != null) {
     const n = (l - degRef.letter + 7) % 7;
@@ -2697,9 +2707,12 @@ function toChordPro(text) {
 }
 // Rendu : « lyrics » (paroles + accords) ou « grid » (grille d'accords par partie)
 function renderChordPro(text, opts) {
+  degRef = degRefOf((opts && opts.key) || parseChordPro(text).meta.key);
+  try { return renderChordPro0(text, opts); } finally { degRef = null; }
+}
+function renderChordPro0(text, opts) {
   const { semis = 0, flats = false, mode = 'lyrics' } = opts || {};
   const doc = parseChordPro(text);
-  degRef = degRefOf((opts && opts.key) || doc.meta.key);
   if (!doc.sections.length) return '<p class="empty-st">Pas encore de paroles ni d\'accords.</p>';
   const head = s => s.label || s.name ? `<div class="sec">${s.label ? `<span class="pill" style="--c:${secColor(s.label.replace(/\d+$/, ''))}">${esc(s.label)}</span>` : ''}${s.name ? `<span class="sn">${esc(s.name)}</span>` : ''}</div>` : '';
   const C = ch => esc(showChord(ch, semis, flats));
@@ -2943,9 +2956,12 @@ function pianoSVG(ch) {
 }
 // Accords distincts de la fiche, dans l'ordre d'apparition, transposés
 function renderDiagrams(text, opts) {
+  degRef = degRefOf((opts && opts.key) || parseChordPro(text).meta.key);
+  try { return renderDiagrams0(text, opts); } finally { degRef = null; }
+}
+function renderDiagrams0(text, opts) {
   const { semis = 0, flats = false, inst = 'guitar' } = opts || {};
   const doc = parseChordPro(text), seen = new Map();
-  degRef = degRefOf((opts && opts.key) || doc.meta.key);
   for (const s of doc.sections) for (const l of s.lines) if (l.segs) for (const x of l.segs) if (x.chord) {
     const c = parseChord(x.chord); if (!c) continue;
     const tc = SHARP_EN[((c.root + semis) % 12 + 12) % 12] + c.rest + (c.bass != null ? '/' + SHARP_EN[((c.bass + semis) % 12 + 12) % 12] : '');
@@ -2965,11 +2981,27 @@ function renderDiagrams(text, opts) {
 }
 
 // ---------- Affichage ----------
+// Harmonie propre à un chant de set : créer (copie de l'originale), modifier, revenir à l'originale
+function verAction(t, what) {
+  const it = t.item ? items.get(t.item) : null, s = songs.get(t.id); if (!it || !s || !itemCanEdit(it)) return;
+  if (what === 'new') {
+    edit('item', it, { chordpro: s.chordpro || '' });
+    toast('Harmonie copiée pour ce set : tes changements ne touchent pas le chant d\'origine.');
+    return go('cpedit', { id: s.id, item: it.id, focus: true });
+  }
+  if (what === 'edit') return go('cpedit', { id: s.id, item: it.id });
+  if (what === 'reset') ask('Revenir à l\'harmonie d\'origine ? Les changements faits pour ce set seront perdus.', () => { edit('item', it, { chordpro: '' }); render(); });
+}
 // Notation des accords : noms anglais, noms français ou degrés
 function setNt(v) { if (v === 'deg') setPref('cpDeg', '1'); else { setPref('cpDeg', '0'); notation = v; setPref('notation', v); } }
+// Paroles et accords d'un chant de set : sa propre harmonie si elle existe, sinon celle du chant
+const ownCp = it => !!(it && clean(it.chordpro || ''));
+const cpText = (song, it) => ownCp(it) ? it.chordpro : (song && song.chordpro) || '';
+const itemCanEdit = it => !!it && canEdit((sets.get(it.setId) || {}).team);
 function cpState(t) {
   const song = songs.get(t.id), it = t.item ? items.get(t.item) : null;
-  const doc = parseChordPro(song.chordpro || '');
+  const text = cpText(song, it);
+  const doc = parseChordPro(text);
   const base = song.key || (doc.meta.key ? (() => { const k = parseChord(doc.meta.key.replace(/m$/, '')); return k ? ROOTS[k.root] + (/m$/.test(doc.meta.key) ? 'm' : '') : ''; })() : '');
   const target = it ? itemKey(it) || base : base;
   let auto = 0;
@@ -2979,7 +3011,7 @@ function cpState(t) {
   const minor = /m$/.test(base || target || '');
   const sounding = base ? ROOTS[((keyIdx(base) + tr) % 12 + 12) % 12] + (minor ? 'm' : '') : '';
   const shapes = base ? ROOTS[((keyIdx(base) + tr - capo) % 12 + 12) % 12] + (minor ? 'm' : '') : '';
-  return { song, it, base, tr, capo, sounding, shapes, semis: tr - capo, flats: useFlats(capo ? shapes : sounding || base) };
+  return { song, it, text, own: ownCp(it), base, tr, capo, sounding, shapes, semis: tr - capo, flats: useFlats(capo ? shapes : sounding || base) };
 }
 function renderChords(t) {
   const st = cpState(t), mode = pref('cpMode', 'lyrics');
@@ -2993,13 +3025,24 @@ function renderChords(t) {
   document.querySelectorAll('[data-cpmode]').forEach(b => b.classList.toggle('on', b.dataset.cpmode === mode));
   document.querySelectorAll('#chords [data-nt]').forEach(b => b.classList.toggle('on', degOn() ? b.dataset.nt === 'deg' : b.dataset.nt === notation));
   $('#cp-out').style.setProperty('--cpfs', pref('cpSize', '17') + 'px');
-  $('#cp-editbtn').classList.toggle('hidden', !canEdit(st.song.team));
-  const missing = mode === 'grid' && canEdit(st.song.team) && parseChordPro(st.song.chordpro || '').sections.some(x => !x.lines.some(l => l.type === 'grid') && autoRows(x).length && x.at >= 0);
+  const mayEdit = st.it ? itemCanEdit(st.it) || canEdit(st.song.team) : canEdit(st.song.team);
+  $('#cp-editbtn').classList.toggle('hidden', !mayEdit);
+  // bandeau « harmonie du set » quand on vient d'un chant de set
+  $('#cp-ver').classList.toggle('hidden', !st.it);
+  if (st.it) {
+    const setName = clean((sets.get(st.it.setId) || {}).name || '') || 'ce set';
+    $('#cp-ver').classList.toggle('own', st.own);
+    html($('#cp-ver'), st.own
+      ? `<span><b>Harmonie propre à ce set</b><small>${esc(setName)} · le chant d'origine n'est pas modifié</small></span>${itemCanEdit(st.it) ? '<button type="button" data-ver="edit">Modifier</button><button type="button" data-ver="reset">Revenir à l\'originale</button>' : ''}`
+      : `<span><b>Harmonie du chant</b><small>la même dans tous les sets</small></span>${itemCanEdit(st.it) ? '<button type="button" data-ver="new">Changer pour ce set</button>' : ''}`);
+  }
+  const cpTarget = st.own ? 'item' : 'song';
+  const missing = mode === 'grid' && (cpTarget === 'item' ? itemCanEdit(st.it) : canEdit(st.song.team)) && parseChordPro(st.text).sections.some(x => !x.lines.some(l => l.type === 'grid') && autoRows(x).length && x.at >= 0);
   $('#cp-bars').classList.toggle('hidden', !missing);
   const inst = pref('dgInst', 'guitar');
   document.querySelectorAll('#chords [data-inst]').forEach(b => b.classList.toggle('on', b.dataset.inst === inst));
   $('#cp-inst').classList.toggle('hidden', mode !== 'diag');
-  html($('#cp-out'), mode === 'diag' ? renderDiagrams(st.song.chordpro || '', { semis: st.semis, flats: st.flats, inst, key: st.base }) : renderChordPro(st.song.chordpro || '', { semis: st.semis, flats: st.flats, mode, key: st.base }));
+  html($('#cp-out'), mode === 'diag' ? renderDiagrams(st.text, { semis: st.semis, flats: st.flats, inst, key: st.base }) : renderChordPro(st.text, { semis: st.semis, flats: st.flats, mode, key: st.base }));
 }
 $('#chords').addEventListener('click', e => {
   const b = e.target.closest('button'); const t = topNav(); if (!b || !t || t.v !== 'chords') return;
@@ -3009,12 +3052,24 @@ $('#chords').addEventListener('click', e => {
   else if (b.dataset.capo) t.capo = Math.max(0, Math.min(11, (t.capo || 0) + +b.dataset.capo));
   else if (b.dataset.nt) setNt(b.dataset.nt);
   else if (b.dataset.fs) setPref('cpSize', String(Math.max(12, Math.min(34, +pref('cpSize', '17') + 2 * b.dataset.fs))));
-  else if (b.id === 'cp-editbtn') return go('cpedit', { id: t.id });
+  else if (b.dataset.ver) return verAction(t, b.dataset.ver);
+  else if (b.id === 'cp-editbtn') {
+    const it = t.item ? items.get(t.item) : null, s = songs.get(t.id);
+    if (!it) return go('cpedit', { id: t.id });
+    if (ownCp(it)) return go('cpedit', { id: t.id, item: it.id });
+    if (!canEdit(s.team)) return verAction(t, 'new');
+    if (!itemCanEdit(it)) return go('cpedit', { id: t.id });
+    const sh = sheet('<p>Que veux-tu modifier ?</p><button class="ok forset">Seulement pour ce set</button><small>Une copie de l\'harmonie est faite pour ce set : le chant d\'origine ne change pas.</small><button class="alt forsong">Le chant d\'origine (tous les sets)</button><button class="cancel">Annuler</button>');
+    sh.querySelector('.forset').onclick = () => { sh.remove(); verAction(t, 'new'); };
+    sh.querySelector('.forsong').onclick = () => { sh.remove(); go('cpedit', { id: t.id }); };
+    return;
+  }
   else if (b.id === 'cp-bars') {
-    const s = songs.get(t.id), nt = addGrids(s.chordpro || '', s.sig); if (!nt) return;
-    edit('song', s, { chordpro: nt });
-    toast('Mesures ajoutées : corrige-les dans l\'éditeur (un point = un temps de plus).', 6000);
-    return go('cpedit', { id: t.id });
+    const s = songs.get(t.id), it = t.item ? items.get(t.item) : null, own = ownCp(it);
+    const nt = addGrids(own ? it.chordpro : s.chordpro || '', s.sig); if (!nt) return;
+    if (own) edit('item', it, { chordpro: nt }); else edit('song', s, { chordpro: nt });
+    toast('Mesures ajoutées : corrige-les dans l\'éditeur (un point = un temps de plus).');
+    return go('cpedit', own ? { id: t.id, item: it.id } : { id: t.id });
   }
   else return;
   render();
@@ -3023,15 +3078,18 @@ $('#chords').addEventListener('click', e => {
 // ---------- Éditeur ----------
 const SEC_INS = [['I', 'Intro', null], ['C', 'Couplet', 'verse'], ['PR', 'Pré-refrain', null], ['R', 'Refrain', 'chorus'], ['P', 'Pont', 'bridge'], ['Inst', 'Instrumental', null], ['Tag', 'Tag', null], ['Fin', 'Fin', null]];
 function renderCpEdit(t) {
-  const s = songs.get(t.id);
-  if (!canEdit(s.team)) { nav.pop(); return render(); }
-  setV('#cp-text', s.chordpro || '');
+  const s = songs.get(t.id), it = t.item ? items.get(t.item) : null;
+  if (it ? !itemCanEdit(it) : !canEdit(s.team)) { nav.pop(); return render(); }
+  const text = it ? it.chordpro || '' : s.chordpro || '';
+  setV('#cp-text', text);
+  $('#cpe-for').classList.toggle('hidden', !it);
+  if (it) $('#cpe-for').textContent = 'Harmonie pour « ' + (clean((sets.get(it.setId) || {}).name || '') || 'ce set') + ' » uniquement — le chant d\'origine ne change pas';
   const prev = t.prev === true;
   document.querySelectorAll('[data-cpe]').forEach(b => b.classList.toggle('on', (b.dataset.cpe === 'prev') === prev));
   $('#cp-text').classList.toggle('hidden', prev);
   $('#cp-prev').classList.toggle('hidden', !prev);
   $('.cpkeys').classList.toggle('hidden', prev);
-  if (prev) { $('#cp-prev').style.setProperty('--cpfs', pref('cpSize', '17') + 'px'); html($('#cp-prev'), renderChordPro(s.chordpro || '', { key: s.key, mode: pref('cpMode', 'lyrics'), flats: useFlats(s.key) })); }
+  if (prev) { $('#cp-prev').style.setProperty('--cpfs', pref('cpSize', '17') + 'px'); html($('#cp-prev'), renderChordPro(text, { key: s.key, mode: pref('cpMode', 'lyrics'), flats: useFlats(s.key) })); }
   html($('#cpe-secs'), SEC_INS.map(([c, name]) => `<button class="sb" data-sec="${c}" style="--c:${secColor(c)}" type="button">${name}</button>`).join(''));
   // Accords de la tonalité du chant (degrés I à VI), plus des crochets vides
   const k = s.key, i0 = keyIdx(k), minor = /m$/.test(k || '');
@@ -3041,7 +3099,11 @@ function renderCpEdit(t) {
   html($('#cpe-chords'), '<button class="chb" data-ins="[]" type="button">[ ]</button><button class="chb" data-ins=" | " type="button">|</button><button class="chb" data-ins=" ." type="button">·</button><button class="chb" data-grid="1" type="button">Grille</button>' + chords.map(c => `<button class="chb" data-ins="[${c}]" type="button">${esc(showChord(c, 0, useFlats(k), true))}</button>`).join(''));
   if (t.focus) { t.focus = false; setTimeout(() => $('#cp-text').focus(), 60); }
 }
-$('#cp-text').addEventListener('input', () => { const t = topNav(); const s = t && songs.get(t.id); if (s) edit('song', s, { chordpro: $('#cp-text').value }); });
+$('#cp-text').addEventListener('input', () => {
+  const t = topNav(); if (!t || t.v !== 'cpedit') return;
+  const it = t.item ? items.get(t.item) : null, s = songs.get(t.id);
+  if (it) edit('item', it, { chordpro: $('#cp-text').value }); else if (s) edit('song', s, { chordpro: $('#cp-text').value });
+});
 function insertCp(txt, caretBack = 0) {
   const ta = $('#cp-text'), a = ta.selectionStart || 0, b = ta.selectionEnd || 0;
   ta.focus();
@@ -3074,7 +3136,7 @@ $('#cpedit').addEventListener('click', e => {
 // avec taille réglable et défilement automatique.
 let stageAuto = false, stageRaf = 0, stageLast = 0;
 function drawStageCp(set, it, song) {
-  const has = !!(song && clean(song.chordpro || ''));
+  const text = cpText(song, it), has = !!(song && clean(text));
   const on = has && pref('stageCp', '1') === '1';
   $('#st-cpbtn').classList.toggle('hidden', !has);
   $('#st-cpbtn').classList.toggle('on', on);
@@ -3092,7 +3154,7 @@ function drawStageCp(set, it, song) {
   document.querySelectorAll('#st-cptools [data-nt]').forEach(b => b.classList.toggle('on', degOn() ? b.dataset.nt === 'deg' : b.dataset.nt === notation));
   document.querySelectorAll('#st-cptools [data-inst]').forEach(b => b.classList.toggle('on', b.dataset.inst === inst));
   $('#st-inst').classList.toggle('hidden', mode !== 'diag');
-  html($('#st-cp'), mode === 'diag' ? renderDiagrams(song.chordpro, { semis: st.semis, flats: st.flats, inst, key: st.base }) : renderChordPro(song.chordpro, { semis: st.semis, flats: st.flats, mode, key: st.base }));
+  html($('#st-cp'), mode === 'diag' ? renderDiagrams(text, { semis: st.semis, flats: st.flats, inst, key: st.base }) : renderChordPro(text, { semis: st.semis, flats: st.flats, mode, key: st.base }));
 }
 // Défilement automatique (vitesse 1 à 10)
 function stageScroll(on) {

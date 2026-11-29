@@ -702,3 +702,12 @@ input[type=date].fld,.fld[type=date]{min-height:40px}
 #body b{font-weight:650}
 .dg figcaption small{display:block;font-size:.62em;font-weight:600;color:var(--mute);margin-top:-2px}
 #stage .stcp .dg figcaption small{color:rgba(246,239,228,.55)}
+/* Harmonie propre à un set */
+.cpver{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 4px;padding:10px 12px;border-radius:12px;background:var(--fill2)}
+.cpver span{flex:1 1 180px;display:flex;flex-direction:column;line-height:1.3}
+.cpver b{font-size:14px}
+.cpver small{font-size:12px;color:var(--mute)}
+.cpver button{height:32px;padding:0 12px;border-radius:9px;background:var(--card);box-shadow:var(--sh1);font-size:13px;font-weight:600;color:var(--acc)}
+.cpver.own{background:color-mix(in srgb,var(--acc) 13%,transparent)}
+.cpver.own b{color:var(--acc)}
+.cpefor{margin:0;padding:8px 16px;font-size:13px;font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,transparent)}
