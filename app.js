@@ -367,18 +367,23 @@ function recFiles(c) {
   const blob = blobs[c.dataset.id]; if (!blob) return [];
   const type = baseType(blob.type);
   const base = ((c.dataset.title || 'Enregistrement').replace(/[\/\\:*?"<>|]+/g, '-').trim().slice(0, 80) || 'Enregistrement');
-  const opts = /webm/.test(type) ? [['audio/webm', 'webm'], ['audio/webm', 'weba'], ['video/webm', 'webm']]
-    : /ogg|opus/.test(type) ? [['audio/ogg', 'ogg']]
+  // Android (Chrome) n'accepte au partage que certaines extensions : .m4a en « audio/x-m4a »,
+  // .weba (pas .webm) pour l'audio WebM… Un type refusé y donne « NotAllowedError: Permission denied ».
+  const android = /Android/i.test(navigator.userAgent);
+  const opts = /webm/.test(type) ? (android ? [['audio/webm', 'weba'], ['audio/ogg', 'ogg'], ['video/webm', 'webm']] : [['audio/webm', 'webm'], ['audio/webm', 'weba'], ['video/webm', 'webm']])
+    : /ogg|opus/.test(type) ? [['audio/ogg', 'ogg'], ['audio/ogg', 'opus']]
     : /mpeg|mp3/.test(type) ? [['audio/mpeg', 'mp3'], ['audio/mp3', 'mp3']]
     : /wav/.test(type) ? [['audio/wav', 'wav'], ['audio/x-wav', 'wav']]
     : /flac/.test(type) ? [['audio/flac', 'flac']]
     : /aac/.test(type) ? [['audio/aac', 'aac'], ['audio/x-m4a', 'm4a']]
-    : [['audio/mp4', 'm4a'], ['audio/x-m4a', 'm4a'], ['video/mp4', 'mp4']];
+    : android ? [['audio/x-m4a', 'm4a'], ['audio/mp4', 'm4a'], ['video/mp4', 'mp4']] : [['audio/mp4', 'm4a'], ['audio/x-m4a', 'm4a'], ['video/mp4', 'mp4']];
   return opts.map(([t, ext]) => new File([blob], base + '.' + ext, { type: t }));
 }
-function recFile(c) {
+// Variantes acceptées par le navigateur ; « skip » saute celles déjà refusées (nouvel essai)
+function recFile(c, skip = 0) {
   const fs = recFiles(c); if (!fs.length) return null;
-  return (navigator.canShare && fs.find(f => navigator.canShare({ files: [f] }))) || fs[0];
+  const ok = navigator.canShare ? fs.filter(f => navigator.canShare({ files: [f] })) : fs;
+  return ok[skip] || null;
 }
 function download(f) {
   const a = document.createElement('a'), u = URL.createObjectURL(f);
@@ -386,29 +391,32 @@ function download(f) {
   setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
 function shareRec(c) {
+  const all = recFiles(c);
+  if (!all.length) { toast('Audio pas encore chargé : réessaie dans un instant.'); loadAudio(c.dataset.id); return; }
+  if (!all[0].size) { toast('Cet enregistrement est vide'); return; }
   const f = recFile(c);
-  if (!f) { toast('Audio introuvable'); return; }
-  if (!f.size) { toast('Cet enregistrement est vide'); return; }
-  if (!(navigator.share && navigator.canShare && navigator.canShare({ files: [f] }))) {
+  if (!f || !navigator.share) {
     shareFallback(c, { name: 'Partage de fichiers non disponible sur ce navigateur' }); return;
   }
   // Uniquement le fichier (pas de titre/texte) : c'est ce que Safari accepte le mieux
-  navigator.share({ files: [f] }).catch(e => { if (e.name !== 'AbortError') shareFallback(c, e); });
+  navigator.share({ files: [f] }).catch(e => { if (e.name !== 'AbortError') shareFallback(c, e, 1); });
 }
 // Si le partage échoue : nouvelle tentative (nouveau toucher) ou téléchargement
-function shareFallback(c, err) {
+function shareFallback(c, err, next = 0) {
   const s = document.createElement('div'); s.className = 'sheet';
   s.innerHTML = '<div><p>Le partage n\'a pas marché</p><small></small><button class="ok">Réessayer le partage</button><button class="dl">Enregistrer le fichier</button><button class="cancel">Annuler</button></div>';
-  s.querySelector('small').textContent = 'Erreur : ' + (err && (err.name + (err.message ? ' – ' + err.message : '')) || 'inconnue');
+  s.querySelector('small').textContent = 'Erreur : ' + (err && (err.name + (err.message ? ' – ' + err.message : '')) || 'inconnue')
+    + (recFile(c, next) ? ' — « Réessayer » essaie un autre format de fichier.' : ' — « Enregistrer le fichier » le met dans tes Téléchargements, tu pourras l\'envoyer depuis WhatsApp ou Fichiers.');
   s.querySelector('.dl').style.background = 'var(--bg)';
   s.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     s.remove();
-    const f = recFile(c); if (!f) return;
-    if (b.classList.contains('dl')) download(f);
-    else navigator.share({ files: [f] }).catch(e2 => { if (e2.name !== 'AbortError') toast('Partage impossible : ' + e2.name + '. Utilise « Enregistrer le fichier ».'); });
+    if (b.classList.contains('dl')) { const f = recFiles(c)[0]; if (f) download(f); return; }
+    // nouvel essai avec la variante suivante (autre type / extension) ; chaque essai demande un toucher
+    const f = recFile(c, next) || recFile(c, 0); if (!f) return;
+    navigator.share({ files: [f] }).catch(e2 => { if (e2.name !== 'AbortError') shareFallback(c, e2, recFile(c, next + 1) ? next + 1 : 0); });
   });
   document.body.append(s);
 }
