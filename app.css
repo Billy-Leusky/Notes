@@ -751,3 +751,16 @@ input[type=date].fld,.fld[type=date]{min-height:40px}
 .sorting{cursor:grabbing}
 body.nosel{-webkit-user-select:none;user-select:none}
 .sorting .itc:not(.dragging),.sorting .vrow:not(.dragging){transition:transform .15s}
+.rec .tl{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+.rec .tl .nm{flex:0 1 auto;min-width:0}
+.rec .rn{flex:none;width:26px;height:26px;display:grid;place-items:center;border-radius:7px;color:var(--mute)}
+.rec .rn svg{width:15px;height:15px}
+.rec .rn:active{background:var(--fill)}
+.rec.ro .rn{display:none}
+.rec .tl .nm{flex:0 1 auto;min-width:0;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.25;word-break:break-word}
+.rec .mid{gap:4px}
+@media(max-width:520px){
+  .rec{gap:6px;padding:8px}
+  .rec .x,.rec .sh,.rec .star,.rec .pick,.rec .wk{width:28px}
+  .rec .pl{width:38px;height:38px}
+}

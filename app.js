@@ -199,7 +199,7 @@ document.addEventListener('click', e => {
   const c = e.target.closest('.rec'); if (!c) return;
   const cont = c.closest('.recs') || body;
   e.preventDefault();
-  if (c.classList.contains('ro') && (e.target.closest('.nm') || e.target.closest('.x'))) { toast('Seuls son auteur et les responsables peuvent modifier cet enregistrement.'); return; }
+  if (c.classList.contains('ro') && (e.target.closest('.nm') || e.target.closest('.rn') || e.target.closest('.x'))) { toast('Seuls son auteur et les responsables peuvent modifier cet enregistrement.'); return; }
   if (e.target.closest('.pbadge')) {
     const r = recDocs.get(c.dataset.id); if (!r) return;
     if (c.classList.contains('ro')) { toast('Seuls son auteur et les responsables peuvent modifier cet enregistrement.'); return; }
@@ -232,7 +232,7 @@ document.addEventListener('click', e => {
     return;
   }
   if (e.target.closest('.wk')) { stopPlay(); workSheet(c.dataset.id, c.dataset.title || 'Enregistrement'); return; }
-  if (e.target.closest('.nm')) renameRec(c, cont);
+  if (e.target.closest('.nm') || e.target.closest('.rn')) renameRec(c, cont);
   else if (e.target.closest('.sh')) shareRec(c);
   else if (e.target.closest('.x')) {
     ask('Supprimer cet enregistrement ?', async () => {
@@ -247,7 +247,7 @@ document.addEventListener('click', e => {
 function chip(id, d, title) {
   const c = document.createElement('div');
   c.className = 'rec'; c.contentEditable = 'false'; c.dataset.id = id; c.dataset.d = d.toFixed(1);
-  c.innerHTML = `<button class="pl" type="button" aria-label="Lire">${I.play}</button><span class="mid"><button class="nm" type="button" aria-label="Renommer"></button><span class="row"><span class="tr"><i></i></span><span class="t">${fmt(d)}</span></span></span><button class="wk" type="button" aria-label="Travailler (vitesse, boucle)"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></button><button class="sh" type="button" aria-label="Partager">${I.share}</button><button class="x" type="button" aria-label="Supprimer">${I.x}</button>`;
+  c.innerHTML = `<button class="pl" type="button" aria-label="Lire">${I.play}</button><span class="mid"><span class="tl"><button class="nm" type="button" aria-label="Renommer"></button><button class="rn" type="button" aria-label="Renommer l'enregistrement"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg></button></span><span class="row"><span class="tr"><i></i></span><span class="t">${fmt(d)}</span></span></span><button class="wk" type="button" aria-label="Travailler (vitesse, boucle)"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></button><button class="sh" type="button" aria-label="Partager">${I.share}</button><button class="x" type="button" aria-label="Supprimer">${I.x}</button>`;
   setTitle(c, title);
   return c;
 }
@@ -350,6 +350,7 @@ function renameRec(c, cont = body) {
     else if (b && b.classList.contains('ok')) done(inp.value);
   });
   document.body.append(s);
+  setTimeout(() => { inp.focus(); inp.select(); }, 60);
 }
 // ---------- Partage (le fichier porte le titre de l'enregistrement) ----------
 // Copie en mémoire de l'audio : Safari refuse parfois de partager un fichier lu depuis IndexedDB
@@ -1578,7 +1579,7 @@ function renderRecs(host, parentId, suggest, extra = [], opts = {}) {
     c.title = by ? 'Enregistré par ' + by : '';
     // Partie (pastille) : touchée → changer la partie
     let pb = c.querySelector('.pbadge');
-    if (!pb) { pb = document.createElement('button'); pb.type = 'button'; pb.className = 'pbadge'; c.querySelector('.nm').before(pb); }
+    if (!pb) { pb = document.createElement('button'); pb.type = 'button'; pb.className = 'pbadge'; (c.querySelector('.tl') || c.querySelector('.nm')).before(pb); }
     pb.innerHTML = r.part ? partList(r.part).map(x => `<i style="--c:${partColor(x)}">${esc(x)}</i>`).join('') : 'Complet';
     pb.classList.toggle('full', !r.part);
     // 🎧 : enregistrement complet écouté pour ce set
