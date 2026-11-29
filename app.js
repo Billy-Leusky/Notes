@@ -1572,8 +1572,11 @@ addEventListener('popstate', async () => {
 // Thème : l'identité Maranatha (logo, brun et or, titres élégants) seulement dans l'espace
 // de l'équipe Maranatha ; ailleurs, le thème général de l'app (graphite et or champagne).
 const isMarTeam = id => { const t = id && teamOf(id); return !!t && /maranatha/i.test(t.name || ''); };
+let marFont = false;
 function setTheme(team) {
   const mar = isMarTeam(team);
+  // police élégante de l'espace Maranatha : chargée seulement quand on y entre
+  if (mar && !marFont) { marFont = true; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Marcellus&display=swap'; document.head.append(l); }
   if (document.body.classList.contains('mar') === mar) return;
   document.body.classList.toggle('mar', mar);
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;

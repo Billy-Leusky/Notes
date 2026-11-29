@@ -293,3 +293,7 @@ as $$
 $$;
 revoke all on function public.shared_set(text) from public;
 grant execute on function public.shared_set(text) to anon, authenticated;
+
+-- Index partiels : lien de lecture (jeton) et chants d'un set
+create index if not exists docs_share_token_idx on public.docs ((data->>'shareToken')) where kind = 'set' and data ? 'shareToken';
+create index if not exists docs_item_set_idx on public.docs ((data->>'setId')) where kind = 'item';
