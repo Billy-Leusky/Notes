@@ -1,13 +1,13 @@
 {
-  "name": "Maranatha – Sets",
+  "name": "Sets & Notes",
   "short_name": "Sets",
   "description": "Listes de chants, structures, tonalités et enregistrements pour toute l'équipe.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#fefdf8",
-  "theme_color": "#fefdf8",
+  "background_color": "#0c0c0d",
+  "theme_color": "#0c0c0d",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

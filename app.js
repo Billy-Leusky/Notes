@@ -69,6 +69,7 @@ const newNote = () => openNote({ id: uid(), title: '', html: '', text: '', recs:
 // ---------- Éditeur ----------
 async function openNote(n) {
   cur = n; dirty = false; touched = false; range = null;
+  setTheme(null);
   $('#title').value = n.title || '';
   body.innerHTML = n.html || '';
   $('#date').textContent = dfmt(n.edited || Date.now());
@@ -1486,11 +1487,25 @@ addEventListener('popstate', async () => {
   toast('Appuie encore sur retour pour quitter');
   setTimeout(() => { if (Date.now() - exitArmed >= 2400) guard(); }, 2500);
 });
+// Thème : l'identité Maranatha (logo, brun et or, titres élégants) seulement dans l'espace
+// de l'équipe Maranatha ; ailleurs, le thème général de l'app (graphite et or champagne).
+const isMarTeam = id => { const t = id && teamOf(id); return !!t && /maranatha/i.test(t.name || ''); };
+function setTheme(team) {
+  const mar = isMarTeam(team);
+  if (document.body.classList.contains('mar') === mar) return;
+  document.body.classList.toggle('mar', mar);
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => m.remove());
+  const m = document.createElement('meta'); m.name = 'theme-color';
+  m.content = mar ? (dark ? '#0f0c09' : '#f4f1eb') : (dark ? '#000000' : '#f5f5f7');
+  document.head.append(m);
+}
 function render(fresh) {
   const t = topNav();
-  if (!t) { showView('list'); renderTab(); return; }
+  if (!t) { setTheme(tab === 'notes' ? null : space || null); showView('list'); renderTab(); return; }
   const doc = ['song', 'chords', 'cpedit'].includes(t.v) ? songs.get(t.id) : sets.get(t.id);
   if (!doc) { nav.pop(); toast('Cet élément a été supprimé.'); return render(); }
+  setTheme(doc.team);
   showView(t.v);
   const prev = nav[nav.length - 2];
   if (t.v !== 'stage') $('#' + t.v + ' [data-back] span').textContent = !prev ? { sets: 'Sets', songs: 'Chants', notes: 'Notes' }[tab] : { set: 'Set', song: 'Chant', item: 'Retour', chords: 'Accords', cpedit: 'Retour' }[prev.v] || 'Retour';
@@ -1522,6 +1537,7 @@ const haptic = () => { try { navigator.vibrate && navigator.vibrate(8); } catch 
 $('.tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
   if (b.dataset.tab !== tab) haptic();
+  setTheme(b.dataset.tab === 'notes' ? null : space || null);
   $('#list').classList.remove('compact');
   tab = b.dataset.tab; setPref('tab', tab); $('#q').value = ''; renderTab(); $('#grid').scrollTop = 0;
 });
