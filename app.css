@@ -1009,3 +1009,27 @@ body.recording .recbtn#s-rec,body.recording .recbtn#it-rec{background:#ff3b30;bo
 .rec .x.arm svg{display:none}
 .rec .x.arm::after{content:"Supprimer ?"}
 @keyframes armIn{from{transform:scale(.8)}}
+/* Recherche dans les paroles : extrait trouvé */
+.songc .lyhit{display:block;margin-top:3px;font-size:13px;font-style:italic;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.songc .lyhit mark{background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--ink);font-style:normal;font-weight:600;border-radius:3px;padding:0 2px}
+/* PDF du set avec paroles et accords : une page par chant */
+@media print{
+  #print .pcs{break-before:page;page-break-before:always}
+  #print .pcs h2{display:flex;align-items:baseline;gap:8pt;font-size:17pt;margin:0 0 2pt}
+  #print .pcs h2 span{font-size:12pt;color:#8a6a2b}
+  #print .pm{color:#444;font-size:10.5pt;margin:0 0 4pt}
+  #print .pn{font-size:10.5pt;color:#8a6a2b;margin:2pt 0}
+  #print .pdg{font-size:10.5pt;margin:4pt 0}
+  #print .pdg i{color:#555}
+  #print .cpout{--cpfs:11.5pt;margin-top:6pt;padding-bottom:0}
+  #print .cpout .sec{break-after:avoid;margin:9pt 0 2pt}
+  #print .cpout .sg .c,#print .cpout .ln.co .c{color:#8a5a12}
+  #print .cpout .ln{break-inside:avoid}
+  #print .cpout .ms b{color:#8a5a12}
+  #print .pill.wc .pk,#print .pill .pk{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+/* Paroles + accords : ligne d'accords de hauteur fixe, pour que tous les mots restent alignés */
+.cpout .sg{justify-content:flex-end}
+.cpout .sg .c{display:block;height:1.3em;line-height:1.3em;min-height:0;overflow:visible}
+.cpout .wd{align-items:flex-end}
+@media print{html,body,body.mar{background:#fff!important}#print{background:#fff}}

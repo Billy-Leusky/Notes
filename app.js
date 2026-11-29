@@ -1890,7 +1890,7 @@ function renderTab() {
   $('#h1').textContent = { sets: 'Sets', songs: 'Chants', notes: 'Notes' }[tab];
   $('#space').classList.toggle('hidden', tab === 'notes' || (!user && !teams.length));
   $('#space span').textContent = spaceName(space);
-  $('#q').placeholder = { sets: 'Rechercher un set ou un chant', songs: 'Rechercher un chant, un auteur, un style', notes: 'Rechercher' }[tab];
+  $('#q').placeholder = { sets: 'Rechercher un set ou un chant', songs: 'Titre, auteur, thème ou paroles…', notes: 'Rechercher' }[tab];
   $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note' }[tab]);
   $('#new').classList.toggle('hidden', tab !== 'notes' && !canEdit(space || null));
   $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null));
@@ -2024,17 +2024,47 @@ $('#grid').addEventListener('click', async e => {
   const se = e.target.closest('[data-set]'); if (se) return go('set', { id: se.dataset.set });
 });
 const cmpTitle = (a, b) => clean(a.title || '').localeCompare(clean(b.title || ''), 'fr', { sensitivity: 'base' });
+// ---------- Recherche dans les paroles ----------
+// Sans tenir compte des accents ni des majuscules (« seche tout rivie » trouve « Séché tout riviè »).
+const fold = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'").replace(/\s+/g, ' ');
+const lyrIdx = new Map();
+function lyricsOf(s) {
+  const src = s.chordpro || '';
+  let e = lyrIdx.get(s.id); if (e && e.src === src) return e;
+  const lines = src.split('\n').filter(l => !/^\s*\{/.test(l)).map(l => l.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim()).filter(l => l && !/^[|.\s%x×\d:()]+$/i.test(l));
+  e = { src, lines, norm: lines.map(fold), all: fold(lines.join(' ')) }; lyrIdx.set(s.id, e); return e;
+}
+// Résultat : null (pas trouvé), true (titre, artiste, thème…) ou la ligne de paroles trouvée
+function songMatch(s, q) {
+  if (!q) return true;
+  const words = q.split(' ').filter(Boolean);
+  const meta = fold([s.title, s.artist, s.style, ...(s.tags || [])].join(' '));
+  if (words.every(w => meta.includes(w))) return true;
+  const L = lyricsOf(s);
+  if (!L.lines.length) return null;
+  if (!L.all.includes(q) && !words.every(w => L.all.includes(w))) return null;
+  let i = L.norm.findIndex(n => n.includes(q)); if (i < 0) i = L.norm.findIndex(n => n.includes(words[0]));
+  return i < 0 ? L.lines[0] : L.lines[i];
+}
+// Met en évidence le texte cherché dans la ligne (en ignorant les accents)
+function markHit(line, q) {
+  const f = fold(line); let k = f.indexOf(q), len = q.length;
+  if (k < 0) { const w = q.split(' ').find(x => f.includes(x)); if (w) { k = f.indexOf(w); len = w.length; } }
+  if (k < 0 || fold(line).length !== line.length) return esc(line); // positions sûres seulement si même longueur
+  return esc(line.slice(0, k)) + '<mark>' + esc(line.slice(k, k + len)) + '</mark>' + esc(line.slice(k + len));
+}
 function renderSongs() {
-  const q = $('#q').value.trim().toLowerCase();
+  const q = fold($('#q').value.trim());
   const mine = [...songs.values()].filter(inSpace);
   // Thèmes présents dans cet espace : barre de filtres
   const used = new Map(); for (const x of mine) for (const g of x.tags || []) used.set(g, (used.get(g) || 0) + 1);
   let tf = pref('tagFilter', ''); if (tf && !used.has(tf)) tf = '';
   html($('#tagbar'), used.size ? `<button data-tf="" class="${tf ? '' : 'on'}">Tous</button>` + [...used].sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([g, n]) => `<button data-tf="${esc(g)}" class="${g === tf ? 'on' : ''}">${esc(g)} <i>${n}</i></button>`).join('') : '');
   $('#tagbar').classList.toggle('hidden', !used.size);
-  const list = mine.sort(cmpTitle).filter(s => (!tf || (s.tags || []).includes(tf)) && (!q || [s.title, s.artist, s.style, ...(s.tags || [])].join(' ').toLowerCase().includes(q)));
+  const hits = new Map();
+  const list = mine.sort(cmpTitle).filter(s => { if (tf && !(s.tags || []).includes(tf)) return false; const m = songMatch(s, q); if (m === null) return false; if (m !== true) hits.set(s.id, m); return true; });
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
-  html($('#grid'), list.length ? list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || '—')}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}</span></button>`).join('')
+  html($('#grid'), list.length ? list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || '—')}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`).join('')
     : `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'}</div>`);
 }
 function renderSets() {
@@ -2324,7 +2354,7 @@ function songPicker(set) {
   const q = sh.querySelector('.pq'), box = sh.querySelector('.pick');
   const draw = () => {
     const v = clean(q.value).toLowerCase(), inSet = new Set(itemsOf(set.id).map(i => i.songId));
-    const list = [...songs.values()].filter(s => (s.team || '') === (set.team || '') && clean(s.title || '') && (!v || [s.title, s.artist, ...(s.tags || [])].join(' ').toLowerCase().includes(v))).sort(cmpTitle);
+    const list = [...songs.values()].filter(s => (s.team || '') === (set.team || '') && clean(s.title || '') && (!v || songMatch(s, fold(v)) !== null)).sort(cmpTitle);
     box.innerHTML = (v && !list.some(s => clean(s.title).toLowerCase() === v) ? `<button class="create">+ Créer le chant « ${esc(clean(q.value))} »</button>` : '')
       + list.map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${inSet.has(s.id) ? '<em class="in">déjà dans le set</em>' : ''}${s.key ? `<span class="key">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('')
       || `<p class="empty-st">${v ? '' : 'Ta bibliothèque est vide : tape un titre pour créer un chant.'}</p>`;
@@ -2686,20 +2716,32 @@ function setText(set, wa = true) {
   if (clean(set.notes || '')) L.push('', sep, '✎ ' + B('Notes'), set.notes.trim());
   return L.join('\n');
 }
-function printSet(set) {
+function printSet(set, withCp) {
   const its = itemsOf(set.id), d = dParse(set.date);
   html($('#print'), `<h1>${esc(clean(set.name || '') || 'Set')}</h1><p class="sub">${esc([d && d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), setSummary(set)].filter(Boolean).join(' · '))}</p>`
     + its.map((it, i) => {
       const song = songs.get(it.songId), k = itemKey(it);
       const meta = [it.key && song && song.key && it.key !== song.key && 'orig. ' + keyLabel(song.key), song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style, it.lead && 'Lead : ' + it.lead].filter(Boolean).join(' · ');
       return `<div class="it"><span class="n">${i + 1}</span><div class="b"><div><span class="t">${esc(itemTitle(it))}</span>${k ? `<span class="k">${esc(keyLabel(k))}</span>` : ''}</div>${meta ? `<div class="m">${esc(meta)}</div>` : ''}${pillsHTML(itemSt(it))}${it.note ? `<div class="m">↳ ${esc(it.note)}</div>` : ''}</div></div>`;
-    }).join('') + (clean(set.notes || '') ? `<div class="notes"><b>Notes :</b> ${esc(set.notes.trim())}</div>` : ''));
-  setTimeout(() => window.print(), 50);
+    }).join('') + (clean(set.notes || '') ? `<div class="notes"><b>Notes :</b> ${esc(set.notes.trim())}</div>` : '')
+    // PDF complet : ensuite une page par chant, avec paroles et accords dans la tonalité du jour
+    + (withCp ? its.map((it, i) => {
+      const song = songs.get(it.songId); if (!song) return '';
+      const st = cpState({ id: song.id, item: it.id }), k = itemKey(it);
+      const dg = it.degs || {}, dparts = partsOf(itemSt(it)).filter(p => clean(dg[p] || ''));
+      const meta = [song.artist, k && 'Tonalité : ' + keyLabel(k) + (song.key && k !== song.key ? ' (orig. ' + keyLabel(song.key) + ')' : ''), song.bpm && song.bpm + ' BPM', song.sig, it.lead && 'Lead : ' + it.lead].filter(Boolean).join(' · ');
+      return `<section class="pcs"><h2><span>${i + 1}</span>${esc(itemTitle(it))}</h2>${meta ? `<p class="pm">${esc(meta)}</p>` : ''}${pillsHTML(itemSt(it)) || ''}`
+        + (it.note ? `<p class="pn">↳ ${esc(it.note)}</p>` : '')
+        + (dparts.length ? `<div class="pdg">${dparts.map(p => `<div><b>${esc(p)}</b> ${esc(dg[p])}${degsToNames(dg[p], k) ? ` <i>(${esc(degsToNames(dg[p], k))})</i>` : ''}</div>`).join('')}</div>` : '')
+        + (clean(st.text) ? `<div class="cpout">${renderChordPro(st.text, { semis: st.semis, flats: st.flats, mode: 'lyrics', key: st.base })}</div>` : '<p class="pm">Pas encore de paroles ni d\'accords pour ce chant.</p>')
+        + '</section>';
+    }).join('') : ''));
+  setTimeout(() => window.print(), 80);
 }
 $('#set-share').onclick = () => {
   const set = curSet(); if (!set) return;
   let wa = pref('shareFmt', 'wa') === 'wa';
-  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt pdf">PDF / imprimer</button><div class="rolink"></div><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><div class="rolink"></div><button class="cancel">Fermer</button>');
   drawRoLink(sh.querySelector('.rolink'), set);
   const text = () => setText(set, wa);
   const draw = () => {
@@ -2718,6 +2760,7 @@ $('#set-share').onclick = () => {
       try { await navigator.clipboard.writeText(text()); toast('Texte copié : colle-le dans WhatsApp ou un SMS.'); }
       catch (er) { const r = document.createRange(); r.selectNodeContents(sh.querySelector('.preview')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Texte sélectionné : copie-le.'); }
     } else if (b.classList.contains('pdf')) { sh.remove(); printSet(set); }
+    else if (b.classList.contains('pdfcp')) { sh.remove(); printSet(set, true); }
   });
 };
 
