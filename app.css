@@ -700,3 +700,5 @@ input[type=date].fld,.fld[type=date]{min-height:40px}
 #body li{margin:2px 0}
 #body a{color:var(--acc);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;cursor:pointer}
 #body b{font-weight:650}
+.dg figcaption small{display:block;font-size:.62em;font-weight:600;color:var(--mute);margin-top:-2px}
+#stage .stcp .dg figcaption small{color:rgba(246,239,228,.55)}
