@@ -1007,6 +1007,11 @@ function structEditor(host, getSt, setSt) {
     setSt(st); draw();
   });
   wrap.addEventListener('click', e => { const p = e.target.closest('.pill'); if (p && !host.closest('.ro')) pillSheet(+p.dataset.i); });
+  sortable(wrap, '.pill', (from, to) => {
+    const st = getSt().map(x => ({ ...x }));
+    if (from !== to && from >= 0 && to >= 0) { const [x] = st.splice(from, 1); st.splice(to, 0, x); setSt(st); }
+    wrap.__h = null; draw();
+  }, { enabled: () => !host.closest('.ro') });
   quick.addEventListener('change', () => { setSt(parseSt(quick.value)); draw(); });
   quick.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); quick.blur(); } });
   function pillSheet(i) {
@@ -1046,6 +1051,81 @@ function structEditor(host, getSt, setSt) {
   }
   draw();
   return { draw };
+}
+
+// ---------- Glisser-déposer pour réordonner ----------
+// Téléphone : appui long (¼ s) puis glisser. Souris : cliquer-glisser. Un simple toucher garde son
+// action habituelle (ouvrir, modifier…). onMove(de, vers, élément) reçoit les positions.
+function sortable(box, sel, onMove, opts = {}) {
+  let st = null, scrollT = 0;
+  const items = () => [...box.querySelectorAll(sel)];
+  const scroller = () => box.closest('.scroller') || box.closest('.sheet>div') || document.scrollingElement;
+  box.addEventListener('pointerdown', e => {
+    if (st || (e.pointerType === 'mouse' && e.button) || (opts.enabled && !opts.enabled())) return;
+    if (e.target.closest('input,textarea,select,[contenteditable="true"],.nodrag')) return;
+    const el = e.target.closest(sel); if (!el || !box.contains(el)) return;
+    st = { el, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, touch: e.pointerType !== 'mouse', tx: 0, ty: 0 };
+    if (st.touch) st.timer = setTimeout(start, 260);
+  });
+  function start() {
+    if (!st || st.active) return;
+    const r = st.el.getBoundingClientRect();
+    Object.assign(st, { active: true, from: items().indexOf(st.el), offX: st.x0 - r.left, offY: st.y0 - r.top });
+    st.el.classList.add('dragging'); box.classList.add('sorting'); document.body.classList.add('nosel');
+    try { st.el.setPointerCapture(st.id); } catch (er) {}
+    try { navigator.vibrate && navigator.vibrate(12); } catch (er) {}
+    scrollT = setInterval(autoScroll, 16);
+  }
+  function place() {
+    const el = st.el;
+    // position « naturelle » de l'élément (sans le décalage), puis décalage pour qu'il suive le doigt
+    const r = el.getBoundingClientRect(), nx = r.left - st.tx, ny = r.top - st.ty;
+    st.tx = st.x - st.offX - nx; st.ty = (opts.axis === 'x' ? 0 : st.y - st.offY - ny);
+    if (opts.axis === 'y') st.tx = 0;
+    el.style.transform = `translate(${st.tx}px,${st.ty}px) scale(1.03)`;
+    // élément visé sous le doigt : on y insère l'élément déplacé
+    const t = items().find(x => { if (x === el) return false; const q = x.getBoundingClientRect(); return st.x >= q.left && st.x <= q.right && st.y >= q.top && st.y <= q.bottom; });
+    if (t) {
+      const list = items(), a = list.indexOf(el), b = list.indexOf(t);
+      const before = el.getBoundingClientRect();
+      t.parentNode.insertBefore(el, b > a ? t.nextSibling : t);
+      const after = el.getBoundingClientRect();
+      st.tx -= after.left - before.left; st.ty -= after.top - before.top; // reste sous le doigt
+      el.style.transform = `translate(${st.tx}px,${st.ty}px) scale(1.03)`;
+    }
+  }
+  function autoScroll() {
+    if (!st || !st.active) return;
+    const sc = scroller(); if (!sc) return;
+    const r = sc === document.scrollingElement ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect();
+    const d = st.y < r.top + 60 ? -1 : st.y > r.bottom - 60 ? 1 : 0;
+    if (d) { const before = sc.scrollTop; sc.scrollTop += d * 8; if (sc.scrollTop !== before) place(); }
+  }
+  addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.id) return;
+    st.x = e.clientX; st.y = e.clientY;
+    if (!st.active) {
+      if (Math.hypot(st.x - st.x0, st.y - st.y0) > 8) { if (st.touch) { clearTimeout(st.timer); st = null; } else start(); }
+      if (!st || !st.active) return;
+    }
+    e.preventDefault(); place();
+  }, { passive: false });
+  box.addEventListener('touchmove', e => { if (st && st.active) e.preventDefault(); }, { passive: false });
+  box.addEventListener('contextmenu', e => { if (st) e.preventDefault(); });
+  const end = e => {
+    if (!st || (e && e.pointerId !== st.id)) return;
+    clearTimeout(st.timer); clearInterval(scrollT);
+    const s0 = st; st = null;
+    if (!s0.active) return;
+    s0.el.classList.remove('dragging'); s0.el.style.transform = ''; box.classList.remove('sorting'); document.body.classList.remove('nosel');
+    // le « clic » qui suit le lâcher ne doit pas ouvrir l'élément
+    const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    addEventListener('click', stop, true); setTimeout(() => removeEventListener('click', stop, true), 350);
+    const to = items().indexOf(s0.el);
+    box.__h = null; box.__sig = null;
+    onMove(s0.from, to, s0.el);
+  };
+  addEventListener('pointerup', end); addEventListener('pointercancel', end);
 }
 
 // ---------- Petits utilitaires ----------
@@ -1691,6 +1771,17 @@ function moveItem(s, id, dir) {
   edit('item', list[i], { pos: b ? (a.pos + b.pos) / 2 : a.pos + dir });
   drawItems(s);
 }
+// Déplacer un chant à une position précise (glisser-déposer)
+function moveItemTo(s, id, to) {
+  let list = itemsOf(s.id);
+  if (list.some((x, i) => i && x.pos === list[i - 1].pos)) { list.forEach((x, i) => edit('item', x, { pos: i })); list = itemsOf(s.id); }
+  const it = list.find(x => x.id === id); if (!it) return;
+  const rest = list.filter(x => x !== it), a = rest[to - 1], b = rest[to];
+  const pos = a && b ? (a.pos + b.pos) / 2 : a ? a.pos + 1 : b ? b.pos - 1 : 0;
+  if (pos !== it.pos) edit('item', it, { pos });
+  $('#set-items').__h = null; drawItems(s);
+}
+sortable($('#set-items'), '.itc', (from, to, el) => { const s = curSet(); if (s) moveItemTo(s, el.dataset.it, to); }, { axis: 'y', enabled: () => { const s = curSet(); return !!s && canEdit(s.team); } });
 $('#set-items').addEventListener('click', e => {
   const card = e.target.closest('.itc'), s = curSet(); if (!card || !s) return;
   const mv = e.target.closest('[data-mv]');
@@ -2424,6 +2515,12 @@ function drawVideos(s) {
   box.innerHTML = vs.length ? vs.map((v, i) => `<div class="vrow" data-id="${v.id}"><button class="vdef${i ? '' : ' on'}" type="button" title="${i ? 'Définir par défaut' : 'Version par défaut'}"${ed ? '' : ' disabled'}>${i ? '☆' : '★'}</button><input class="vl" value="${esc(v.label || '')}" placeholder="${esc(vidName(v, i))}"${ed ? '' : ' disabled'}>${i ? '' : '<small>par défaut</small>'}<a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener">Voir</a>${ed ? '<button class="vx" type="button" aria-label="Retirer">✕</button>' : ''}</div>`).join('')
     : '<span class="empty-st">Aucune vidéo pour l\'instant.</span>';
 }
+sortable($('#s-vids'), '.vrow', (from, to) => {
+  const s = curSong(); if (!s) return;
+  const vs = songVideos(s);
+  if (from !== to && from >= 0 && to >= 0) { const [v] = vs.splice(from, 1); vs.splice(to, 0, v); saveVideos(s, vs); if (to === 0 || from === 0) toast('« ' + vidName(vs[0], 0) + ' » est la version par défaut'); }
+  $('#s-vids').__sig = null; drawVideos(s);
+}, { axis: 'y', enabled: () => { const s = curSong(); return !!s && canEdit(s.team); } });
 $('#s-vids').addEventListener('click', e => {
   const s = curSong(), row = e.target.closest('.vrow'); if (!s || !row || !canEdit(s.team)) return;
   const vs = songVideos(s), i = vs.findIndex(v => v.id === row.dataset.id); if (i < 0) return;

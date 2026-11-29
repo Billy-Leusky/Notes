@@ -744,3 +744,10 @@ input[type=date].fld,.fld[type=date]{min-height:40px}
 .stdegs div{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:12px;justify-content:start;text-align:left;padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.06)}
 .stdegs div .pill{font-size:15px;padding:4px 10px;min-width:40px;justify-content:center}
 .stdegs div>span:last-child{display:flex;flex-direction:column;min-width:0}
+/* Glisser-déposer */
+.itc,.vrow,.pw .pill{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.dragging{position:relative;z-index:30;transition:none!important;box-shadow:0 14px 34px rgba(40,25,10,.28),0 3px 8px rgba(40,25,10,.12)!important;opacity:.96;cursor:grabbing}
+.pill.dragging{box-shadow:0 8px 20px rgba(0,0,0,.3)!important}
+.sorting{cursor:grabbing}
+body.nosel{-webkit-user-select:none;user-select:none}
+.sorting .itc:not(.dragging),.sorting .vrow:not(.dragging){transition:transform .15s}
