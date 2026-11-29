@@ -628,8 +628,27 @@ function remove(kind, o) {
   if (kind === 'rec') { delAudio(o.id); if (user && (!o.owner || o.owner === user.id)) cloudRemove([o.id]); }
   storeLocal(kind, o);
 }
+// ---------- Stockage des enregistrements : Cloudflare R2 (10 Go gratuits, écoutes gratuites)
+// dès qu'il est configuré ; sinon, et pour les anciens fichiers, le stockage Supabase.
+// L'app demande à la fonction « audio-url » un lien temporaire ; les clés R2 restent côté serveur.
+let r2State = null, r2Checked = 0;
+async function r2Call(body) {
+  const { data, error } = await sb.functions.invoke('audio-url', { body });
+  if (error) throw error;
+  if (data && data.error) throw new Error(data.error);
+  return data;
+}
+async function r2On() {
+  if (!sb || !user) return false;
+  if (r2State === true || (r2State === false && Date.now() - r2Checked < 10 * 60000)) return r2State;
+  try { const d = await r2Call({ op: 'status' }); r2State = !!(d && d.enabled); } catch (e) { r2State = false; }
+  r2Checked = Date.now();
+  return r2State;
+}
 function cloudRemove(ids) {
-  if (sb && user && ids.length) sb.storage.from('audio').remove(ids.map(id => user.id + '/' + id)).catch(() => {});
+  if (!sb || !user || !ids.length) return;
+  sb.storage.from('audio').remove(ids.map(id => user.id + '/' + id)).catch(() => {});
+  r2On().then(on => { if (on) for (const id of ids) r2Call({ op: 'delete', id }).catch(() => {}); });
 }
 async function removeNote(n, recIds) {
   for (const id of recIds) await delAudio(id);
@@ -822,8 +841,14 @@ async function uploadAudio(kind, o) {
     try {
       const a = await getAudio(id);
       if (!a || a.up) continue;
-      const { error } = await sb.storage.from('audio').upload(user.id + '/' + id, a.blob, { upsert: true, contentType: baseType(a.blob.type) });
-      if (error) throw error;
+      if (await r2On()) {
+        const { url } = await r2Call({ op: 'put', id });
+        const r = await fetch(url, { method: 'PUT', body: a.blob, headers: { 'Content-Type': baseType(a.blob.type) } });
+        if (!r.ok) throw new Error('Envoi vers Cloudflare : erreur ' + r.status);
+      } else {
+        const { error } = await sb.storage.from('audio').upload(user.id + '/' + id, a.blob, { upsert: true, contentType: baseType(a.blob.type) });
+        if (error) throw error;
+      }
       await putAudio({ ...a, up: true });
     } catch (e) { audioErr = errText(e); console.warn('audio', id, e); }
   }
@@ -854,8 +879,15 @@ async function fetchMissingAudio() {
     if (Date.now() - (audioFail.get(id) || 0) < 60000) continue;
     try {
       if (await getAudio(id)) continue;
-      const { data, error } = await sb.storage.from('audio').download(owner + '/' + id);
-      if (error) throw error;
+      let data = null;
+      if (await r2On()) {
+        try { const { url } = await r2Call({ op: 'get', id, owner }); const r = await fetch(url); if (r.ok) data = await r.blob(); } catch (e) {}
+      }
+      if (!data) { // anciens enregistrements (ou Cloudflare indisponible) : stockage Supabase
+        const res = await sb.storage.from('audio').download(owner + '/' + id);
+        if (res.error) throw res.error;
+        data = res.data;
+      }
       if (data) {
         await putAudio({ id, blob: new Blob([await data.arrayBuffer()], { type: baseType(data.type) }), d: 0, up: true });
         audioFail.delete(id);
@@ -914,9 +946,15 @@ async function drawUsage(box) {
   try {
     const { data, error } = await sb.rpc('usage_stats'); if (error || !data) throw error || new Error('vide');
     const u = typeof data === 'string' ? JSON.parse(data) : data;
-    const left = Math.max(0, FREE.audio - u.audio), h = left / (192000 / 8) / 3600; // à 192 kb/s
-    html(box, `<div class="urow"><b>Enregistrements</b><span>${mo(u.audio)} / 1 Go</span></div>${bar(u.audio, FREE.audio)}`
-      + `<div class="urow sm"><span>${u.files} fichier${u.files > 1 ? 's' : ''}${u.mine ? ' · dont les tiens : ' + mo(u.mine) : ''}</span><span>reste ≈ ${h >= 1 ? Math.floor(h) + ' h ' + String(Math.round((h % 1) * 60)).padStart(2, '0') : Math.round(h * 60) + ' min'}</span></div>`
+    const dur = b => { const h = b / (192000 / 8) / 3600; return h >= 1 ? Math.floor(h) + ' h ' + String(Math.round((h % 1) * 60)).padStart(2, '0') : Math.round(h * 60) + ' min'; }; // à 192 kb/s
+    let r2 = null;
+    if (await r2On()) { try { r2 = await r2Call({ op: 'usage' }); } catch (e) { r2 = { err: true }; } }
+    const old = `<div class="urow sm"><span>${u.files} fichier${u.files > 1 ? 's' : ''}${u.mine ? ' · dont les tiens : ' + mo(u.mine) : ''}</span><span>reste ≈ ${dur(Math.max(0, FREE.audio - u.audio))}</span></div>`;
+    html(box, (r2 ? (r2.err ? '<div class="urow"><b>Enregistrements (Cloudflare)</b><span>indisponible</span></div>'
+        : `<div class="urow"><b>Enregistrements (Cloudflare)</b><span>${mo(r2.bytes)} / 10 Go</span></div>${bar(r2.bytes, r2.limit)}`
+        + `<div class="urow sm"><span>${r2.files} fichier${r2.files > 1 ? 's' : ''}${r2.mine ? ' · dont les tiens : ' + mo(r2.mine) : ''} · écoutes gratuites</span><span>reste ≈ ${dur(Math.max(0, r2.limit - r2.bytes))}</span></div>`)
+        + `<div class="urow"><b>Anciens enregistrements</b><span>${mo(u.audio)} / 1 Go</span></div>${bar(u.audio, FREE.audio)}` + old
+      : `<div class="urow"><b>Enregistrements</b><span>${mo(u.audio)} / 1 Go</span></div>${bar(u.audio, FREE.audio)}` + old)
       + `<div class="urow"><b>Données</b><span>${mo(u.db)} / 500 Mo</span></div>${bar(u.db, FREE.db)}`
       + `<div class="urow sm"><span>chants, sets, notes, accords…</span></div>` + local
       + '<div class="urow sm note"><span>Compte pour tout le projet (toi et tes équipes). Les téléchargements (5 Go/mois) ne sont visibles que sur le tableau de bord Supabase.</span></div>');

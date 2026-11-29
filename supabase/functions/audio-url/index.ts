@@ -1,0 +1,73 @@
+// Fonction « audio-url » : donne à l'app des liens temporaires (15 min) pour envoyer, écouter
+// ou supprimer un enregistrement stocké chez Cloudflare R2. Les clés R2 restent ici, côté
+// serveur (secrets de la fonction) : l'app ne les voit jamais.
+// Règles : on n'envoie et ne supprime que SES fichiers ; on n'écoute que les enregistrements
+// qu'on a le droit de voir (mêmes règles d'accès que la table « docs »).
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { AwsClient } from "npm:aws4fetch@1.0.20";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const ACC = Deno.env.get("R2_ACCOUNT_ID"), KEY = Deno.env.get("R2_ACCESS_KEY_ID"), SEC = Deno.env.get("R2_SECRET_ACCESS_KEY");
+  const BUCKET = Deno.env.get("R2_BUCKET") || "sets-notes-audio";
+  if (!ACC || !KEY || !SEC) return json({ enabled: false });
+
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: req.headers.get("Authorization") || "" } },
+  });
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) return json({ error: "Connexion requise" }, 401);
+
+  let body: { op?: string; id?: string; owner?: string } = {};
+  try { body = await req.json(); } catch { /* corps vide */ }
+  const { op } = body;
+  const aws = new AwsClient({ accessKeyId: KEY, secretAccessKey: SEC, service: "s3", region: "auto" });
+  const base = `https://${ACC}.r2.cloudflarestorage.com/${BUCKET}`;
+
+  if (op === "status") return json({ enabled: true });
+
+  // Espace utilisé dans le bucket (pour les réglages de l'app)
+  if (op === "usage") {
+    let bytes = 0, files = 0, mine = 0, token = "";
+    for (let i = 0; i < 50; i++) {
+      const u = new URL(base); u.searchParams.set("list-type", "2"); u.searchParams.set("max-keys", "1000");
+      if (token) u.searchParams.set("continuation-token", token);
+      const r = await aws.fetch(u.toString());
+      if (!r.ok) return json({ error: "R2 " + r.status }, 502);
+      const xml = await r.text();
+      for (const m of xml.matchAll(/<Contents>[\s\S]*?<Key>([^<]*)<\/Key>[\s\S]*?<Size>(\d+)<\/Size>[\s\S]*?<\/Contents>/g)) {
+        files++; bytes += +m[2]; if (m[1].startsWith(user.id + "/")) mine += +m[2];
+      }
+      const next = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/);
+      if (!next) break; token = next[1];
+    }
+    return json({ enabled: true, bytes, files, mine, limit: 10 * 1024 ** 3 });
+  }
+
+  const id = String(body.id || ""), owner = String(body.owner || user.id);
+  if (!/^[a-z0-9]{6,40}$/i.test(id)) return json({ error: "Identifiant invalide" }, 400);
+  if (!/^[0-9a-f-]{36}$/.test(owner)) return json({ error: "Auteur invalide" }, 400);
+  const url = `${base}/${owner}/${id}`;
+
+  if (op === "put" || op === "delete") {
+    if (owner !== user.id) return json({ error: "Seul l'auteur peut modifier ce fichier" }, 403);
+    if (op === "delete") { const r = await aws.fetch(url, { method: "DELETE" }); return json({ ok: r.ok || r.status === 404 }); }
+  } else if (op === "get") {
+    if (owner !== user.id) {
+      const { data } = await sb.from("docs").select("id").eq("id", id).maybeSingle();
+      if (!data) return json({ error: "Accès refusé" }, 403);
+    }
+  } else return json({ error: "Opération inconnue" }, 400);
+
+  const u = new URL(url); u.searchParams.set("X-Amz-Expires", "900");
+  const signed = await aws.sign(new Request(u.toString(), { method: op === "put" ? "PUT" : "GET" }), { aws: { signQuery: true } });
+  return json({ url: signed.url });
+});
