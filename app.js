@@ -529,7 +529,15 @@ function togglePlay(c) {
 }
 
 const elapsed = () => rec.acc + (rec.mr.state === 'recording' ? Date.now() - rec.start : 0);
-const tick = () => { if (rec) $('#tm').textContent = fmt(elapsed() / 1000) + (rec.title ? ' · ' + rec.title : ''); };
+const tick = () => { if (!rec) return; $('#tm').textContent = fmt(elapsed() / 1000); $('#rt').textContent = rec.mr.state === 'paused' ? 'En pause' + (rec.title ? ' · ' + rec.title : '') : rec.title || 'Enregistrement'; };
+const PAUSE_I = '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+const RESUME_I = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>';
+// État « en cours d'enregistrement » visible partout (boutons Enregistrer → Arrêter)
+function recState(on) {
+  document.body.classList.toggle('recording', on);
+  for (const id of ['#s-rec', '#it-rec']) { const b = $(id); if (b) b.lastChild.textContent = on ? 'Arrêter' : 'Enregistrer'; }
+  try { navigator.vibrate && navigator.vibrate(on ? [12, 60, 12] : 20); } catch (e) {}
+}
 $('#mic').addEventListener('click', () => {
   if (rec) return stopRec();
   // Le titre est la ligne où se trouve le curseur au moment de lancer l'enregistrement
@@ -567,13 +575,14 @@ async function startRec(opts) {
   mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
   rec = { mr, stream, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone };
   mr.start(1000);
-  $('#pause').textContent = 'Pause';
-  $('#recbar').classList.remove('hidden'); tick();
+  $('#pause').innerHTML = PAUSE_I; $('#pause').setAttribute('aria-label', 'Pause');
+  $('#recbar').classList.remove('hidden', 'paused'); recState(true); tick();
 }
 $('#pause').onclick = () => {
   if (!rec) return;
-  if (rec.mr.state === 'recording') { rec.acc += Date.now() - rec.start; rec.mr.pause(); $('#pause').textContent = 'Reprendre'; }
-  else { rec.start = Date.now(); rec.mr.resume(); $('#pause').textContent = 'Pause'; }
+  if (rec.mr.state === 'recording') { rec.acc += Date.now() - rec.start; rec.mr.pause(); $('#pause').innerHTML = RESUME_I; $('#pause').setAttribute('aria-label', 'Reprendre'); $('#recbar').classList.add('paused'); }
+  else { rec.start = Date.now(); rec.mr.resume(); $('#pause').innerHTML = PAUSE_I; $('#pause').setAttribute('aria-label', 'Pause'); $('#recbar').classList.remove('paused'); }
+  tick();
 };
 $('#stop').onclick = () => stopRec();
 // Niveau du micro pendant l'enregistrement : rouge quand ça sature (s'éloigner de la source)
@@ -604,7 +613,7 @@ function stopRec() {
   return new Promise(res => {
     const r = rec; if (!r) return res();
     const dur = elapsed() / 1000;
-    rec = null; clearInterval(r.iv); stopMeter();
+    rec = null; clearInterval(r.iv); stopMeter(); recState(false);
     $('#recbar').classList.add('hidden');
     r.mr.onstop = async () => {
       r.stream.getTracks().forEach(t => t.stop());
@@ -1906,7 +1915,7 @@ function renderRecs(host, parentId, suggest, extra = [], opts = {}) {
     c.title = by ? 'Enregistré par ' + by : '';
     // Partie (pastille) : touchée → changer la partie
     let pb = c.querySelector('.pbadge');
-    if (!pb) { pb = document.createElement('button'); pb.type = 'button'; pb.className = 'pbadge'; (c.querySelector('.tl') || c.querySelector('.nm')).before(pb); }
+    if (!pb) { pb = document.createElement('button'); pb.type = 'button'; pb.className = 'pbadge'; c.querySelector('.row').prepend(pb); }
     pb.innerHTML = r.part ? partList(r.part).map(x => `<i style="--c:${partColor(x)}">${esc(x)}</i>`).join('') : 'Complet';
     pb.classList.toggle('full', !r.part);
     // 🎧 : enregistrement complet écouté pour ce set
