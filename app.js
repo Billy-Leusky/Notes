@@ -420,6 +420,61 @@ function shareFallback(c, err, next = 0) {
   });
   document.body.append(s);
 }
+// ---------- Envoi groupé d'enregistrements ----------
+// On coche les enregistrements voulus, puis un seul partage envoie tous les fichiers.
+function bulkFiles(chips, variant) {
+  const used = new Map();
+  return chips.map(c => {
+    const fs = recFiles(c); if (!fs.length) return null;
+    let f = fs[Math.min(variant, fs.length - 1)];
+    const n = used.get(f.name) || 0; used.set(f.name, n + 1);
+    if (n) f = new File([f], f.name.replace(/(\.[^.]+)$/, ' (' + (n + 1) + ')$1'), { type: f.type }); // noms uniques
+    return f;
+  }).filter(Boolean);
+}
+async function bulkShare(chips, title) {
+  chips = chips.filter(c => c.dataset.id);
+  if (!chips.length) { toast('Aucun enregistrement à envoyer.'); return; }
+  const sh = sheet('<p></p><small>Coche les enregistrements à envoyer ensemble (WhatsApp, e-mail…).</small><div class="bulkall"><button type="button" class="ball">Tout cocher</button><button type="button" class="bnone">Tout décocher</button></div><div class="bulklist"></div><button class="ok go">Envoyer</button><button class="alt dl">Enregistrer les fichiers</button><button class="cancel">Annuler</button>');
+  sh.querySelector('p').textContent = title || 'Envoyer plusieurs enregistrements';
+  const box = sh.querySelector('.bulklist');
+  box.innerHTML = chips.map((c, i) => `<label class="brow2"><input type="checkbox" data-i="${i}" checked><span><b></b><em>${fmt(+c.dataset.d || 0)}</em></span><i class="st"></i></label>`).join('');
+  chips.forEach((c, i) => { box.querySelectorAll('b')[i].textContent = c.dataset.title || 'Enregistrement'; });
+  const picked = () => chips.filter((c, i) => box.querySelector(`[data-i="${i}"]`).checked);
+  const upd = () => { const n = picked().length; const g = sh.querySelector('.go'); g.textContent = n ? 'Envoyer ' + n + ' enregistrement' + (n > 1 ? 's' : '') : 'Envoyer'; g.disabled = !n || !ready; sh.querySelector('.dl').disabled = !n || !ready; };
+  let ready = false; upd();
+  box.addEventListener('change', upd);
+  sh.querySelector('.ball').onclick = () => { box.querySelectorAll('input').forEach(x => { x.checked = !x.disabled; }); upd(); };
+  sh.querySelector('.bnone').onclick = () => { box.querySelectorAll('input').forEach(x => { x.checked = false; }); upd(); };
+  // les fichiers doivent être prêts AVANT le toucher « Envoyer » (le partage doit partir aussitôt)
+  sh.querySelector('.go').textContent = 'Préparation…';
+  for (const [i, c] of chips.entries()) {
+    if (!blobs[c.dataset.id]) await loadAudio(c.dataset.id);
+    if (!blobs[c.dataset.id]) { const inp = box.querySelector(`[data-i="${i}"]`); inp.checked = false; inp.disabled = true; box.querySelectorAll('.st')[i].textContent = 'pas encore sur cet appareil'; }
+  }
+  ready = true; upd();
+  let variant = 0;
+  const go = () => {
+    const files = bulkFiles(picked(), variant); if (!files.length) return;
+    if (!navigator.share || (navigator.canShare && !navigator.canShare({ files }))) {
+      // essai avec une autre variante de type / extension, sinon téléchargement
+      if (variant < 2) { variant++; return go(); }
+      toast('Envoi groupé indisponible ici : utilise « Enregistrer les fichiers ».'); variant = 0; return;
+    }
+    navigator.share({ files }).then(() => sh.remove()).catch(e => {
+      if (e.name === 'AbortError') return;
+      variant = (variant + 1) % 3;
+      toast('Erreur ' + e.name + ' : touche encore « Envoyer » pour essayer un autre format, ou « Enregistrer les fichiers ».');
+    });
+  };
+  sh.querySelector('.go').onclick = go;
+  sh.querySelector('.dl').onclick = () => { bulkFiles(picked(), 0).forEach((f, k) => setTimeout(() => download(f), k * 400)); };
+}
+// bouton visible dans une note dès qu'elle contient au moins 2 enregistrements
+new MutationObserver(() => $('#n-bulk').classList.toggle('hidden', body.querySelectorAll('.rec').length < 2)).observe(body, { childList: true, subtree: true });
+$('#n-bulk').onclick = () => bulkShare([...body.querySelectorAll('.rec')], 'Envoyer les enregistrements de la note');
+$('#s-bulk').onclick = () => bulkShare([...$('#s-recs').querySelectorAll('.rec')], 'Envoyer les enregistrements du chant');
+$('#it-bulk').onclick = () => bulkShare([...$('#it-recs').querySelectorAll('.rec')], 'Envoyer les enregistrements');
 function resetChip(c) {
   c.querySelector('.pl').innerHTML = I.play;
   c.querySelector('.tr i').style.width = '0';
@@ -1967,6 +2022,7 @@ function renderSong(t) {
   $('#s-mod').textContent = modLine(s);
   drawLinks(s); songSt.draw(); drawMetroBtns(); drawTags(s);
   renderRecs($('#s-recs'), s.id, songSuggest(s), [officialOf(s.id)], { st: s.struct });
+  $('#s-bulk').classList.toggle('hidden', $('#s-recs').querySelectorAll('.rec').length < 2);
   drawCpInfo(s);
   drawVideos(s);
   drawPnote('#s-mine', '#s-pnote', s);
@@ -2176,6 +2232,7 @@ function renderItem() {
   $('#it-reset').classList.toggle('hidden', !it.struct);
   itSt.draw(); drawDegs(c);
   renderRecs($('#it-recs'), it.id, () => itemRecTitles(c), [], { st: itemSt(it), pick: it });
+  $('#it-bulk').classList.toggle('hidden', $('#it-recs').querySelectorAll('.rec').length < 2);
   drawItemListen(c);
   drawPnote('#it-mine', '#it-pnote', it);
 }
