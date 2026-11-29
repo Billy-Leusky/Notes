@@ -1763,7 +1763,7 @@ function renderItem() {
   if (song && clean(cpText(song, it))) $('#it-cp').textContent = 'Paroles et accords' + (itemKey(it) ? ' · ' + keyLabel(itemKey(it)) : '') + (ownCp(it) ? ' · harmonie du set' : '');
   setV('#it-lead', it.lead || ''); setV('#it-note', it.note || '');
   $('#it-reset').classList.toggle('hidden', !it.struct);
-  itSt.draw();
+  itSt.draw(); drawDegs(c);
   renderRecs($('#it-recs'), it.id, () => itemRecTitles(c), [], { st: itemSt(it), pick: it });
   drawItemListen(c);
   drawPnote('#it-mine', '#it-pnote', it);
@@ -1776,7 +1776,68 @@ function itemRecTitles({ set, it }) {
   return [[t, k, d].filter(Boolean).join(' – '), t, [t, k].filter(Boolean).join(' – '), [t, d].filter(Boolean).join(' – '), clean(set.name || '') && t + ' – ' + clean(set.name)];
 }
 const itSt = structEditor($('#it-struct'), () => { const c = curItem(); return c ? itemSt(c.it) : []; },
-  st => { const c = curItem(); if (!c) return; edit('item', c.it, { struct: st }); $('#it-reset').classList.remove('hidden'); });
+  st => { const c = curItem(); if (!c) return; edit('item', c.it, { struct: st }); $('#it-reset').classList.remove('hidden'); drawDegs(c); });
+// ---------- Degrés par partie (notes rapides : « I V VIm IV » pour l'intro, etc.) ----------
+// Gardés sur le chant du set (champ degs = { I: 'I V VIm IV', C1: '…' }) ; traduits en accords
+// dans la tonalité du jour.
+function degsToNames(text, key) {
+  if (!clean(text || '') || !degRefOf(key)) return '';
+  degRef = degRefOf(key);
+  try {
+    return String(text).trim().split(/\s+/).map(tok => {
+      const m = tok.match(/^([(]*)(.*?)([)]*)$/), core = m[2];
+      return parseChord(core) ? m[1] + showChord(core, 0, useFlats(key), true) + m[3] : tok;
+    }).join(' ');
+  } finally { degRef = null; }
+}
+function drawDegs(c) {
+  const { it } = c, parts = partsOf(itemSt(it)), d = it.degs || {}, key = itemKey(it);
+  const ed = canEdit(it.team);
+  html($('#it-degs'), parts.length ? parts.map(p => {
+    const v = clean(d[p] || ''), nm = degsToNames(v, key);
+    return `<button type="button" class="degrow${v ? '' : ' empty'}" data-dp="${esc(p)}"${ed ? '' : ' disabled'}><span class="pill" style="--c:${partColor(p)}">${esc(p)}</span><span class="dv"><b>${v ? esc(v) : ed ? 'Toucher pour noter les degrés' : '—'}</b>${nm ? `<small>${esc(nm)}</small>` : ''}</span></button>`;
+  }).join('') : '<p class="info">Ajoute une structure au chant (au-dessus) pour noter les degrés partie par partie.</p>');
+}
+$('#it-degs').addEventListener('click', e => { const b = e.target.closest('[data-dp]'); const c = curItem(); if (b && c && canEdit(c.it.team)) degSheet(c, b.dataset.dp); });
+function degSheet(c, part) {
+  const it = c.it, key = itemKey(it), parts = partsOf(itemSt(it));
+  const KEYS = [['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'], ['m', '7', 'maj7', 'sus4', '2', 'dim', '/'], ['♭', '♯', '|', '(', ')', 'x2', '⌫']];
+  const sh = sheet(`<p><span class="pill" style="--c:${partColor(part)}">${esc(part)}</span> ${esc(partName(part))} — degrés</p>`
+    + '<input class="degin" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ex. I V VIm IV"><small class="degnm"></small>'
+    + '<div class="degpad">' + KEYS.map(r => '<div>' + r.map(k => `<button type="button" data-k="${k}" class="${/^[IV]+$/.test(k) ? 'rn' : k === '⌫' ? 'bk' : ''}">${k}</button>`).join('') + '</div>').join('') + '</div>'
+    + '<div class="degnav"><button type="button" class="alt prv">‹ Partie précédente</button><button type="button" class="alt nxt">Partie suivante ›</button></div>'
+    + '<div class="degcopy"></div><button class="ok cancel">OK</button>');
+  const inp = sh.querySelector('.degin');
+  const show = () => {
+    const nm = degsToNames(inp.value, key);
+    sh.querySelector('.degnm').textContent = nm ? (key ? 'En ' + keyLabel(key) + ' : ' : '') + nm : key ? 'Les accords apparaîtront ici, dans la tonalité du jour.' : 'Choisis une tonalité du jour pour voir les accords.';
+    const others = parts.filter(p => p !== part && clean((it.degs || {})[p] || ''));
+    html(sh.querySelector('.degcopy'), others.length ? '<small>Copier depuis :</small>' + others.map(p => `<button type="button" data-cp="${esc(p)}" style="--c:${partColor(p)}">${esc(p)}</button>`).join('') : '');
+  };
+  const save = () => { const v = inp.value.replace(/\s+/g, ' ').trim(); edit('item', it, { degs: { ...(it.degs || {}), [part]: v } }); drawDegs(c); show(); };
+  inp.value = (it.degs || {})[part] || '';
+  show();
+  inp.addEventListener('input', save);
+  sh.querySelector('.degpad').addEventListener('pointerdown', e => { if (e.target.closest('button')) e.preventDefault(); }); // le clavier ne s'ouvre pas
+  sh.querySelector('.degpad').addEventListener('click', e => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const k = b.dataset.k; let v = inp.value;
+    const sepNeeded = v && !/[\s♭♯/(]$/.test(v);
+    if (k === '⌫') { const ch = [...v.replace(/\s+$/, '')]; ch.pop(); v = ch.join('').replace(/\s*\|\s*$/, ' |').replace(/\s+$/, ''); }
+    else if (/^[IV]+$/.test(k)) v += (sepNeeded ? ' ' : '') + k;
+    else if (k === '♭' || k === '♯' || k === '(') v += (sepNeeded ? ' ' : '') + k;
+    else if (k === '|') v = v.replace(/\s+$/, '') + ' | ';
+    else if (k === 'x2') v = v.replace(/\s+$/, '') + ' x2';
+    else v += k; // qualité : m, 7, sus4… collée au degré ; « / » pour une basse
+    inp.value = v; save();
+    if (navigator.vibrate) try { navigator.vibrate(5); } catch (er) {}
+  });
+  sh.querySelector('.degcopy').addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (!b) return; inp.value = (it.degs || {})[b.dataset.cp] || ''; save(); });
+  const i = parts.indexOf(part);
+  sh.querySelector('.prv').disabled = i <= 0; sh.querySelector('.nxt').disabled = i < 0 || i >= parts.length - 1;
+  sh.querySelector('.prv').onclick = () => { sh.remove(); degSheet(c, parts[i - 1]); };
+  sh.querySelector('.nxt').onclick = () => { sh.remove(); degSheet(c, parts[i + 1]); };
+}
 $('#it-reset').onclick = () => { const c = curItem(); if (!c) return; edit('item', c.it, { struct: null }); itSt.draw(); $('#it-reset').classList.add('hidden'); };
 $('#it-key').onclick = () => {
   const c = curItem(); if (!c || !canEdit(c.it.team)) return;
@@ -1837,7 +1898,7 @@ function renderStage(t) {
   if (!its.length) {
     $('#st-pos').textContent = ''; $('#st-title').textContent = 'Aucun chant dans ce set'; html($('#st-prog'), '');
     for (const id of ['#st-key', '#st-orig', '#st-meta', '#st-lead-name', '#st-note', '#st-pnote', '#st-next']) $(id).textContent = '';
-    html($('#st-pills'), ''); $('#st-prev').disabled = $('#st-nextb').disabled = true;
+    html($('#st-pills'), ''); html($('#st-degs'), ''); $('#st-prev').disabled = $('#st-nextb').disabled = true;
     return;
   }
   t.i = Math.max(0, Math.min(t.i || 0, its.length - 1));
@@ -1849,6 +1910,8 @@ function renderStage(t) {
   html($('#st-meta'), [song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join(''));
   html($('#st-prog'), its.map((x, i) => `<button class="${i < t.i ? 'done' : i === t.i ? 'on' : ''}" data-sti="${i}" type="button" aria-label="${esc(itemTitle(x))}"></button>`).join(''));
   html($('#st-pills'), pillsHTML(itemSt(it)) || '');
+  const dg = it.degs || {}, dparts = partsOf(itemSt(it)).filter(p => clean(dg[p] || ''));
+  html($('#st-degs'), dparts.map(p => { const nm = degsToNames(dg[p], k); return `<div><span class="pill" style="--c:${partColor(p)}">${esc(p)}</span><span><b>${esc(dg[p])}</b>${nm ? `<small>${esc(nm)}</small>` : ''}</span></div>`; }).join(''));
   $('#st-lead-name').textContent = it.lead ? 'Lead : ' + it.lead : '';
   $('#st-note').textContent = it.note ? '↳ ' + it.note : '';
   const pn = [pnoteOf(it.id), song && pnoteOf(song.id)].filter(x => x && clean(x.text || '')).map(x => clean(x.text)).join(' · ');

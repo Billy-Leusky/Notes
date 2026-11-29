@@ -711,3 +711,36 @@ input[type=date].fld,.fld[type=date]{min-height:40px}
 .cpver.own{background:color-mix(in srgb,var(--acc) 13%,transparent)}
 .cpver.own b{color:var(--acc)}
 .cpefor{margin:0;padding:8px 16px;font-size:13px;font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,transparent)}
+/* Degrés par partie */
+.degs{display:flex;flex-direction:column;gap:6px}
+.degrow{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:12px;background:var(--card);box-shadow:var(--sh1);text-align:left}
+.degrow .pill{flex:none;min-width:38px;justify-content:center}
+.degrow .dv{flex:1;min-width:0;display:flex;flex-direction:column}
+.degrow .dv b{font-family:var(--disp);font-size:17px;font-weight:600;letter-spacing:.01em;word-spacing:.25em}
+.degrow .dv small{font-size:13px;color:var(--acc);font-weight:600}
+.degrow.empty .dv b{font-family:var(--sys);font-size:14px;font-weight:400;color:var(--mute);word-spacing:normal}
+.degrow:disabled{opacity:1}
+.sheet .degin{font-family:var(--disp);font-size:22px;font-weight:600;height:52px;text-align:center;word-spacing:.3em}
+.sheet .degnm{text-align:center;color:var(--acc);font-weight:600;min-height:1.4em}
+.degpad{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.degpad div{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.sheet .degpad button{height:46px;margin:0;border-radius:10px;background:var(--fill2);font-size:16px;font-weight:600;padding:0}
+.sheet .degpad button.rn{background:var(--card);box-shadow:var(--sh1);font-family:var(--disp);font-size:17px}
+.sheet .degpad button.bk{color:var(--rec)}
+.degnav{display:flex;gap:8px;margin-top:4px}
+.sheet .degnav button{flex:1;height:40px;font-size:14px}
+.degcopy{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.degcopy small{margin:0!important;width:100%}
+.sheet .degcopy button{width:auto;height:32px;margin:0;padding:0 12px;border-radius:8px;background:var(--c);color:#fff;font-size:13px}
+.sheet p .pill{vertical-align:1px}
+/* mode scène */
+.stdegs{display:flex;flex-direction:column;gap:8px;align-items:center}
+.stdegs:empty{display:none}
+.stdegs div{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center}
+.stdegs b{font-family:var(--disp);font-size:clamp(20px,4.5vw,32px);font-weight:700;color:#fff;word-spacing:.3em}
+.stdegs small{font-size:clamp(14px,2.8vw,18px);color:#e7c27f;font-weight:600;word-spacing:.2em}
+#stage.withcp .stdegs b{font-size:17px}#stage.withcp .stdegs small{font-size:13px}
+.stdegs{align-items:stretch;width:100%;max-width:640px;margin:0 auto;gap:6px}
+.stdegs div{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:12px;justify-content:start;text-align:left;padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.06)}
+.stdegs div .pill{font-size:15px;padding:4px 10px;min-width:40px;justify-content:center}
+.stdegs div>span:last-child{display:flex;flex-direction:column;min-width:0}
