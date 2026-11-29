@@ -913,3 +913,16 @@ body.rmode #list{display:none!important}
 @keyframes spin{to{transform:rotate(360deg)}}
 .brand .glyph,.shhead .brand .glyph{background:var(--appico,url(icon-noir-180.png)) center/cover;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.2)}
 .brand .glyph::after,.shhead .brand .glyph::after{content:none}
+/* Barres de progression : toucher / glisser pour se déplacer */
+.rec .tr{position:relative;height:5px;overflow:visible;cursor:pointer;touch-action:none;background:var(--fill)}
+.rec .tr::before{content:"";position:absolute;left:-6px;right:-6px;top:-14px;bottom:-14px}
+.rec .tr i{position:relative;border-radius:3px}
+.rec .tr i::after{content:"";position:absolute;right:-6px;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:var(--acc);box-shadow:0 1px 4px rgba(0,0,0,.3);transition:transform .15s}
+.rec .tr.scrub i::after{transform:scale(1.45)}
+.aplayer .abar{position:relative;overflow:visible;touch-action:none}
+.aplayer .abar::before{content:"";position:absolute;left:0;right:0;top:-14px;bottom:-14px}
+.aplayer .abar i{position:relative;border-radius:3px}
+.aplayer .abar i::after{content:"";position:absolute;right:-7px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.aplayer .abar.scrub i::after{transform:scale(1.35)}
+.wkbar{touch-action:none}
+.rec .t{min-width:5.6em;text-align:right}

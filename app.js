@@ -425,6 +425,39 @@ function resetChip(c) {
   c.querySelector('.tr i').style.width = '0';
   c.querySelector('.t').textContent = fmt(+c.dataset.d);
 }
+// ---------- Barre de progression : toucher ou glisser pour se déplacer dans l'audio ----------
+// apply(fraction 0…1, fin du geste) ; pendant le glissement la barre a la classe « scrub ».
+function scrub(e, bar, apply) {
+  if (e.button) return;
+  e.preventDefault();
+  const frac = ev => { const q = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (ev.clientX - q.left) / q.width)); };
+  bar.classList.add('scrub');
+  apply(frac(e), false);
+  const mv = ev => { ev.preventDefault(); apply(frac(ev), false); };
+  const up = ev => {
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    bar.classList.remove('scrub'); apply(frac(ev), true);
+    const stop = c2 => { c2.stopPropagation(); c2.preventDefault(); }; // pas de « clic » parasite après le geste
+    addEventListener('click', stop, true); setTimeout(() => removeEventListener('click', stop, true), 300);
+  };
+  addEventListener('pointermove', mv, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+}
+const setTime = (a, t) => { if (a.readyState >= 1) a.currentTime = t; else a.addEventListener('loadedmetadata', () => { a.currentTime = t; }, { once: true }); };
+// Lecteurs des notes, fiches et chants de set
+document.addEventListener('pointerdown', e => {
+  const tr = e.target.closest('.rec .tr'); if (!tr) return;
+  const c = tr.closest('.rec'), d0 = +c.dataset.d || 0;
+  scrub(e, tr, (f, fin) => {
+    const pl = playing && playing.chip === c ? playing.a : null;
+    const d = (pl && isFinite(pl.duration) && pl.duration) || d0; if (!d) return;
+    c.querySelector('.tr i').style.width = f * 100 + '%';
+    c.querySelector('.t').textContent = fmt(f * d) + ' / ' + fmt(d);
+    if (!fin) return;
+    if (!pl) togglePlay(c); // pas encore en lecture : on lance à cet endroit
+    const a = playing && playing.chip === c ? playing.a : null;
+    if (a) setTime(a, f * d);
+  });
+});
 function stopPlay() { if (!playing) return; playing.a.pause(); if (playing.chip.isConnected) resetChip(playing.chip); playing = null; }
 function togglePlay(c) {
   if (playing && playing.chip === c) { playing.a.paused ? playing.a.play() : playing.a.pause(); return; }
@@ -435,7 +468,7 @@ function togglePlay(c) {
   playing = { a, chip: c };
   a.onplay = () => c.querySelector('.pl').innerHTML = I.pause;
   a.onpause = () => c.querySelector('.pl').innerHTML = I.play;
-  a.ontimeupdate = () => { c.querySelector('.tr i').style.width = Math.min(100, a.currentTime / d * 100) + '%'; c.querySelector('.t').textContent = fmt(a.currentTime) + ' / ' + fmt(d); };
+  a.ontimeupdate = () => { if (c.querySelector('.tr.scrub')) return; c.querySelector('.tr i').style.width = Math.min(100, a.currentTime / d * 100) + '%'; c.querySelector('.t').textContent = fmt(a.currentTime) + ' / ' + fmt(d); };
   a.onended = stopPlay;
   a.play().catch(() => { toast('Lecture impossible'); stopPlay(); });
 }
@@ -2770,11 +2803,16 @@ function listenSheet(set) {
   function drawAp() {
     sh.querySelector('.apl').innerHTML = audio.paused ? I.play : I.pause;
     const d = audio.duration || 0;
+    if (sh.querySelector('.abar.scrub')) return;
     sh.querySelector('.abar i').style.width = d ? Math.min(100, audio.currentTime / d * 100) + '%' : '0';
     sh.querySelector('.atime').textContent = fmt(audio.currentTime) + (d && isFinite(d) ? ' / ' + fmt(d) : '');
   }
   sh.querySelector('.apl').onclick = () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); };
-  sh.querySelector('.abar').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); if (audio.duration) audio.currentTime = (e.clientX - r.left) / r.width * audio.duration; };
+  sh.querySelector('.abar').addEventListener('pointerdown', e => scrub(e, e.currentTarget, (f, fin) => {
+    const d = isFinite(audio.duration) ? audio.duration : 0; if (!d) return;
+    sh.querySelector('.abar i').style.width = f * 100 + '%'; sh.querySelector('.atime').textContent = fmt(f * d) + ' / ' + fmt(d);
+    if (fin) setTime(audio, f * d);
+  }));
   // Lecteur YouTube piloté par l'app (interface officielle) ; lecteur simple si elle ne se charge pas
   function ytPlay(id) {
     if (player && ready) { player.loadVideoById(id); return; }
@@ -2986,7 +3024,7 @@ async function workSheet(id, title) {
   a.addEventListener('pause', draw); a.addEventListener('loadedmetadata', draw); a.addEventListener('timeupdate', draw);
   a.addEventListener('ended', () => { if (loop) { a.currentTime = A != null ? A : 0; a.play().catch(() => {}); } else draw(); });
   const seek = t => { a.currentTime = Math.max(0, Math.min(dur() || 0, t)); draw(); };
-  bar.addEventListener('click', e => { const r = bar.getBoundingClientRect(); if (dur()) seek((e.clientX - r.left) / r.width * dur()); });
+  bar.addEventListener('pointerdown', e => { if (e.target.closest('.wkm')) return; scrub(e, bar, f => { if (dur()) seek(f * dur()); }); });
   sh.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.classList.contains('cancel')) return;
     if (b.classList.contains('wpl')) { if (a.paused) { if (loop && B != null && a.currentTime >= B) a.currentTime = A || 0; a.play().catch(() => toast('Lecture impossible')); } else a.pause(); }
