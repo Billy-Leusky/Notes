@@ -821,3 +821,18 @@ body.mar .hero::after{right:-18px;top:-10px;width:120px;height:170px;border:0;bo
 body.mar #stage::before{right:-40px;top:70px;width:220px;height:320px;border:0;border-radius:0;box-shadow:none;background:url(logo-mark.png) center/contain no-repeat;opacity:.06;transform:rotate(10deg)}
 body:not(.mar) .stnext{background:linear-gradient(to top,rgba(5,5,5,.95) 40%,rgba(5,5,5,0))}
 @media(prefers-color-scheme:dark){.seg.small button.on,.sheet .seg button.on{background:#636366}body.mar .seg.small button.on,body.mar .sheet .seg button.on{background:#5a524a}}
+/* Espace utilisé */
+.sheet .usage{margin:4px 0 6px}
+.ubox{padding:10px 12px;border-radius:12px;background:var(--fill2);display:flex;flex-direction:column;gap:4px}
+.ubox em{font-size:13px;color:var(--mute);font-style:normal}
+.urow{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.urow b{font-weight:600}
+.urow span{font-variant-numeric:tabular-nums;color:var(--ink)}
+.urow.sm{font-size:12px;color:var(--mute);margin-bottom:6px}
+.urow.sm span,.urow.sm b{color:var(--mute);font-weight:500}
+.urow.note{margin:2px 0 0}
+.ubar{display:block;height:8px;border-radius:4px;background:var(--fill);overflow:hidden}
+.ubar i{display:block;height:100%;border-radius:4px;background:var(--gold)}
+.ubar.warn i{background:linear-gradient(90deg,#f0c040,#e09a1a)}
+.ubar.red i{background:linear-gradient(90deg,#ff6b5e,#e5383b)}
+.sheet .rqh{margin:-2px 0 6px;font-size:12px}

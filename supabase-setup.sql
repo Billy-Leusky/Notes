@@ -239,3 +239,21 @@ revoke execute on function private.auto_confirm_new_user() from public, anon, au
 drop trigger if exists auto_confirm_new_user on auth.users;
 create trigger auto_confirm_new_user before insert on auth.users
   for each row execute function private.auto_confirm_new_user();
+
+-- Espace utilisé (affiché dans les réglages de l'app) : tailles seulement, en lecture
+create or replace function public.usage_stats()
+returns json
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select json_build_object(
+    'db', pg_catalog.pg_database_size(current_database()),
+    'audio', (select coalesce(sum((o.metadata->>'size')::bigint), 0) from storage.objects o where o.bucket_id = 'audio'),
+    'files', (select count(*) from storage.objects o where o.bucket_id = 'audio'),
+    'mine', (select coalesce(sum((o.metadata->>'size')::bigint), 0) from storage.objects o where o.bucket_id = 'audio' and split_part(o.name, '/', 1) = (select auth.uid())::text)
+  );
+$$;
+revoke all on function public.usage_stats() from public, anon;
+grant execute on function public.usage_stats() to authenticated;

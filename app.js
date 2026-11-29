@@ -904,20 +904,41 @@ function live() {
 }
 
 // ---------- Fenêtre « Réglages et synchronisation » ----------
+// ---------- Espace utilisé (limites de l'offre gratuite Supabase) ----------
+const FREE = { audio: 1024 ** 3, db: 500 * 1024 ** 2 };
+const mo = b => b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(2).replace('.', ',') + ' Go' : b >= 1024 ** 2 ? Math.round(b / 1024 ** 2) + ' Mo' : Math.max(1, Math.round(b / 1024)) + ' Ko';
+async function drawUsage(box) {
+  const bar = (used, max) => { const p = Math.min(100, used / max * 100); return `<span class="ubar${p > 90 ? ' red' : p > 70 ? ' warn' : ''}"><i style="width:${Math.max(p, 1.5)}%"></i></span>`; };
+  let local = '';
+  try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); if (e.usage != null) local = `<div class="urow sm"><b>Sur cet appareil</b><span>${mo(e.usage)}</span></div>`; } } catch (e) {}
+  try {
+    const { data, error } = await sb.rpc('usage_stats'); if (error || !data) throw error || new Error('vide');
+    const u = typeof data === 'string' ? JSON.parse(data) : data;
+    const left = Math.max(0, FREE.audio - u.audio), h = left / (192000 / 8) / 3600; // à 192 kb/s
+    html(box, `<div class="urow"><b>Enregistrements</b><span>${mo(u.audio)} / 1 Go</span></div>${bar(u.audio, FREE.audio)}`
+      + `<div class="urow sm"><span>${u.files} fichier${u.files > 1 ? 's' : ''}${u.mine ? ' · dont les tiens : ' + mo(u.mine) : ''}</span><span>reste ≈ ${h >= 1 ? Math.floor(h) + ' h ' + String(Math.round((h % 1) * 60)).padStart(2, '0') : Math.round(h * 60) + ' min'}</span></div>`
+      + `<div class="urow"><b>Données</b><span>${mo(u.db)} / 500 Mo</span></div>${bar(u.db, FREE.db)}`
+      + `<div class="urow sm"><span>chants, sets, notes, accords…</span></div>` + local
+      + '<div class="urow sm note"><span>Compte pour tout le projet (toi et tes équipes). Les téléchargements (5 Go/mois) ne sont visibles que sur le tableau de bord Supabase.</span></div>');
+  } catch (e) {
+    html(box, '<em>Impossible de calculer l\'espace pour l\'instant (connexion ?).</em>' + local);
+  }
+}
 function cloudSheet() {
   const s = document.createElement('div'); s.className = 'sheet';
   if (!sb) {
     s.innerHTML = '<div><p>Synchronisation</p><small>' + (SB_URL ? 'Service de synchronisation injoignable. Vérifie ta connexion Internet.' : 'La synchronisation n\'est pas encore configurée.') + '</small><button class="cancel">Fermer</button></div>';
   } else if (user) {
-    s.innerHTML = '<div><p>Synchronisation</p><small class="who"></small><small class="st"></small><button class="ok now">Synchroniser maintenant</button><button class="alt out">Se déconnecter</button><button class="cancel">Fermer</button></div>';
+    s.innerHTML = '<div><p>Synchronisation</p><small class="who"></small><small class="st"></small><div class="usage"><small>Espace utilisé (offre gratuite)</small><div class="ubox"><em>Calcul…</em></div></div><button class="ok now">Synchroniser maintenant</button><button class="alt out">Se déconnecter</button><button class="cancel">Fermer</button></div>';
     s.querySelector('.who').textContent = 'Connecté : ' + user.email;
     s.querySelector('.st').textContent = (syncErr ? 'Erreur : ' + syncErr : lastSync ? 'Dernière synchro : ' + new Date(lastSync).toLocaleString('fr-FR') : '') + (audioErr ? ' — Audio non transféré (réessai automatique) : ' + audioErr : '');
   } else {
     s.innerHTML = '<div><p>Synchroniser mes notes</p><small>Connecte-toi avec le même compte sur chaque appareil (téléphone, tablette…). Il faut aussi un compte pour travailler en équipe.</small><input class="em" type="email" placeholder="E-mail" autocomplete="email"><input class="pw" type="password" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password"><button class="ok in">Se connecter</button><button class="alt up">Créer un compte</button><button class="cancel">Annuler</button></div>';
   }
   s.firstChild.insertAdjacentHTML('afterbegin', '<p>Réglages</p><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>'
-    + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique (son naturel)</button><button data-rq="voice">Voix (anti-bruit)</button></div>'
+    + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole.</small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>');
+  if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   const markN = () => { s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation)); s.querySelectorAll('[data-rq]').forEach(x => x.classList.toggle('on', x.dataset.rq === pref('recMode', 'music'))); };
   markN();
   // Choix du micro (micro externe USB / Lightning, carte son…) quand il y en a plusieurs
