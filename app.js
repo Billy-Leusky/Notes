@@ -270,14 +270,29 @@ document.addEventListener('click', e => {
   if (e.target.closest('.nm') || e.target.closest('.rn')) renameRec(c, cont);
   else if (e.target.closest('.sh')) shareRec(c);
   else if (e.target.closest('.x')) {
-    ask('Supprimer cet enregistrement ?', async () => {
+    // Double toucher : le 1er arme le bouton (« Supprimer ? » en rouge), le 2e supprime
+    const x = e.target.closest('.x');
+    if (!x.classList.contains('arm')) {
+      disarmX(); x.classList.add('arm'); x.setAttribute('aria-label', 'Toucher encore pour supprimer');
+      x.__t = setTimeout(() => disarmX(x), 3500);
+      try { navigator.vibrate && navigator.vibrate(8); } catch (er) {}
+      return;
+    }
+    disarmX(x);
+    (async () => {
       if (playing && playing.chip === c) stopPlay();
-      if (cont !== body) { recOp(c, 'remove'); return; }
-      c.remove(); await delAudio(c.dataset.id); cloudRemove([c.dataset.id]); recChanged(cont);
-    });
+      try { navigator.vibrate && navigator.vibrate([10, 40, 18]); } catch (er) {}
+      if (cont !== body) { recOp(c, 'remove'); toast('Enregistrement supprimé'); return; }
+      c.remove(); await delAudio(c.dataset.id); cloudRemove([c.dataset.id]); recChanged(cont); toast('Enregistrement supprimé');
+    })();
   } else if (e.target.closest('.pl')) togglePlay(c);
 });
 
+// Bouton ✕ armé : revient à la normale après quelques secondes ou si on touche ailleurs
+function disarmX(only) {
+  for (const b of only ? [only] : document.querySelectorAll('.rec .x.arm')) { clearTimeout(b.__t); b.classList.remove('arm'); b.setAttribute('aria-label', 'Supprimer'); }
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.rec .x.arm')) disarmX(); }, true);
 // ---------- Audio ----------
 function chip(id, d, title) {
   const c = document.createElement('div');

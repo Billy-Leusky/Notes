@@ -1003,3 +1003,9 @@ body.recording .recbtn#s-rec,body.recording .recbtn#it-rec{background:#ff3b30;bo
 #undopill.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #undopill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #undopill button{flex:none;height:34px;padding:0 14px;border-radius:17px;background:rgba(255,255,255,.16);color:#ffd27a;font-weight:700}
+/* Suppression d'un enregistrement : double toucher */
+.rec .x{transition:background-color .2s,color .2s,width .2s,padding .2s;border-radius:16px}
+.rec .x.arm{width:auto;min-width:0;padding:0 10px;background:#ff3b30;color:#fff;font-size:13px;font-weight:700;white-space:nowrap;animation:armIn .25s var(--ease)}
+.rec .x.arm svg{display:none}
+.rec .x.arm::after{content:"Supprimer ?"}
+@keyframes armIn{from{transform:scale(.8)}}
