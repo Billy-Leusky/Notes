@@ -3221,6 +3221,103 @@ function listenSheet(set) {
   obs.observe(document.body, { childList: true });
 }
 $('#set-yt').onclick = () => { const s = curSet(); if (s) listenSheet(s); };
+$('#set-rep').onclick = () => { const s = curSet(); if (s) rehearsal(s); };
+// =====================================================================
+// ==========  Mode répétition : enchaîner les références, boucler une partie  ==========
+// =====================================================================
+// Pour chaque chant du set : l'enregistrement de référence (🎧 choisi, sinon ★ officiel, sinon
+// le dernier) et les enregistrements par partie (I, C1, R…). On peut boucler une partie,
+// un passage A-B, ralentir sans changer la tonalité, et enchaîner les chants.
+function rehearsal(set) {
+  const its = itemsOf(set.id); if (!its.length) { toast('Ajoute des chants au set pour répéter.'); return; }
+  const fullOf = it => listenRecOf(it) || officialOf(it.songId) || fullRecs(it.songId).slice(-1)[0] || null;
+  const partRecOf = (it, p) => { const all = [...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.part && partList(r.part).includes(p)); return all.filter(r => r.part === p).slice(-1)[0] || all.slice(-1)[0] || null; };
+  const sh = sheet('<p class="rhtitle"></p><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div>'
+    + '<div class="rhparts"></div><div class="rhinfo"></div>'
+    + '<div class="rhplayer"><div class="wkbar rhbar"><span class="wkab"></span><span class="wkfill"></span><span class="wkm wka">A</span><span class="wkm wkb">B</span></div><div class="wktime"><span class="cur">0:00</span><span class="st"></span><span class="dur"></span></div>'
+    + '<div class="rhctl"><button class="m5" type="button">−5 s</button><button class="rpl" type="button" aria-label="Lecture / pause"></button><button class="p5" type="button">+5 s</button></div>'
+    + '<div class="rhopts"><button class="lp" type="button">↻ Boucle</button><button class="sa" type="button">A</button><button class="sb" type="button">B</button><button class="clr" type="button">Effacer A-B</button></div>'
+    + '<small>Vitesse (la tonalité ne change pas)</small><div class="seg speeds">' + [0.7, 0.85, 1, 1.1].map(v => `<button data-sp="${v}">${Math.round(v * 100)} %</button>`).join('') + '</div>'
+    + '<label class="rhauto"><input type="checkbox" class="chain"> Enchaîner automatiquement les chants</label></div>'
+    + '<button class="alt cpb">Paroles et accords de ce chant</button><button class="cancel">Fermer</button>');
+  sh.querySelector('.rhtitle').textContent = 'Répétition — ' + (clean(set.name || '') || 'Set');
+  const a = new Audio(); a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = true;
+  let i = 0, part = '', A = null, B = null, loop = false, raf = 0, speed = +pref('repSpeed', '1');
+  sh.querySelector('.chain').checked = pref('repChain', '1') === '1';
+  sh.querySelector('.chain').onchange = e => setPref('repChain', e.target.checked ? '1' : '0');
+  for (const it of its) { const f = fullOf(it); if (f) loadAudio(f.id); }
+  const dur = () => (isFinite(a.duration) && a.duration) || (cur && cur.d) || 0;
+  let cur = null; // enregistrement en cours
+  const src = () => { const it = its[i]; return part ? partRecOf(it, part) : fullOf(it); };
+  function load(autoplay) {
+    cancelAnimationFrame(raf); a.pause(); A = B = null;
+    cur = src();
+    const it = its[i], song = songs.get(it.songId), k = itemKey(it);
+    sh.querySelector('.rhsong b').textContent = (i + 1) + '. ' + itemTitle(it);
+    sh.querySelector('.rhsong span').textContent = [k && keyLabel(k), song && song.bpm && song.bpm + ' BPM', (i + 1) + ' / ' + its.length].filter(Boolean).join(' · ');
+    sh.querySelector('.rprev').disabled = i === 0; sh.querySelector('.rnext').disabled = i === its.length - 1;
+    // parties : « Tout » + les parties de la structure (actives si un enregistrement existe)
+    const parts = partsOf(itemSt(it));
+    html(sh.querySelector('.rhparts'), `<button data-part="" class="${part ? '' : 'on'}" ${fullOf(it) ? '' : 'disabled'}>Chant complet</button>` + parts.map(p => { const r = partRecOf(it, p); return `<button data-part="${esc(p)}" style="--c:${partColor(p)}" class="pp${part === p ? ' on' : ''}" ${r ? '' : 'disabled title="Pas d\'enregistrement pour cette partie"'}>${esc(p)}</button>`; }).join(''));
+    const dg = it.degs || {}, dp = parts.filter(p => clean(dg[p] || ''));
+    html(sh.querySelector('.rhinfo'), (pillsHTML(itemSt(it), true) || '') + (it.note ? `<p>↳ ${esc(it.note)}</p>` : '') + (dp.length ? '<p class="rhdg">' + dp.map(p => `<b>${esc(p)}</b> ${esc(dg[p])}`).join(' · ') + '</p>' : ''));
+    if (!cur) { a.removeAttribute('src'); sh.querySelector('.st').textContent = 'Pas d\'enregistrement pour ce chant'; draw(); return; }
+    const go = () => { a.src = urls[cur.id]; a.playbackRate = speed; sh.querySelector('.st').textContent = (cur.part ? partLabel(cur.part) + ' · ' : '') + (clean(cur.title || '') || ''); if (autoplay) a.play().catch(() => {}); draw(); };
+    if (urls[cur.id]) go();
+    else {
+      sh.querySelector('.st').textContent = 'Téléchargement…'; draw();
+      const want = cur;
+      loadAudio(want.id).then(() => urls[want.id] ? null : (user ? fetchMissingAudio().then(() => loadAudio(want.id)) : null)).then(() => { if (cur !== want) return; if (urls[want.id]) go(); else sh.querySelector('.st').textContent = 'Audio pas encore disponible sur cet appareil'; });
+    }
+  }
+  function draw() {
+    const d = dur(), pct = t => d ? Math.max(0, Math.min(100, t / d * 100)) : 0;
+    if (!sh.querySelector('.rhbar.scrub')) sh.querySelector('.wkfill').style.width = pct(a.currentTime) + '%';
+    sh.querySelector('.cur').textContent = fmt(a.currentTime || 0); sh.querySelector('.dur').textContent = d ? fmt(d) : '';
+    const wa = sh.querySelector('.wka'), wb = sh.querySelector('.wkb'), ab = sh.querySelector('.wkab');
+    wa.classList.toggle('hidden', A == null); wb.classList.toggle('hidden', B == null);
+    if (A != null) wa.style.left = pct(A) + '%'; if (B != null) wb.style.left = pct(B) + '%';
+    ab.classList.toggle('hidden', !loop || !d); ab.style.left = pct(A || 0) + '%'; ab.style.width = Math.max(0, pct(B != null ? B : d) - pct(A || 0)) + '%';
+    sh.querySelector('.rpl').innerHTML = a.paused ? I.play : I.pause;
+    sh.querySelector('.lp').classList.toggle('on', loop);
+    sh.querySelector('.sa').classList.toggle('on', A != null); sh.querySelector('.sb').classList.toggle('on', B != null);
+    sh.querySelector('.clr').classList.toggle('hidden', A == null && B == null);
+    sh.querySelectorAll('[data-sp]').forEach(x => x.classList.toggle('on', +x.dataset.sp === speed));
+  }
+  const watch = () => {
+    if (loop) { const end = B != null ? B : dur(), st = A != null ? A : 0; if (end && a.currentTime >= end - 0.04) a.currentTime = st; }
+    draw(); if (!a.paused) raf = requestAnimationFrame(watch);
+  };
+  a.addEventListener('play', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(watch); draw(); });
+  a.addEventListener('pause', draw);
+  a.addEventListener('ended', () => {
+    if (loop) { a.currentTime = A || 0; a.play().catch(() => {}); return; }
+    if (!part && sh.querySelector('.chain').checked && i < its.length - 1) { i++; load(true); } else draw();
+  });
+  const seek = t => { setTime(a, Math.max(0, Math.min(dur() || 0, t))); draw(); };
+  sh.querySelector('.rhbar').addEventListener('pointerdown', e => { if (e.target.closest('.wkm')) return; scrub(e, sh.querySelector('.rhbar'), f => { if (dur()) seek(f * dur()); }); });
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.part != null && !b.disabled) { part = b.dataset.part; loop = !!part || loop; load(true); return; }
+    if (b.dataset.sp) { speed = +b.dataset.sp; a.playbackRate = speed; setPref('repSpeed', String(speed)); draw(); return; }
+    const c = b.classList;
+    if (c.contains('rpl')) { if (!cur) return; a.paused ? a.play().catch(() => {}) : a.pause(); }
+    else if (c.contains('rprev') && i > 0) { i--; part = ''; load(!a.paused); }
+    else if (c.contains('rnext') && i < its.length - 1) { i++; part = ''; load(!a.paused); }
+    else if (c.contains('m5')) seek(a.currentTime - 5);
+    else if (c.contains('p5')) seek(a.currentTime + 5);
+    else if (c.contains('lp')) { loop = !loop; draw(); }
+    else if (c.contains('sa')) { A = a.currentTime; if (B != null && B <= A) B = null; loop = true; draw(); }
+    else if (c.contains('sb')) { B = a.currentTime; if (A != null && A >= B) A = null; loop = true; if (A == null) A = 0; draw(); }
+    else if (c.contains('clr')) { A = B = null; draw(); }
+    else if (c.contains('cpb')) { const it = its[i]; if (!songs.get(it.songId)) return; a.pause(); sh.remove(); go('chords', { id: it.songId, item: it.id }); }
+    else return;
+    try { navigator.vibrate && navigator.vibrate(6); } catch (er) {}
+  });
+  // fermer la fenêtre arrête la lecture
+  new MutationObserver((m, o) => { if (!sh.isConnected) { a.pause(); cancelAnimationFrame(raf); o.disconnect(); } }).observe(document.body, { childList: true });
+  load(false);
+}
 
 // ---------- Versions YouTube dans la fiche du chant ----------
 function drawVideos(s) {

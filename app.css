@@ -1048,3 +1048,34 @@ body.recording .recbtn#s-rec,body.recording .recbtn#it-rec{background:#ff3b30;bo
 .admrow i{font-style:normal;color:var(--mute);font-size:20px}
 .sheet .admdel{flex:none;width:auto;height:32px;margin:0;padding:0 12px;border-radius:9px;background:none;color:var(--rec);border:1px solid color-mix(in srgb,var(--rec) 40%,transparent);font-size:13px}
 .sheet .supnote{color:var(--acc)}
+/* Mode répétition */
+#set-calendar,#set-cal{grid-column:1/-1}
+.sheet .rhtitle{margin-bottom:6px}
+.rhnav{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.sheet .rhnav button{flex:none;width:44px;height:44px;margin:0;border-radius:22px;background:var(--fill2);font-size:24px;line-height:1;padding:0}
+.sheet .rhnav button:disabled{opacity:.3}
+.rhsong{flex:1;min-width:0;text-align:center;display:flex;flex-direction:column}
+.rhsong b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rhsong span{font-size:13px;color:var(--mute)}
+.rhparts{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:4px 0 6px}
+.sheet .rhparts button{width:auto;height:34px;margin:0;padding:0 12px;border-radius:17px;background:var(--fill2);font-size:14px;font-weight:600}
+.sheet .rhparts button.pp{color:var(--c)}
+.sheet .rhparts button.on{background:var(--acc);color:#fff}
+.sheet .rhparts button.pp.on{background:var(--c);color:#fff}
+.sheet .rhparts button:disabled{opacity:.35}
+.rhinfo{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px;color:var(--mute);margin-bottom:6px}
+.rhinfo p{margin:0;text-align:center}
+.rhdg b{color:var(--ink)}
+.rhplayer{background:var(--fill2);border-radius:16px;padding:10px 12px 12px}
+.rhbar{margin-top:4px}
+.rhplayer .wktime{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mute)}
+.rhplayer .wktime .st{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rhctl{display:flex;align-items:center;justify-content:center;gap:18px;margin:8px 0}
+.sheet .rhctl button{width:auto;height:44px;margin:0;padding:0 14px;border-radius:22px;background:var(--card);font-size:14px}
+.sheet .rhctl .rpl{width:64px;height:64px;border-radius:50%;background:var(--gold);color:#fff;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px var(--gold-sh)}
+.rhctl .rpl svg{width:26px;height:26px;fill:currentColor;stroke:none}
+.rhopts{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:6px}
+.sheet .rhopts button{width:auto;height:34px;margin:0;padding:0 12px;border-radius:10px;background:var(--card);font-size:13px}
+.sheet .rhopts button.on{background:var(--acc);color:#fff}
+.rhauto{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:8px}
+.sheet .rhauto input{width:20px;height:20px;accent-color:var(--acc)}
