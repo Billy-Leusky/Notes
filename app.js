@@ -3234,6 +3234,7 @@ function rehearsal(set) {
   const partRecOf = (it, p) => { const all = [...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.part && partList(r.part).includes(p)); return all.filter(r => r.part === p).slice(-1)[0] || all.slice(-1)[0] || null; };
   const sh = sheet('<p class="rhtitle"></p><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div>'
     + '<div class="rhparts"></div><div class="rhinfo"></div>'
+    + '<details class="rhst" open><summary>Structure et notes</summary><small class="rhhelp">Touche une section pour l\'ajouter. Touche une pastille pour un commentaire (doux, fort…), appui long pour la déplacer.</small><div class="rhsted"></div><input class="fld rhnote" placeholder="Note pour ce chant (ex. démarrer piano seul)" autocomplete="off" enterkeyhint="done"></details>'
     + '<div class="rhplayer"><div class="wkbar rhbar"><span class="wkab"></span><span class="wkfill"></span><span class="wkm wka">A</span><span class="wkm wkb">B</span></div><div class="wktime"><span class="cur">0:00</span><span class="st"></span><span class="dur"></span></div>'
     + '<div class="rhctl"><button class="m5" type="button">−5 s</button><button class="rpl" type="button" aria-label="Lecture / pause"></button><button class="p5" type="button">+5 s</button></div>'
     + '<div class="rhopts"><button class="lp" type="button">↻ Boucle</button><button class="sa" type="button">A</button><button class="sb" type="button">B</button><button class="clr" type="button">Effacer A-B</button></div>'
@@ -3257,12 +3258,11 @@ function rehearsal(set) {
     sh.querySelector('.rhsong b').textContent = (i + 1) + '. ' + itemTitle(it);
     sh.querySelector('.rhsong span').textContent = [k && keyLabel(k), song && song.bpm && song.bpm + ' BPM', (i + 1) + ' / ' + its.length].filter(Boolean).join(' · ');
     sh.querySelector('.rprev').disabled = i === 0; sh.querySelector('.rnext').disabled = i === its.length - 1;
-    // parties : « Tout » + les parties de la structure (actives si un enregistrement existe)
-    const parts = partsOf(itemSt(it));
-    html(sh.querySelector('.rhparts'), `<button data-part="" class="${part ? '' : 'on'}" ${fullOf(it) ? '' : 'disabled'}>Chant complet</button>` + parts.map(p => { const r = partRecOf(it, p); return `<button data-part="${esc(p)}" style="--c:${partColor(p)}" class="pp${part === p ? ' on' : ''}" ${r ? '' : 'disabled title="Pas d\'enregistrement pour cette partie"'}>${esc(p)}</button>`; }).join(''));
-    const dg = it.degs || {}, dp = parts.filter(p => clean(dg[p] || ''));
-    html(sh.querySelector('.rhinfo'), (pillsHTML(itemSt(it), true) || '') + (it.note ? `<p>↳ ${esc(it.note)}</p>` : '') + (dp.length ? '<p class="rhdg">' + dp.map(p => `<b>${esc(p)}</b> ${esc(dg[p])}`).join(' · ') + '</p>' : ''));
-    if (!cur) { a.removeAttribute('src'); sh.querySelector('.st').textContent = 'Pas d\'enregistrement pour ce chant'; draw(); return; }
+    drawParts();
+    sh.querySelector('.rhst').classList.toggle('ro', !canEdit(it.team));
+    stEd.draw();
+    const nt = sh.querySelector('.rhnote'); nt.value = it.note || ''; nt.disabled = !canEdit(it.team);
+    if (!cur) { a.removeAttribute('src'); sh.querySelector('.st').textContent = part ? 'Pas encore d\'enregistrement pour ' + part + ' : touche Enregistrer' : 'Pas d\'enregistrement pour ce chant'; draw(); return; }
     const go = () => { a.src = urls[cur.id]; a.playbackRate = speed; sh.querySelector('.st').textContent = (cur.part ? partLabel(cur.part) + ' · ' : '') + (clean(cur.title || '') || ''); if (autoplay) a.play().catch(() => {}); draw(); };
     if (urls[cur.id]) go();
     else {
@@ -3271,6 +3271,21 @@ function rehearsal(set) {
       loadAudio(want.id).then(() => urls[want.id] ? null : (user ? fetchMissingAudio().then(() => loadAudio(want.id)) : null)).then(() => { if (cur !== want) return; if (urls[want.id]) go(); else sh.querySelector('.st').textContent = 'Audio pas encore disponible sur cet appareil'; });
     }
   }
+  // parties : « Chant complet » + les parties de la structure (un point = déjà enregistrée).
+  // Une partie sans enregistrement reste sélectionnable pour pouvoir l'enregistrer.
+  function drawParts() {
+    const it = its[i], parts = partsOf(itemSt(it));
+    if (part && !parts.includes(part)) part = '';
+    html(sh.querySelector('.rhparts'), `<button data-part="" class="${part ? '' : 'on'}">Chant complet</button>` + parts.map(p => `<button data-part="${esc(p)}" style="--c:${partColor(p)}" class="pp${part === p ? ' on' : ''}${partRecOf(it, p) ? ' has' : ''}">${esc(p)}</button>`).join(''));
+    const dg = it.degs || {}, dp = parts.filter(p => clean(dg[p] || ''));
+    html(sh.querySelector('.rhinfo'), dp.length ? '<p class="rhdg">' + dp.map(p => `<b>${esc(p)}</b> ${esc(dg[p])}`).join(' · ') + '</p>' : '');
+  }
+  const stEd = structEditor(sh.querySelector('.rhsted'), () => itemSt(its[i]), st => {
+    const it = its[i]; if (!canEdit(it.team)) return;
+    edit('item', it, { struct: st }); drawParts(); draw();
+  });
+  sh.querySelector('.rhnote').addEventListener('input', e => { const it = its[i]; if (canEdit(it.team)) edit('item', it, { note: e.target.value }); });
+  sh.querySelector('.rhnote').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
   function draw() {
     const d = dur(), pct = t => d ? Math.max(0, Math.min(100, t / d * 100)) : 0;
     if (!sh.querySelector('.rhbar.scrub')) sh.querySelector('.wkfill').style.width = pct(a.currentTime) + '%';
@@ -3318,7 +3333,7 @@ function rehearsal(set) {
   sh.querySelector('.rhbar').addEventListener('pointerdown', e => { if (e.target.closest('.wkm')) return; scrub(e, sh.querySelector('.rhbar'), f => { if (dur()) seek(f * dur()); }); });
   sh.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.part != null && !b.disabled) { part = b.dataset.part; loop = !!part || loop; load(true); return; }
+    if (b.dataset.part != null && !b.disabled && b.closest('.rhparts')) { part = b.dataset.part; loop = !!part || loop; load(true); return; }
     if (b.dataset.sp) { speed = +b.dataset.sp; a.playbackRate = speed; setPref('repSpeed', String(speed)); draw(); return; }
     const c = b.classList;
     if (c.contains('rpl')) { if (!cur) return; a.paused ? a.play().catch(() => {}) : a.pause(); }
