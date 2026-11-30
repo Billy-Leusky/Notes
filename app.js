@@ -1925,6 +1925,81 @@ async function goBack() {
   render();
 }
 document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', goBack));
+// ---------- Balayer pour naviguer ----------
+// Accueil : onglet suivant / précédent. Sous-pages : balayer vers la droite = retour
+// (depuis le bord gauche, ça marche partout, même dans le texte d'une note). Chant d'un set et
+// ses accords : chant suivant / précédent (sur le premier chant, vers la droite = retour).
+// Pas de balayage sur les champs de saisie, curseurs, barres de lecture et zones qui défilent
+// horizontalement.
+const SWIPE_SKIP = 'input,textarea,select,[contenteditable="true"],.wkbar,.abar,.rhbar,.tr,.cpkeys,.dragging,.nodrag,.noswipe,.metro,input[type=range]';
+function hScrollable(el, stop) {
+  for (; el && el !== stop && el !== document.body; el = el.parentElement) {
+    if (el.scrollWidth > el.clientWidth + 4) { const o = getComputedStyle(el).overflowX; if (o === 'auto' || o === 'scroll') return true; }
+  }
+  return false;
+}
+// Attache le geste à une zone. decide(dx, edge) renvoie l'action à lancer (ou rien) ; el() = ce qui suit le doigt.
+function swipeNav(zone, decide, el, ok = () => true) {
+  let g = null;
+  zone.addEventListener('touchstart', e => {
+    g = null;
+    if (e.touches.length !== 1 || !ok() || document.body.classList.contains('nosel')) return;
+    const t = e.touches[0], edge = t.clientX < 28;
+    if (!edge && (e.target.closest(SWIPE_SKIP) || hScrollable(e.target, zone))) return;
+    g = { x: t.clientX, y: t.clientY, t: Date.now(), edge, lock: 0, dx: 0 };
+  }, { passive: true });
+  zone.addEventListener('touchmove', e => {
+    if (!g) return;
+    if (document.body.classList.contains('nosel')) { if (g.lock) reset(); g = null; return; } // glisser-déposer en cours
+    const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (!g.lock) {
+      if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { g = null; return; } // défilement vertical
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4) { g.lock = 1; g.act = (d => decide(d, g.edge)); }
+      else return;
+    }
+    if (window.getSelection && String(getSelection()).length) { reset(); g = null; return; }
+    g.dx = dx;
+    const v = el(), can = !!g.act(dx);
+    if (v) { v.style.transition = 'none'; v.style.transform = `translateX(${can ? dx * 0.45 : dx * 0.12}px)`; v.style.opacity = can ? String(1 - Math.min(0.35, Math.abs(dx) / 900)) : ''; }
+  }, { passive: true });
+  const reset = (anim = true) => { const v = el(); if (!v) return; v.style.transition = anim ? 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s' : 'none'; v.style.transform = ''; v.style.opacity = ''; setTimeout(() => { v.style.transition = ''; }, 240); };
+  zone.addEventListener('touchend', () => {
+    if (!g || !g.lock) { g = null; return; }
+    const dx = g.dx, fast = Math.abs(dx) / Math.max(1, Date.now() - g.t) > 0.5, act = g.act(dx); g = null;
+    if (act && (Math.abs(dx) > 80 || (fast && Math.abs(dx) > 40))) {
+      const v = el(); reset(false);
+      haptic(); act();
+      const nv = el(); if (nv) { nv.classList.remove('swin-l', 'swin-r'); void nv.offsetWidth; nv.classList.add(dx < 0 ? 'swin-l' : 'swin-r'); setTimeout(() => nv.classList.remove('swin-l', 'swin-r'), 300); }
+    } else reset();
+  }, { passive: true });
+  zone.addEventListener('touchcancel', () => { if (g && g.lock) reset(); g = null; }, { passive: true });
+}
+const TABS = ['sets', 'songs', 'notes'];
+const curView = () => VIEWS.find(v => !$('#' + v).classList.contains('hidden'));
+// Chant voisin dans le set (fiche du chant du set ou accords ouverts depuis un set)
+function siblingItem(dir) {
+  const t = topNav(); if (!t || !t.item || !['item', 'chords'].includes(t.v)) return null;
+  const it = items.get(t.item); if (!it) return null;
+  const its = itemsOf(it.setId), j = its.findIndex(x => x.id === it.id) + dir, nx = its[j];
+  if (!nx || (t.v === 'chords' && !songs.get(nx.songId))) return null;
+  return async () => {
+    await flush();
+    t.item = nx.id; if (t.v === 'chords') t.id = nx.songId;
+    render(true); const sc = scrollerOf(t.v); if (sc) sc.scrollTop = 0;
+    toast((j + 1) + ' / ' + its.length + ' · ' + itemTitle(nx));
+  };
+}
+swipeNav(document.querySelector('main') || document.body, (dx, edge) => {
+  const v = curView();
+  if (!v || v === 'stage' || v === 'shared') return null;
+  if (v === 'list') {
+    const i = TABS.indexOf(tab) + (dx < 0 ? 1 : -1);
+    return i >= 0 && i < TABS.length ? () => document.querySelector(`.tabs [data-tab="${TABS[i]}"]`).click() : null;
+  }
+  if (v === 'editor') return dx > 0 ? () => $('#back').click() : null;
+  if ((v === 'item' || v === 'chords') && !edge) { const s = siblingItem(dx < 0 ? 1 : -1); if (s) return s; }
+  return dx > 0 ? () => goBack() : null;
+}, () => { const v = curView(); return v ? $('#' + v) : null; }, () => !document.querySelector('.sheet'));
 // Bouton retour du téléphone (Android, navigateur) : une entrée « garde » dans l'historique
 // intercepte le retour ; on ferme alors la fenêtre ouverte ou on revient à l'écran précédent.
 // Sur l'accueil (onglet Sets), deux appuis rapprochés quittent l'app.
@@ -3465,6 +3540,11 @@ function rehearsal(set) {
   });
   // fermer la fenêtre arrête la lecture
   new MutationObserver((m, o) => { if (!sh.isConnected) { a.pause(); cancelAnimationFrame(raf); o.disconnect(); } }).observe(document.body, { childList: true });
+  // balayer la fenêtre : chant suivant / précédent
+  swipeNav(sh.firstElementChild, dx => {
+    const b = sh.querySelector(dx < 0 ? '.rnext' : '.rprev');
+    return b && !b.disabled && sh === [...document.querySelectorAll('.sheet')].pop() ? () => b.click() : null;
+  }, () => sh.firstElementChild);
   // le bouton suit l'état de l'enregistrement (aussi s'il est arrêté depuis la carte d'enregistrement)
   const recWatch = setInterval(() => { if (!sh.isConnected) { clearInterval(recWatch); return; } draw(); }, 500);
   load(false);

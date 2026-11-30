@@ -1121,3 +1121,9 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .trow b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trow small{color:var(--mute);font-size:12px}
 .sheet .trow .rst{width:auto;height:36px;margin:0;padding:0 14px;font-size:14px;flex:none}
+/* balayer pour naviguer : la nouvelle page arrive du côté du geste */
+@keyframes swinL{from{transform:translateX(36px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes swinR{from{transform:translateX(-36px);opacity:.4}to{transform:none;opacity:1}}
+.swin-l{animation:swinL .24s cubic-bezier(.2,.8,.2,1)}
+.swin-r{animation:swinR .24s cubic-bezier(.2,.8,.2,1)}
+@media(prefers-reduced-motion:reduce){.swin-l,.swin-r{animation:none}}
