@@ -1226,3 +1226,6 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .sst-r>div{display:flex;flex-wrap:wrap;gap:4px 10px}
 .sst-r i{font-style:normal;color:var(--mute);font-size:12.5px}
 .songc .meta .plays{font-style:normal;font-weight:600;color:var(--acc);margin-right:6px}
+/* tonalité dans une note */
+#body .nkey{display:inline-flex;align-items:center;gap:3px;padding:1px 9px 1px 7px;margin:0 2px;border-radius:9px;background:color-mix(in srgb,var(--acc) 15%,transparent);color:var(--acc);font-weight:700;font-size:.92em;line-height:1.45;cursor:pointer;-webkit-user-select:none;user-select:none;vertical-align:baseline}
+#body .nkey::before{content:'♪';font-size:.85em;opacity:.75}

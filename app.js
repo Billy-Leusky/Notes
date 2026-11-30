@@ -79,6 +79,7 @@ async function openNote(n) {
   showView('editor');
   $('.scroller').scrollTop = 0;
   if (!n.title && !n.html) setTimeout(() => { const a = document.activeElement; if (cur === n && (!a || a === document.body)) $('#title').focus(); }, 50);
+  for (const k of body.querySelectorAll('.nkey')) { k.contentEditable = 'false'; k.textContent = keyLabel(k.dataset.k); } // notation Do/C à jour
   for (const old of body.querySelectorAll('.rec')) {
     // Reconstruit le lecteur (met aussi à jour les anciens enregistrements sans titre)
     const c = chip(old.dataset.id, +old.dataset.d || 0, old.dataset.title);
@@ -135,7 +136,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sav
 
 $('#back').onclick = async () => {
   if (rec) await stopRec();
-  await save();
+  await save(); await flush(); // écrit tout de suite sur l'appareil : la liste relit la bonne version
   if (cur && !clean(cur.title || '') && !(cur.text || '').trim() && !cur.recs && !$('#title').value.trim() && !body.textContent.trim() && !body.querySelector('.rec')) await removeNote(cur, []);
   cur = null; showList(); syncSoon(300);
 };
@@ -186,6 +187,19 @@ $('.tools').addEventListener('click', e => {
     r.insertNode(after); r.insertNode(blk);
     sched(); noteStSheet(blk, true);
     return;
+  } else if (c === 'key') {
+    // Pastille de tonalité (Ré, Mi♭m…) à l'endroit du curseur ; on la touche pour la changer
+    const r0 = placeRange().cloneRange();
+    keySheet(null, k => {
+      if (!k) return;
+      noteSnapT = 0; noteSnap(); noteSnapT = 0;
+      body.focus(); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r0);
+      const r = sel.getRangeAt(0); r.deleteContents();
+      const chipK = noteKeyChip(k), sp = document.createTextNode('\u00a0');
+      r.insertNode(sp); r.insertNode(chipK);
+      caretAt(sp, 1); sched();
+    }, 'Annuler');
+    return;
   } else if (c === 'check') {
     const r = placeRange(); r.deleteContents();
     const d = document.createElement('div');
@@ -198,6 +212,11 @@ $('.tools').addEventListener('click', e => {
   sched();
 });
 
+// ---------- Tonalité dans une note ----------
+function noteKeyChip(k) {
+  const el = document.createElement('span'); el.className = 'nkey'; el.contentEditable = 'false';
+  el.dataset.k = k; el.textContent = keyLabel(k); return el;
+}
 // ---------- Structure dans une note (pastilles I, C1, R… avec commentaires) ----------
 // Bloc non modifiable au clavier : on le touche pour ouvrir l'éditeur de structure.
 function noteStBlock(st) {
@@ -221,6 +240,16 @@ function noteStSheet(blk, fresh) {
 }
 // Clics dans la note : cases à cocher + lecteurs audio
 body.addEventListener('click', e => {
+  const nk = e.target.closest('.nkey');
+  if (nk) {
+    e.preventDefault();
+    keySheet(nk.dataset.k, k => {
+      noteSnapT = 0; noteSnap(); noteSnapT = 0;
+      if (k) { nk.dataset.k = k; nk.textContent = keyLabel(k); } else nk.remove();
+      sched();
+    }, 'Retirer la tonalité');
+    return;
+  }
   const nst = e.target.closest('.nst');
   if (nst) { e.preventDefault(); noteStSheet(nst); return; }
   const cb = e.target.closest('.cb');
