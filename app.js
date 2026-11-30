@@ -1439,7 +1439,7 @@ function pref(k, d) { try { const v = localStorage.getItem(k); return v == null 
 function setPref(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 var notation = pref('notation', 'fr');
 let tab = pref('tab', 'sets');
-if (!['sets', 'songs', 'notes'].includes(tab)) tab = 'sets';
+if (!['sets', 'songs', 'notes', 'members'].includes(tab)) tab = 'sets';
 
 // ---------- Tonalités ----------
 const ROOTS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -2031,7 +2031,7 @@ function swipeNav(zone, decide, el, ok = () => true, skip = SWIPE_SKIP) {
   }, { passive: true });
   zone.addEventListener('touchcancel', cancel, { passive: true });
 }
-const TABS = ['sets', 'songs', 'notes'];
+const TABS = ['sets', 'songs', 'members', 'notes'];
 const curView = () => VIEWS.find(v => !$('#' + v).classList.contains('hidden'));
 // Chant voisin dans le set (fiche du chant du set ou accords ouverts depuis un set)
 function siblingItem(dir) {
@@ -2050,8 +2050,9 @@ swipeNav(document.body, (dx, edge) => {
   const v = curView();
   if (!v || v === 'stage' || v === 'shared') return null;
   if (v === 'list') {
-    const i = TABS.indexOf(tab) + (dx < 0 ? 1 : -1);
-    return i >= 0 && i < TABS.length ? { run: () => document.querySelector(`.tabs [data-tab="${TABS[i]}"]`).click() } : null;
+    const tabs = TABS.filter(x => !document.querySelector(`.tabs [data-tab="${x}"]`).classList.contains('hidden'));
+    const i = tabs.indexOf(tab) + (dx < 0 ? 1 : -1);
+    return i >= 0 && i < tabs.length ? { run: () => document.querySelector(`.tabs [data-tab="${tabs[i]}"]`).click() } : null;
   }
   if (dx > 0 && v === 'editor') return { run: () => $('#back').click(), peek: $('#list') };
   if ((v === 'item' || v === 'chords') && !edge) { const s = siblingItem(dx < 0 ? 1 : -1); if (s) return { run: s }; }
@@ -2115,18 +2116,51 @@ function render(fresh) {
 
 // ---------- Accueil : onglets ----------
 function renderTab() {
+  // onglet Membres : seulement dans un espace partagé (équipe)
+  const teamSpace = !!(space && teamOf(space));
+  $('.tabs [data-tab="members"]').classList.toggle('hidden', !teamSpace);
+  if (tab === 'members' && !teamSpace) { tab = 'sets'; setPref('tab', tab); }
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  $('#h1').textContent = { sets: 'Sets', songs: 'Chants', notes: 'Notes' }[tab];
+  $('#h1').textContent = { sets: 'Sets', songs: 'Chants', notes: 'Notes', members: 'Membres' }[tab];
   $('#space').classList.toggle('hidden', tab === 'notes' || (!user && !teams.length));
   $('#space span').textContent = spaceName(space);
-  $('#q').placeholder = { sets: 'Rechercher un set ou un chant', songs: 'Titre, auteur, thème ou paroles…', notes: 'Rechercher' }[tab];
-  $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note' }[tab]);
-  $('#new').classList.toggle('hidden', tab !== 'notes' && !canEdit(space || null));
+  $('#q').placeholder = { sets: 'Rechercher un set ou un chant', songs: 'Titre, auteur, thème ou paroles…', notes: 'Rechercher', members: 'Rechercher un membre' }[tab];
+  $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note', members: 'Inviter' }[tab]);
+  $('#new').classList.toggle('hidden', tab === 'members' || (tab !== 'notes' && !canEdit(space || null)));
   $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null));
   if (tab !== 'songs') $('#tagbar').classList.add('hidden');
   $('#grid').classList.toggle('rows', tab !== 'notes');
-  return tab === 'notes' ? renderNotes() : tab === 'songs' ? renderSongs() : renderSets();
+  return tab === 'notes' ? renderNotes() : tab === 'songs' ? renderSongs() : tab === 'members' ? renderMembers() : renderSets();
 }
+// ---------- Onglet Membres (espace partagé) ----------
+const AVC = ['#3b5f9a', '#a8742f', '#2f7d78', '#7a4a86', '#4f7a3a', '#a33b5c', '#6f7d2e', '#b0852a'];
+const initials = n => (clean(n || '') || '?').split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+function renderMembers() {
+  const t = teamOf(space); if (!t) return;
+  const q = $('#q').value.trim().toLowerCase();
+  const all = members.filter(m => m.team_id === space).sort((a, b) => (a.role === b.role ? (a.name || '').localeCompare(b.name || '', 'fr') : a.role === 'admin' ? -1 : 1));
+  const list = all.filter(m => !q || (m.name || '').toLowerCase().includes(q));
+  const nAdm = all.filter(m => m.role === 'admin').length;
+  $('#count').textContent = all.length + (all.length > 1 ? ' membres' : ' membre') + ' · ' + nAdm + (nAdm > 1 ? ' responsables' : ' responsable');
+  const recN = id => [...recDocs.values()].filter(r => r.team === space && (r.owner || r.uid) === id).length;
+  const since = d => d ? new Date(d).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : '';
+  const hue = id => AVC[[...String(id)].reduce((n, c) => n + c.charCodeAt(0), 0) % AVC.length];
+  html($('#grid'), `<div class="memhead"><div><b>${esc(t.name)}</b><small>Code d'invitation : <span class="code">${esc(t.code)}</span></small></div><button type="button" class="ok memshare">Inviter</button>${t.role === 'admin' ? '<button type="button" class="alt memmanage">Gérer</button>' : ''}</div>`
+    + (list.length ? list.map(m => { const n = recN(m.user_id); return `<button type="button" class="memc" data-u="${esc(m.user_id)}"><span class="av" style="--c:${hue(m.user_id)}">${esc(initials(m.name))}</span><span class="mi"><b>${esc(m.name || 'Sans nom')}${user && m.user_id === user.id ? ' <i>(toi)</i>' : ''}</b><small>${[since(m.joined_at) && 'depuis ' + since(m.joined_at), n && n + ' enregistrement' + (n > 1 ? 's' : '')].filter(Boolean).join(' · ')}</small></span><span class="rb${m.role === 'admin' ? ' adm' : ''}">${m.role === 'admin' ? 'Responsable' : 'Musicien'}</span></button>`; }).join('')
+      : `<div class="empty">${q ? 'Aucun membre trouvé' : 'Aucun membre.'}</div>`)
+    + (t.sup ? '<p class="memsup">Tu vois cette équipe en tant qu\'administrateur de l\'app (tu n\'en es pas membre).</p>' : ''));
+}
+$('#grid').addEventListener('click', async e => {
+  if (tab !== 'members') return;
+  const t = teamOf(space); if (!t) return;
+  if (e.target.closest('.memshare')) {
+    const txt = 'Rejoins l\'équipe « ' + t.name + ' » dans Sets & Notes : ' + inviteLink(t) + ' (code ' + t.code + ')';
+    try { if (navigator.share) { await navigator.share({ title: t.name, text: txt }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(txt); toast('Invitation copiée : colle-la dans un message.'); } catch (er) { toast('Code d\'invitation : ' + t.code); }
+    return;
+  }
+  if (e.target.closest('.memmanage') || e.target.closest('.memc')) manageTeam(space);
+});
 $('#grid').addEventListener('scroll', () => {
   const y = $('#grid').scrollTop, l = $('#list');
   l.classList.toggle('compact', y > 6); // effet visuel seulement : la hauteur de l'en-tête ne change pas

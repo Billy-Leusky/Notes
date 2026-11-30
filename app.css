@@ -1123,3 +1123,22 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .sheet .trow .rst{width:auto;height:36px;margin:0;padding:0 14px;font-size:14px;flex:none}
 /* balayer pour naviguer : écran dessous pendant un retour ; pas d'animation d'entrée pendant le geste */
 .view.peeking,.view.noanim{animation:none!important}
+/* onglet Membres */
+.memhead{display:flex;align-items:center;gap:10px;padding:14px 16px;border-radius:16px;background:var(--card);box-shadow:0 1px 0 var(--line);margin-bottom:12px}
+.memhead>div{flex:1;min-width:0;display:flex;flex-direction:column}
+.memhead b{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memhead small{color:var(--mute);font-size:13px}
+.memhead .code{font-weight:700;letter-spacing:.08em;color:var(--ink)}
+.memhead button{width:auto;height:36px;margin:0;padding:0 14px;border-radius:18px;font-size:14px;font-weight:600;flex:none}
+.memhead .ok{background:var(--acc);color:#fff}
+.memhead .alt{background:var(--fill2);color:var(--acc)}
+.memc{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 14px;border-radius:14px;background:var(--card);margin-bottom:8px;box-shadow:0 1px 0 var(--line);color:var(--ink);font:inherit}
+.memc:active{transform:scale(.985)}
+.memc .av{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--c);color:#fff;font-weight:700;font-size:16px;letter-spacing:.02em}
+.memc .mi{flex:1;min-width:0;display:flex;flex-direction:column}
+.memc .mi b{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memc .mi b i{font-style:normal;font-weight:400;color:var(--mute)}
+.memc .mi small{color:var(--mute);font-size:12.5px}
+.memc .rb{flex:none;font-size:12px;font-weight:600;padding:3px 9px;border-radius:10px;background:var(--fill2);color:var(--mute)}
+.memc .rb.adm{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
+.memsup{color:var(--mute);font-size:13px;text-align:center;margin:10px 0}
