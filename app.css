@@ -1079,3 +1079,9 @@ body.recording .recbtn#s-rec,body.recording .recbtn#it-rec{background:#ff3b30;bo
 .sheet .rhopts button.on{background:var(--acc);color:#fff}
 .rhauto{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:8px}
 .sheet .rhauto input{width:20px;height:20px;accent-color:var(--acc)}
+.sheet .rrec{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:10px;background:none;border:1.5px solid #ff3b30;color:#ff3b30}
+.sheet .rrec .rdot{width:12px;height:12px;border-radius:50%;background:#ff3b30}
+.sheet .rrec.on{background:#ff3b30;color:#fff}
+.sheet .rrec.on .rdot{border-radius:3px;background:#fff;animation:pulse 1s infinite}
+/* quand une fenêtre est ouverte (répétition…), la carte d'enregistrement passe en haut pour ne rien cacher */
+body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z-index:20}

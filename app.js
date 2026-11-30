@@ -3239,6 +3239,7 @@ function rehearsal(set) {
     + '<div class="rhopts"><button class="lp" type="button">↻ Boucle</button><button class="sa" type="button">A</button><button class="sb" type="button">B</button><button class="clr" type="button">Effacer A-B</button></div>'
     + '<small>Vitesse (la tonalité ne change pas)</small><div class="seg speeds">' + [0.7, 0.85, 1, 1.1].map(v => `<button data-sp="${v}">${Math.round(v * 100)} %</button>`).join('') + '</div>'
     + '<label class="rhauto"><input type="checkbox" class="chain"> Enchaîner automatiquement les chants</label></div>'
+    + '<button class="rrec" type="button"><span class="rdot"></span><span class="rlbl">Enregistrer</span></button>'
     + '<button class="alt cpb">Paroles et accords de ce chant</button><button class="cancel">Fermer</button>');
   sh.querySelector('.rhtitle').textContent = 'Répétition — ' + (clean(set.name || '') || 'Set');
   const a = new Audio(); a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = true;
@@ -3283,6 +3284,25 @@ function rehearsal(set) {
     sh.querySelector('.sa').classList.toggle('on', A != null); sh.querySelector('.sb').classList.toggle('on', B != null);
     sh.querySelector('.clr').classList.toggle('hidden', A == null && B == null);
     sh.querySelectorAll('[data-sp]').forEach(x => x.classList.toggle('on', +x.dataset.sp === speed));
+    sh.querySelector('.rlbl').textContent = rec ? 'Arrêter l\'enregistrement' : 'Enregistrer ' + (part ? 'la partie ' + part : 'ce chant');
+    sh.querySelector('.rrec').classList.toggle('on', !!rec);
+  }
+  // Enregistrer depuis la répétition : la partie choisie (ou le chant complet, ou au choix)
+  function recordHere() {
+    if (rec) { stopRec(); return; }
+    const it = its[i], c = { set, it };
+    const start = p => {
+      a.pause();
+      recToggle(withPart(itemRecTitles(c)[0], p), (id, d, t) => {
+        newRec(it.id, it.team, '', p)(id, d, t);
+        if (!sh.isConnected) return;
+        part = p || ''; load(false); // le nouvel enregistrement devient la référence affichée
+        toast('Enregistré : prêt à réécouter.');
+      });
+      setTimeout(draw, 300);
+    };
+    if (part) start(part);
+    else partSheet(itemSt(it), 'Que vas-tu enregistrer ?', p => start(p));
   }
   const watch = () => {
     if (loop) { const end = B != null ? B : dur(), st = A != null ? A : 0; if (end && a.currentTime >= end - 0.04) a.currentTime = st; }
@@ -3310,12 +3330,15 @@ function rehearsal(set) {
     else if (c.contains('sa')) { A = a.currentTime; if (B != null && B <= A) B = null; loop = true; draw(); }
     else if (c.contains('sb')) { B = a.currentTime; if (A != null && A >= B) A = null; loop = true; if (A == null) A = 0; draw(); }
     else if (c.contains('clr')) { A = B = null; draw(); }
+    else if (c.contains('rrec')) { recordHere(); return; }
     else if (c.contains('cpb')) { const it = its[i]; if (!songs.get(it.songId)) return; a.pause(); sh.remove(); go('chords', { id: it.songId, item: it.id }); }
     else return;
     try { navigator.vibrate && navigator.vibrate(6); } catch (er) {}
   });
   // fermer la fenêtre arrête la lecture
   new MutationObserver((m, o) => { if (!sh.isConnected) { a.pause(); cancelAnimationFrame(raf); o.disconnect(); } }).observe(document.body, { childList: true });
+  // le bouton suit l'état de l'enregistrement (aussi s'il est arrêté depuis la carte d'enregistrement)
+  const recWatch = setInterval(() => { if (!sh.isConnected) { clearInterval(recWatch); return; } draw(); }, 500);
   load(false);
 }
 
