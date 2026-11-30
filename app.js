@@ -2249,18 +2249,51 @@ const listenRecOf = it => { const list = fullRecs(it.id); return list.find(r => 
 
 // Notes perso (visibles par moi seul) sur un chant ou un chant d'un set d'équipe
 function bindPnote(sel, parentOf) {
-  $(sel).addEventListener('input', () => {
-    const p = parentOf(); if (!p || !user) return;
-    const id = 'pn-' + user.id + '-' + p.id;
-    let o = pnotes.get(id);
-    if (!o) { o = { id, parentId: p.id, text: '', team: null, _ts: {}, ver: 0, seq: 0 }; pnotes.set(id, o); }
-    edit('pnote', o, { text: $(sel).value });
+  $(sel).addEventListener('input', () => setMyPnote(parentOf(), { text: $(sel).value }));
+  const wrap = $(sel).closest('.mine');
+  wrap.addEventListener('click', e => {
+    const b = e.target.closest('[data-mypart]'), p = parentOf(); if (!b || !p) return;
+    myPartSheet(p, b.dataset.mypart, () => { const mp = wrap.querySelector('.mymp'); if (mp) html(mp, myPartsHTML(p.setId ? itemSt(p) : p.struct || [], p)); });
   });
 }
+// Écrit dans ma note perso d'un chant / chant du set (la crée au besoin)
+function setMyPnote(parent, fields) {
+  if (!parent || !user) return;
+  const id = 'pn-' + user.id + '-' + parent.id;
+  let o = pnotes.get(id);
+  if (!o) { o = { id, parentId: parent.id, text: '', team: null, _ts: {}, ver: 0, seq: 0 }; pnotes.set(id, o); }
+  edit('pnote', o, fields);
+}
+// Mes commentaires perso par partie de la structure : { C1: 'slap', R: 'capo 2' }
+const myParts = parent => ((parent && pnoteOf(parent.id)) || {}).parts || {};
+function myPartsHTML(st, parent) {
+  const mp = myParts(parent), ps = partsOf(st);
+  if (!ps.length) return '<span class="empty-st">Ajoute une structure au chant pour noter partie par partie.</span>';
+  return '<span class="pills mypills">' + ps.map(p => `<button type="button" class="pill wc${mp[p] ? ' has' : ''}" data-mypart="${esc(p)}" style="--c:${partColor(p)}"><span class="pk">${esc(p)}</span>${mp[p] ? '<em>' + esc(mp[p]) + '</em>' : '<i>+</i>'}</button>`).join('') + '</span>';
+}
+// Fenêtre « mon commentaire » sur une partie (visible par moi seul)
+function myPartSheet(parent, p, done) {
+  const sh = sheet('<p></p><small>Visible par toi seul</small><input class="fld mpi" placeholder="Ex. slap, capo 2, attention au break…" autocomplete="off" enterkeyhint="done"><div class="chips">'
+    + ['attention', 'doux', 'fort', 'break', 'capo 2', 'slap', 'arpèges', 'tacet', 'harmonie', 'compter 4'].map(c => `<button class="chip">${c}</button>`).join('')
+    + '</div><button class="ok okm">OK</button><button class="danger clm">Effacer</button><button class="cancel">Annuler</button>');
+  sh.querySelector('p').textContent = p + ' – mon commentaire';
+  const inp = sh.querySelector('.mpi'); inp.value = myParts(parent)[p] || '';
+  const save = v => { const parts = { ...myParts(parent) }; if (clean(v)) parts[p] = clean(v); else delete parts[p]; setMyPnote(parent, { parts }); sh.remove(); done && done(); };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(inp.value); } });
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('chip')) { inp.value = clean(inp.value) ? clean(inp.value) + ', ' + b.textContent : b.textContent; inp.focus(); }
+    else if (b.classList.contains('okm')) save(inp.value);
+    else if (b.classList.contains('clm')) save('');
+  });
+}
+const myPartsText = parent => Object.entries(myParts(parent)).filter(([, v]) => clean(v)).map(([k, v]) => k + ' : ' + v).join(' · ');
 function drawPnote(wrap, sel, parent) {
   const show = !!(user && parent && parent.team);
   $(wrap).classList.toggle('hidden', !show);
   if (show) setV(sel, (pnoteOf(parent.id) || {}).text || '');
+  const mp = $(wrap).querySelector('.mymp');
+  if (show && mp) html(mp, myPartsHTML(parent.kind === 'song' || !parent.setId ? parent.struct || [] : itemSt(parent), parent));
 }
 
 // ---------- Fiche d'un chant ----------
@@ -2635,7 +2668,7 @@ function renderStage(t) {
   html($('#st-degs'), dparts.map(p => { const nm = degsToNames(dg[p], k); return `<div><span class="pill" style="--c:${partColor(p)}">${esc(p)}</span><span><b>${esc(dg[p])}</b>${nm ? `<small>${esc(nm)}</small>` : ''}</span></div>`; }).join(''));
   $('#st-lead-name').textContent = it.lead ? 'Lead : ' + it.lead : '';
   $('#st-note').textContent = it.note ? '↳ ' + it.note : '';
-  const pn = [pnoteOf(it.id), song && pnoteOf(song.id)].filter(x => x && clean(x.text || '')).map(x => clean(x.text)).join(' · ');
+  const pn = [...[pnoteOf(it.id), song && pnoteOf(song.id)].filter(x => x && clean(x.text || '')).map(x => clean(x.text)), myPartsText(it), song && myPartsText(song)].filter(Boolean).join(' · ');
   $('#st-pnote').textContent = pn ? '✎ ' + pn : '';
   html($('#st-next'), nx ? `<small>Ensuite</small><b>${esc(itemTitle(nx))}</b>${itemKey(nx) ? `<i>${esc(keyLabel(itemKey(nx)))}</i>` : ''}` : '<small>Fin du set</small><b>Dernier chant</b>');
   $('#st-prev').disabled = t.i === 0; $('#st-nextb').disabled = !nx;
@@ -3234,7 +3267,7 @@ function rehearsal(set) {
   const partRecOf = (it, p) => { const all = [...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.part && partList(r.part).includes(p)); return all.filter(r => r.part === p).slice(-1)[0] || all.slice(-1)[0] || null; };
   const sh = sheet('<p class="rhtitle"></p><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div>'
     + '<div class="rhparts"></div><div class="rhinfo"></div>'
-    + '<details class="rhst" open><summary>Structure et notes</summary><small class="rhhelp">Touche une section pour l\'ajouter. Touche une pastille pour un commentaire (doux, fort…), appui long pour la déplacer.</small><div class="rhsted"></div><input class="fld rhnote" placeholder="Note pour ce chant (ex. démarrer piano seul)" autocomplete="off" enterkeyhint="done"></details>'
+    + '<details class="rhst" open><summary>Structure et notes</summary><div class="seg rhwho"><button type="button" data-who="team">Pour l\'équipe</button><button type="button" data-who="me">Pour moi</button></div><div class="rhmine"><small class="rhhelp">Visible par toi seul. Touche une partie pour y ajouter ton commentaire.</small><div class="rhmp"></div></div><div class="rhteam"><small class="rhhelp">Touche une section pour l\'ajouter. Touche une pastille pour un commentaire (doux, fort…), appui long pour la déplacer.</small><div class="rhsted"></div></div><input class="fld rhnote" placeholder="Note pour ce chant (ex. démarrer piano seul)" autocomplete="off" enterkeyhint="done"></details>'
     + '<div class="rhplayer"><div class="wkbar rhbar"><span class="wkab"></span><span class="wkfill"></span><span class="wkm wka">A</span><span class="wkm wkb">B</span></div><div class="wktime"><span class="cur">0:00</span><span class="st"></span><span class="dur"></span></div>'
     + '<div class="rhctl"><button class="m5" type="button">−5 s</button><button class="rpl" type="button" aria-label="Lecture / pause"></button><button class="p5" type="button">+5 s</button></div>'
     + '<div class="rhopts"><button class="lp" type="button">↻ Boucle</button><button class="sa" type="button">A</button><button class="sb" type="button">B</button><button class="clr" type="button">Effacer A-B</button></div>'
@@ -3260,8 +3293,7 @@ function rehearsal(set) {
     sh.querySelector('.rprev').disabled = i === 0; sh.querySelector('.rnext').disabled = i === its.length - 1;
     drawParts();
     sh.querySelector('.rhst').classList.toggle('ro', !canEdit(it.team));
-    stEd.draw();
-    const nt = sh.querySelector('.rhnote'); nt.value = it.note || ''; nt.disabled = !canEdit(it.team);
+    stEd.draw(); drawWho();
     if (!cur) { a.removeAttribute('src'); sh.querySelector('.st').textContent = part ? 'Pas encore d\'enregistrement pour ' + part + ' : touche Enregistrer' : 'Pas d\'enregistrement pour ce chant'; draw(); return; }
     const go = () => { a.src = urls[cur.id]; a.playbackRate = speed; sh.querySelector('.st').textContent = (cur.part ? partLabel(cur.part) + ' · ' : '') + (clean(cur.title || '') || ''); if (autoplay) a.play().catch(() => {}); draw(); };
     if (urls[cur.id]) go();
@@ -3284,7 +3316,28 @@ function rehearsal(set) {
     const it = its[i]; if (!canEdit(it.team)) return;
     edit('item', it, { struct: st }); drawParts(); draw();
   });
-  sh.querySelector('.rhnote').addEventListener('input', e => { const it = its[i]; if (canEdit(it.team)) edit('item', it, { note: e.target.value }); });
+  // « Pour l'équipe » : structure et note partagées ; « Pour moi » : notes perso (moi seul)
+  let who = pref('repWho', 'team');
+  const canMine = it => !!(user && it.team);
+  function drawWho() {
+    const it = its[i], mineOk = canMine(it), me = who === 'me' && mineOk;
+    sh.querySelector('.rhwho').classList.toggle('hidden', !mineOk);
+    sh.querySelectorAll('.rhwho button').forEach(b => b.classList.toggle('on', (b.dataset.who === 'me') === me));
+    sh.querySelector('.rhmine').classList.toggle('hidden', !me); sh.querySelector('.rhteam').classList.toggle('hidden', me);
+    sh.querySelector('.rhst').classList.toggle('me', me);
+    if (me) html(sh.querySelector('.rhmp'), myPartsHTML(itemSt(it), it));
+    const nt = sh.querySelector('.rhnote');
+    if (document.activeElement !== nt) nt.value = me ? (pnoteOf(it.id) || {}).text || '' : it.note || '';
+    nt.placeholder = me ? 'Mes notes perso (visibles par moi seul)' : 'Note pour l\'équipe (ex. démarrer piano seul)';
+    nt.disabled = !me && !canEdit(it.team);
+  }
+  sh.querySelector('.rhwho').addEventListener('click', e => { const b = e.target.closest('[data-who]'); if (!b) return; who = b.dataset.who; setPref('repWho', who); sh.querySelector('.rhnote').blur(); drawWho(); });
+  sh.querySelector('.rhmp').addEventListener('click', e => { const b = e.target.closest('[data-mypart]'); if (b) myPartSheet(its[i], b.dataset.mypart, drawWho); });
+  sh.querySelector('.rhnote').addEventListener('input', e => {
+    const it = its[i];
+    if (who === 'me' && canMine(it)) setMyPnote(it, { text: e.target.value });
+    else if (canEdit(it.team)) edit('item', it, { note: e.target.value });
+  });
   sh.querySelector('.rhnote').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
   function draw() {
     const d = dur(), pct = t => d ? Math.max(0, Math.min(100, t / d * 100)) : 0;

@@ -1098,6 +1098,18 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .sheet .rhst .palette button{display:inline-block;width:auto;height:38px;margin:0}
 .rhst .quick{display:none}
 .rhst .rhnote{margin-top:10px;width:100%}
-.rhst.ro .rhhelp{display:none}
+.rhst.ro .rhteam .rhhelp{display:none}
 .sheet .rhparts button.pp:not(.has):not(.on){opacity:.55;border:1.5px dashed var(--c);background:none}
 .sheet .rhparts button.has::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-left:5px;vertical-align:middle}
+/* notes perso : par partie, et bascule Équipe / Moi en répétition */
+.mymp{margin-top:6px}
+.mine .mpl{display:block;margin-top:10px;color:var(--mute)}
+.mypills{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.mine .mypills{justify-content:flex-start}
+.sheet .mypills button.pill,.mypills button.pill{display:inline-flex;width:auto;height:auto;min-height:0;margin:0;border:0;border-radius:9px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.mypills .pill:not(.has){background:none}
+.mypills .pill i{font-style:normal;font-weight:700;color:var(--c);margin-left:4px;opacity:.7}
+.sheet .rhwho{margin:6px 0 2px}
+.sheet .rhwho button{height:34px;margin:0;font-size:14px}
+.rhst.me{background:color-mix(in srgb,var(--acc) 10%,var(--fill2))}
+.rhst .rhmp{margin-top:6px}
