@@ -317,3 +317,7 @@ create index if not exists docs_trash_idx on public.docs (deleted_at) where dele
 -- (cas_doc remplit deleted_at / deleted_by à la suppression ; voir la migration
 --  « corbeille_20_jours » du projet pour les fonctions can_restore, trash_list, restore_doc,
 --  purge_trash et purge_trash_service.)
+
+-- Pastilles de rôle des membres (Chant, Piano, Basse…) : colonne tags + public.set_member_tags
+-- (le membre lui-même ou un responsable de l'équipe ; 12 max, 24 caractères chacune).
+alter table public.team_members add column if not exists tags text[] not null default '{}';

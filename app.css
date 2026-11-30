@@ -1142,3 +1142,16 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .memc .rb{flex:none;font-size:12px;font-weight:600;padding:3px 9px;border-radius:10px;background:var(--fill2);color:var(--mute)}
 .memc .rb.adm{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
 .memsup{color:var(--mute);font-size:13px;text-align:center;margin:10px 0}
+/* pastilles de rôle des membres */
+.rtags{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0 2px}
+.rtags em{--c:#888;font-style:normal;font-size:11.5px;font-weight:600;line-height:1.2;padding:2px 8px;border-radius:9px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 30%,transparent)}
+@media(prefers-color-scheme:dark){.rtags em{color:color-mix(in srgb,var(--c) 45%,#fff);background:color-mix(in srgb,var(--c) 28%,transparent)}}
+.rtags.big{margin:6px 0 10px;gap:6px}
+.rtags.big em{font-size:14px;padding:5px 11px;border-radius:12px;display:inline-flex;align-items:center;gap:6px}
+.rtags.big em b{cursor:pointer;opacity:.7;font-size:15px;line-height:1}
+.sheet .rolechips .chip{--c:#888;color:var(--c)}
+.sheet .rolechips .chip.on{background:var(--c);color:#fff;border-color:var(--c)}
+.sheet .radd{display:flex;gap:8px;align-items:center;margin-top:8px}
+.sheet .radd .fld{flex:1;margin:0}
+.sheet .radd button{width:auto;flex:none;margin:0;padding:0 16px}
+.sheet .mrole{display:block;text-align:center;margin-top:-4px}

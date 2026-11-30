@@ -1695,7 +1695,7 @@ const memberName = (team, id) => { const m = members.find(x => x.team_id === tea
 async function loadTeams(membership) {
   if (!sb || !user) return;
   const [{ data: ms, error: e1 }, { data: ts, error: e2 }] = await Promise.all([
-    sb.from('team_members').select('team_id,user_id,role,name,joined_at'), sb.from('teams').select('id,name,code')]);
+    sb.from('team_members').select('team_id,user_id,role,name,joined_at,tags'), sb.from('teams').select('id,name,code')]);
   if (e1 || e2) { console.warn('équipes', e1 || e2); return; }
   const had = teams.map(t => t.id).sort().join();
   // administrateur de l'app : il voit toutes les équipes, comme responsable (sup = sans en être membre)
@@ -2139,14 +2139,14 @@ function renderMembers() {
   const t = teamOf(space); if (!t) return;
   const q = $('#q').value.trim().toLowerCase();
   const all = members.filter(m => m.team_id === space).sort((a, b) => (a.role === b.role ? (a.name || '').localeCompare(b.name || '', 'fr') : a.role === 'admin' ? -1 : 1));
-  const list = all.filter(m => !q || (m.name || '').toLowerCase().includes(q));
+  const list = all.filter(m => !q || [m.name, ...(m.tags || [])].join(' ').toLowerCase().includes(q));
   const nAdm = all.filter(m => m.role === 'admin').length;
   $('#count').textContent = all.length + (all.length > 1 ? ' membres' : ' membre') + ' · ' + nAdm + (nAdm > 1 ? ' responsables' : ' responsable');
   const recN = id => [...recDocs.values()].filter(r => r.team === space && (r.owner || r.uid) === id).length;
   const since = d => d ? new Date(d).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : '';
   const hue = id => AVC[[...String(id)].reduce((n, c) => n + c.charCodeAt(0), 0) % AVC.length];
   html($('#grid'), `<div class="memhead"><div><b>${esc(t.name)}</b><small>Code d'invitation : <span class="code">${esc(t.code)}</span></small></div><button type="button" class="ok memshare">Inviter</button>${t.role === 'admin' ? '<button type="button" class="alt memmanage">Gérer</button>' : ''}</div>`
-    + (list.length ? list.map(m => { const n = recN(m.user_id); return `<button type="button" class="memc" data-u="${esc(m.user_id)}"><span class="av" style="--c:${hue(m.user_id)}">${esc(initials(m.name))}</span><span class="mi"><b>${esc(m.name || 'Sans nom')}${user && m.user_id === user.id ? ' <i>(toi)</i>' : ''}</b><small>${[since(m.joined_at) && 'depuis ' + since(m.joined_at), n && n + ' enregistrement' + (n > 1 ? 's' : '')].filter(Boolean).join(' · ')}</small></span><span class="rb${m.role === 'admin' ? ' adm' : ''}">${m.role === 'admin' ? 'Responsable' : 'Musicien'}</span></button>`; }).join('')
+    + (list.length ? list.map(m => { const n = recN(m.user_id); return `<button type="button" class="memc" data-u="${esc(m.user_id)}"><span class="av" style="--c:${hue(m.user_id)}">${esc(initials(m.name))}</span><span class="mi"><b>${esc(m.name || 'Sans nom')}${user && m.user_id === user.id ? ' <i>(toi)</i>' : ''}</b>${(m.tags || []).length ? '<span class="rtags">' + m.tags.map(x => `<em style="--c:${roleColor(x)}">${esc(x)}</em>`).join('') + '</span>' : ''}<small>${[since(m.joined_at) && 'depuis ' + since(m.joined_at), n && n + ' enregistrement' + (n > 1 ? 's' : '')].filter(Boolean).join(' · ')}</small></span><span class="rb${m.role === 'admin' ? ' adm' : ''}">${m.role === 'admin' ? 'Responsable' : 'Musicien'}</span></button>`; }).join('')
       : `<div class="empty">${q ? 'Aucun membre trouvé' : 'Aucun membre.'}</div>`)
     + (t.sup ? '<p class="memsup">Tu vois cette équipe en tant qu\'administrateur de l\'app (tu n\'en es pas membre).</p>' : ''));
 }
@@ -2159,8 +2159,46 @@ $('#grid').addEventListener('click', async e => {
     try { await navigator.clipboard.writeText(txt); toast('Invitation copiée : colle-la dans un message.'); } catch (er) { toast('Code d\'invitation : ' + t.code); }
     return;
   }
-  if (e.target.closest('.memmanage') || e.target.closest('.memc')) manageTeam(space);
+  if (e.target.closest('.memmanage')) { manageTeam(space); return; }
+  const mc = e.target.closest('.memc'); if (mc) memberSheet(space, mc.dataset.u);
 });
+// Rôles proposés (pastilles) ; on peut aussi en écrire un autre
+const ROLES = ['Lead', 'Chant', 'Choriste', 'Direction musicale', 'Piano', 'Clavier', 'Guitare', 'Guitare électrique', 'Basse', 'Batterie', 'Percussions', 'Violon', 'Saxophone', 'Trompette', 'Son', 'Projection'];
+const ROLE_C = { lead: '#a8742f', chant: '#a33b5c', choriste: '#c0577a', 'direction musicale': '#4a3b2e', piano: '#3b5f9a', clavier: '#4f6fb0', guitare: '#2f7d78', 'guitare électrique': '#23656f', basse: '#7a4a86', batterie: '#7d7266', percussions: '#8a6a3a', violon: '#6f7d2e', saxophone: '#b0852a', trompette: '#c08a1e', son: '#4f7a3a', projection: '#5a6470' };
+function roleColor(r) { const k = clean(r || '').toLowerCase(); return ROLE_C[k] || AVC[[...k].reduce((n, c) => n + c.charCodeAt(0), 0) % AVC.length]; }
+// Fiche d'un membre : ses pastilles de rôle (modifiables par lui-même ou un responsable)
+function memberSheet(teamId, uid) {
+  const t = teamOf(teamId), m = members.find(x => x.team_id === teamId && x.user_id === uid); if (!t || !m) return;
+  const me = user && uid === user.id, can = me || t.role === 'admin';
+  let tags = [...(m.tags || [])];
+  const sh = sheet('<p></p><small class="mrole"></small><small>Rôles dans l\'équipe</small><div class="rtags big"></div>'
+    + (can ? '<small>Touche un rôle pour l\'ajouter ou le retirer</small><div class="chips rolechips"></div><div class="row2 radd"><input class="fld rnew" maxlength="24" placeholder="Autre rôle…" autocomplete="off" enterkeyhint="done"><button type="button" class="alt raddb">Ajouter</button></div><button class="ok rsave">Enregistrer</button>' : '')
+    + (t.role === 'admin' ? '<button class="alt rmanage">Gérer l\'équipe (rôle, retirer…)</button>' : '') + '<button class="cancel">' + (can ? 'Annuler' : 'Fermer') + '</button>');
+  sh.querySelector('p').textContent = (m.name || 'Sans nom') + (me ? ' (toi)' : '');
+  sh.querySelector('.mrole').textContent = (m.role === 'admin' ? 'Responsable' : 'Musicien') + ' · ' + t.name;
+  const draw = () => {
+    html(sh.querySelector('.rtags'), tags.length ? tags.map(x => `<em style="--c:${roleColor(x)}">${esc(x)}${can ? ' <b data-rm="' + esc(x) + '">×</b>' : ''}</em>`).join('') : '<span class="empty-st">' + (can ? 'Aucun rôle pour l\'instant.' : 'Aucun rôle indiqué.') + '</span>');
+    if (can) html(sh.querySelector('.rolechips'), [...ROLES, ...tags.filter(x => !ROLES.some(r => r.toLowerCase() === x.toLowerCase()))].map(r => `<button type="button" class="chip${tags.some(x => x.toLowerCase() === r.toLowerCase()) ? ' on' : ''}" style="--c:${roleColor(r)}" data-role="${esc(r)}">${esc(r)}</button>`).join(''));
+  };
+  const toggle = r => { const i = tags.findIndex(x => x.toLowerCase() === r.toLowerCase()); if (i >= 0) tags.splice(i, 1); else if (tags.length < 12) tags.push(r); else toast('12 rôles maximum.'); haptic(); draw(); };
+  const addNew = () => { const inp = sh.querySelector('.rnew'), v = clean(inp.value).slice(0, 24); if (!v) return; if (!tags.some(x => x.toLowerCase() === v.toLowerCase())) toggle(v); inp.value = ''; };
+  draw();
+  if (can) sh.querySelector('.rnew').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addNew(); } });
+  sh.addEventListener('click', async e => {
+    const rm = e.target.closest('[data-rm]'); if (rm) { toggle(rm.dataset.rm); return; }
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.role) toggle(b.dataset.role);
+    else if (b.classList.contains('raddb')) addNew();
+    else if (b.classList.contains('rmanage')) { sh.remove(); manageTeam(teamId); }
+    else if (b.classList.contains('rsave')) {
+      addNew(); b.disabled = true;
+      const { error } = await sb.rpc('set_member_tags', { p_team: teamId, p_user: uid, p_tags: tags });
+      if (error) { b.disabled = false; toast('Erreur : ' + errText(error)); return; }
+      m.tags = tags; setPref('teams', JSON.stringify({ teams, members })); sh.remove(); renderTab(); toast('Rôles enregistrés');
+      loadTeams();
+    }
+  });
+}
 $('#grid').addEventListener('scroll', () => {
   const y = $('#grid').scrollTop, l = $('#list');
   l.classList.toggle('compact', y > 6); // effet visuel seulement : la hauteur de l'en-tête ne change pas
