@@ -3,6 +3,7 @@
 // serveur (secrets de la fonction) : l'app ne les voit jamais.
 // Règles : on n'envoie et ne supprime que SES fichiers ; on n'écoute que les enregistrements
 // qu'on a le droit de voir (mêmes règles d'accès que la table « docs »).
+// Un enregistrement supprimé reste 20 jours dans la corbeille avant que son fichier soit effacé.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { AwsClient } from "npm:aws4fetch@1.0.20";
 
@@ -33,6 +34,23 @@ Deno.serve(async (req) => {
   const base = `https://${ACC}.r2.cloudflarestorage.com/${BUCKET}`;
 
   if (op === "status") return json({ enabled: true });
+
+  // Corbeille : ce qui y est depuis plus de 20 jours est effacé pour de bon, fichiers audio compris.
+  // (Déclenché de temps en temps par l'app ; ne touche qu'aux éléments expirés.)
+  if (op === "purge") {
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data, error } = await admin.rpc("purge_trash_service");
+    if (error) return json({ error: error.message }, 500);
+    const files: string[] = [];
+    for (const d of (data || []) as { id: string; kind: string; owner: string; html?: string }[]) {
+      if (!/^[0-9a-f-]{36}$/.test(d.owner || "")) continue;
+      if (d.kind === "rec") files.push(d.owner + "/" + d.id);
+      if (d.kind === "note" && d.html) for (const m of d.html.matchAll(/class="rec"[^>]*data-id="([a-z0-9]{6,40})"|data-id="([a-z0-9]{6,40})"[^>]*class="rec"/gi)) files.push(d.owner + "/" + (m[1] || m[2]));
+    }
+    for (const f of files) { try { await aws.fetch(`${base}/${f}`, { method: "DELETE" }); } catch { /* déjà absent */ } }
+    if (files.length) await admin.storage.from("audio").remove(files);
+    return json({ ok: true, docs: (data || []).length, files: files.length });
+  }
 
   // Espace utilisé dans le bucket (pour les réglages de l'app)
   if (op === "usage") {

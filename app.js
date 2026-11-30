@@ -283,7 +283,7 @@ document.addEventListener('click', e => {
       if (playing && playing.chip === c) stopPlay();
       try { navigator.vibrate && navigator.vibrate([10, 40, 18]); } catch (er) {}
       if (cont !== body) { recOp(c, 'remove'); toast('Enregistrement supprimé'); return; }
-      c.remove(); await delAudio(c.dataset.id); cloudRemove([c.dataset.id]); recChanged(cont); toast('Enregistrement supprimé');
+      c.remove(); laterDelAudio(c.dataset.id, true); recChanged(cont); toast('Enregistrement supprimé');
     })();
   } else if (e.target.closest('.pl')) togglePlay(c);
 });
@@ -687,7 +687,8 @@ function stopRec() {
 // serveur (fonction merge_doc) et de la même façon sur chaque appareil.
 // Les éléments d'un set et les enregistrements sont des documents séparés : deux personnes qui
 // modifient deux chants différents du même set, ou ajoutent chacune un enregistrement, ne se
-// gênent pas. Une suppression est définitive (« pierre tombale » deleted).
+// gênent pas. Une suppression est une « pierre tombale » (deleted) : le serveur garde le contenu 20 jours
+// (corbeille, restaurable avec restore_doc), puis l'efface.
 const sb = SB_URL && SB_KEY && window.supabase ? window.supabase.createClient(SB_URL, SB_KEY) : null;
 const KIND_STORE = { note: 'notes', song: 'songs', set: 'sets', item: 'items', rec: 'recs', pnote: 'pnotes' };
 const META = ['id', 'team', 'ver', 'dirty', 'deleted', 'seq', 'uid', 'base'];
@@ -792,7 +793,7 @@ function undoLast() {
   // annuler la création d'un enregistrement l'efface (son compris) : on demande d'abord
   const recs = g0.ops.filter(x => x.op === 'create' && x.kind === 'rec').map(x => recDocs.get(x.id)).filter(Boolean);
   if (recs.length) {
-    ask('Annuler va supprimer ' + (recs.length > 1 ? 'les enregistrements ' : 'l\'enregistrement ') + recs.map(r => '« ' + (clean(r.title || '') || 'Sans titre') + ' »').join(', ') + '. Le son sera perdu.', () => { if (undoStack[undoStack.length - 1] === g0) undoApply(); }, recs.length > 1 ? 'Supprimer les enregistrements' : 'Supprimer l\'enregistrement');
+    ask('Annuler va supprimer ' + (recs.length > 1 ? 'les enregistrements ' : 'l\'enregistrement ') + recs.map(r => '« ' + (clean(r.title || '') || 'Sans titre') + ' »').join(', ') + '. Il restera 20 jours dans la corbeille.', () => { if (undoStack[undoStack.length - 1] === g0) undoApply(); }, recs.length > 1 ? 'Supprimer les enregistrements' : 'Supprimer l\'enregistrement');
     return;
   }
   undoApply();
@@ -820,7 +821,7 @@ function undoApply() {
   // la vue affichée pointait peut-être vers un élément recréé
   for (const t of nav) if (idMap[t.id]) t.id = idMap[t.id];
   for (const t of nav) if (t.item && idMap[t.item]) t.item = idMap[t.item];
-  toast('Annulé : ' + undoLabel(g).toLowerCase() + (g.ops.some(x => x.op === 'remove' && (x.kind === 'set' || x.kind === 'rec')) ? ' (les enregistrements supprimés ne reviennent pas)' : ''));
+  toast('Annulé : ' + undoLabel(g).toLowerCase() + (g.ops.some(x => x.op === 'remove' && (x.kind === 'set' || x.kind === 'rec')) ? ' (les enregistrements supprimés sont dans la corbeille : Réglages › Corbeille)' : ''));
   try { navigator.vibrate && navigator.vibrate(10); } catch (e) {}
   refreshUI(true); undoUI();
 }
@@ -907,7 +908,7 @@ function remove(kind, o) {
   undoRecord('remove', kind, o);
   o.deleted = true; o.dirty = true; o.seq = (o.seq || 0) + 1;
   if (MEM[kind]) MEM[kind].delete(o.id);
-  if (kind === 'rec') { delAudio(o.id); if (user && (!o.owner || o.owner === user.id)) cloudRemove([o.id]); }
+  if (kind === 'rec') laterDelAudio(o.id); // gardé 20 jours (corbeille), puis effacé
   storeLocal(kind, o);
 }
 // ---------- Stockage des enregistrements : Cloudflare R2 (10 Go gratuits, écoutes gratuites)
@@ -933,9 +934,67 @@ function cloudRemove(ids) {
   r2On().then(on => { if (on) for (const id of ids) r2Call({ op: 'delete', id }).catch(() => {}); });
 }
 async function removeNote(n, recIds) {
-  for (const id of recIds) await delAudio(id);
-  cloudRemove(recIds);
+  for (const id of recIds) laterDelAudio(id);
   remove('note', n);
+}
+// ---------- Corbeille (20 jours) ----------
+// Ce qui est supprimé reste récupérable 20 jours (Réglages › Corbeille). Les fichiers audio
+// restent donc sur l'appareil et dans le cloud pendant ce temps ; ensuite ils sont effacés
+// (sur le serveur par la purge de la corbeille, ici par cleanAudioLater).
+const TRASH_DAYS = 20, DAY = 86400000;
+function laterDelAudio(id, cloud) {
+  let l = []; try { l = JSON.parse(pref('audioLater', '[]')); } catch (e) {}
+  if (!l.some(x => x.id === id)) l.push({ id, at: Date.now(), cloud: !!cloud });
+  setPref('audioLater', JSON.stringify(l.slice(-500)));
+}
+async function cleanAudioLater() {
+  let l = []; try { l = JSON.parse(pref('audioLater', '[]')); } catch (e) {}
+  if (!l.length) return;
+  const used = new Set(recDocs.keys());
+  for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) used.add(id);
+  const keep = [];
+  for (const x of l) {
+    if (used.has(x.id)) continue; // revenu (annulation, corbeille) : on le garde
+    if (Date.now() - x.at < TRASH_DAYS * DAY) { keep.push(x); continue; }
+    await delAudio(x.id);
+    if (x.cloud) cloudRemove([x.id]);
+  }
+  setPref('audioLater', JSON.stringify(keep));
+}
+// Une fois par jour : on vide ce qui est dans la corbeille depuis plus de 20 jours
+async function purgeTrash() {
+  if (!sb || !user || Date.now() - +pref('lastPurge', '0') < DAY) return;
+  setPref('lastPurge', String(Date.now()));
+  cleanAudioLater().catch(() => {});
+  try { if (await r2On()) await r2Call({ op: 'purge' }); } catch (e) { console.warn('corbeille', e); }
+}
+const TRASH_KIND = { set: 'Set', song: 'Chant', item: 'Chant du set', rec: 'Enregistrement', note: 'Note' };
+async function trashSheet() {
+  const sh = sheet('<p>Corbeille</p><small>Ce qui a été supprimé reste ici ' + TRASH_DAYS + ' jours, puis est effacé pour de bon. Les responsables d\'équipe voient aussi ce que les membres ont supprimé.</small><div class="trash"><em>Chargement…</em></div><button class="cancel">Fermer</button>');
+  const box = sh.querySelector('.trash');
+  const draw = async () => {
+    const { data, error } = await sb.rpc('trash_list');
+    if (error) { html(box, '<em>Corbeille indisponible : ' + esc(errText(error)) + '</em>'); return; }
+    const all = data || [], byId = new Map(all.map(x => [x.id, x]));
+    // un chant du set ou un enregistrement supprimé avec son set / son chant : on n'affiche que le parent
+    const list = all.filter(x => { const p = byId.get((x.data || {}).setId || (x.data || {}).parentId); return !(p && Math.abs(p.at - x.at) < 15000); });
+    const name = x => { const d = x.data || {}; return clean(d.name || d.title || (songs.get(d.songId) || {}).title || d.text || '') || 'Sans titre'; };
+    html(box, list.length ? list.map(x => {
+      const left = Math.max(1, TRASH_DAYS - Math.floor((Date.now() - x.at) / DAY)), d = new Date(x.at);
+      const kids = all.filter(y => y !== x && [(y.data || {}).setId, (y.data || {}).parentId].includes(x.id)).length;
+      return `<div class="trow"><div><small>${TRASH_KIND[x.kind] || x.kind}${x.team_name ? ' · ' + esc(x.team_name) : ''}</small><b>${esc(name(x))}</b><small>${kids ? kids + ' élément' + (kids > 1 ? 's' : '') + ' avec · ' : ''}supprimé ${x.mine ? 'par toi' : x.by ? 'par ' + esc(x.by) : ''} le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} · encore ${left} j</small></div><button type="button" class="ok rst" data-id="${esc(x.id)}">Restaurer</button></div>`;
+    }).join('') : '<em>La corbeille est vide.</em>');
+  };
+  box.addEventListener('click', async e => {
+    const b = e.target.closest('.rst'); if (!b) return;
+    b.disabled = true; b.textContent = '…';
+    const { data, error } = await sb.rpc('restore_doc', { p_id: b.dataset.id });
+    if (error) { toast('Impossible de restaurer : ' + errText(error)); b.disabled = false; b.textContent = 'Restaurer'; return; }
+    await sync(); refreshUI(true);
+    toast('Restauré' + (data && data.restored > 1 ? ' (' + data.restored + ' éléments)' : '') + ' ✓');
+    draw();
+  });
+  draw();
 }
 
 // ---------- Réception d'un document du serveur ----------
@@ -979,7 +1038,7 @@ async function applyRow(row) {
   if (o && o.ver >= row.updated && !(row.deleted && !o.deleted)) return false; // déjà à jour
   const r = normalize(row);
   if (r.deleted) {
-    if (o) for (const id of kind === 'rec' ? [o.id] : kind === 'note' ? recIdsOf(o.html) : []) delAudio(id);
+    if (o) for (const id of kind === 'rec' ? [o.id] : kind === 'note' ? recIdsOf(o.html) : []) laterDelAudio(id);
     if (MEM[kind]) MEM[kind].delete(row.id);
     pend.delete(kind + ':' + row.id);
     await del(st, row.id);
@@ -1186,7 +1245,7 @@ function sync(full) {
   // (ex. on vient de rejoindre une équipe : il faut récupérer tous ses documents)
   if (syncing) { if (full) wantFull = true; return syncing.then(() => { if (wantFull) { wantFull = false; return sync(true); } }); }
   audioErr = '';
-  syncing = (async () => { await push(); await pull(full); await push(); await fetchMissingAudio(); lastSync = Date.now(); syncErr = ''; })()
+  syncing = (async () => { await push(); await pull(full); await push(); await fetchMissingAudio(); lastSync = Date.now(); syncErr = ''; purgeTrash(); })()
     .catch(e => { syncErr = errText(e); console.warn('sync', e); })
     .finally(() => { syncing = null; syncUI(); });
   syncUI();
@@ -1293,7 +1352,7 @@ function cloudSheet() {
   if (!sb) {
     s.innerHTML = '<div><p>Synchronisation</p><small>' + (SB_URL ? 'Service de synchronisation injoignable. Vérifie ta connexion Internet.' : 'La synchronisation n\'est pas encore configurée.') + '</small><button class="cancel">Fermer</button></div>';
   } else if (user) {
-    s.innerHTML = '<div><p>Synchronisation</p><small class="who"></small><small class="st"></small><div class="usage"><small>Espace utilisé (offre gratuite)</small><div class="ubox"><em>Calcul…</em></div></div><button class="alt adminbtn hidden">⚙︎ Administration de l\'app</button><button class="ok now">Synchroniser maintenant</button><button class="alt out">Se déconnecter</button><button class="cancel">Fermer</button></div>';
+    s.innerHTML = '<div><p>Synchronisation</p><small class="who"></small><small class="st"></small><div class="usage"><small>Espace utilisé (offre gratuite)</small><div class="ubox"><em>Calcul…</em></div></div><button class="alt trashbtn">Corbeille</button><button class="alt adminbtn hidden">⚙︎ Administration de l\'app</button><button class="ok now">Synchroniser maintenant</button><button class="alt out">Se déconnecter</button><button class="cancel">Fermer</button></div>';
     s.querySelector('.who').textContent = 'Connecté : ' + user.email;
     s.querySelector('.st').textContent = (syncErr ? 'Erreur : ' + syncErr : lastSync ? 'Dernière synchro : ' + new Date(lastSync).toLocaleString('fr-FR') : '') + (audioErr ? ' — Audio non transféré (réessai automatique) : ' + audioErr : '');
   } else {
@@ -1303,6 +1362,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole.</small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
+  if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
   if (user && isAdmin && s.querySelector('.adminbtn')) { const ab = s.querySelector('.adminbtn'); ab.classList.remove('hidden'); ab.onclick = () => { s.remove(); adminSheet(); }; }
   const markIco = () => {
     s.querySelectorAll('[data-ico]').forEach(x => x.classList.toggle('on', x.dataset.ico === appIcon()));
@@ -1329,7 +1389,7 @@ function cloudSheet() {
     const b = e.target.closest('button');
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
-    if (b.classList.contains('adminbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
+    if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
     if (b.dataset.n) { notation = b.dataset.n; setPref('notation', notation); markN(); render(); return; }
     if (b.dataset.rq) { setPref('recMode', b.dataset.rq); markN(); toast(b.dataset.rq === 'music' ? 'Son naturel : idéal pour la musique' : 'Anti-bruit : idéal pour la voix parlée'); return; }

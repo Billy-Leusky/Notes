@@ -1113,3 +1113,11 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .sheet .rhwho button{height:34px;margin:0;font-size:14px}
 .rhst.me{background:color-mix(in srgb,var(--acc) 10%,var(--fill2))}
 .rhst .rhmp{margin-top:6px}
+/* corbeille */
+.trash{display:flex;flex-direction:column;gap:8px;margin:10px 0;max-height:55vh;overflow:auto}
+.trash>em{color:var(--mute);text-align:center;padding:14px 0;font-style:normal}
+.trow{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--fill2)}
+.trow>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.trow b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow small{color:var(--mute);font-size:12px}
+.sheet .trow .rst{width:auto;height:36px;margin:0;padding:0 14px;font-size:14px;flex:none}

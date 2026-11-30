@@ -306,3 +306,14 @@ create index if not exists docs_item_set_idx on public.docs ((data->>'setId')) w
 -- public.admin_delete_user(uuid). Les documents personnels des autres comptes restent privés.
 -- Ajouter un administrateur :  insert into private.app_admins (user_id) values ('<uuid>');
 -- =====================================================================
+
+-- ===================================================================================
+-- Corbeille (20 jours) : on note quand et par qui un document est supprimé ; il reste
+-- restaurable 20 jours (trash_list / restore_doc), puis la fonction audio-url (op « purge »)
+-- l'efface pour de bon avec ses fichiers audio.
+-- ===================================================================================
+alter table public.docs add column if not exists deleted_at bigint, add column if not exists deleted_by uuid;
+create index if not exists docs_trash_idx on public.docs (deleted_at) where deleted;
+-- (cas_doc remplit deleted_at / deleted_by à la suppression ; voir la migration
+--  « corbeille_20_jours » du projet pour les fonctions can_restore, trash_list, restore_doc,
+--  purge_trash et purge_trash_service.)
