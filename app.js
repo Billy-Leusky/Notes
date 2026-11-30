@@ -1943,7 +1943,7 @@ function hScrollable(el, stop) {
 // glisse comme un carrousel : l'ancienne sort d'un côté, la nouvelle entre de l'autre.
 const EASE_OUT = 'cubic-bezier(.22,.9,.24,1)';
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-function swipeNav(zone, decide, el, ok = () => true) {
+function swipeNav(zone, decide, el, ok = () => true, skip = SWIPE_SKIP) {
   let g = null, busy = false;
   const W = () => innerWidth || 390;
   const style = (v, tr, x, extra = {}) => { if (!v) return; v.style.transition = tr; v.style.transform = x == null ? '' : `translate3d(${x}px,0,0)`; Object.assign(v.style, extra); };
@@ -1964,7 +1964,7 @@ function swipeNav(zone, decide, el, ok = () => true) {
     g = null;
     if (busy || e.touches.length !== 1 || !ok() || document.body.classList.contains('nosel')) return;
     const t = e.touches[0], edge = t.clientX < 28;
-    if (!edge && (e.target.closest(SWIPE_SKIP) || hScrollable(e.target, zone))) return;
+    if (!edge && (e.target.closest(skip) || hScrollable(e.target, zone))) return;
     g = { x: t.clientX, y: t.clientY, t: Date.now(), edge, lock: 0, dx: 0, lx: t.clientX, lt: Date.now(), vx: 0 };
   }, { passive: true });
   zone.addEventListener('touchmove', e => {
@@ -1977,7 +1977,7 @@ function swipeNav(zone, decide, el, ok = () => true) {
       g.v = el(); g.lock = 1; g.dir = Math.sign(dx); g.dec = decide(dx, g.edge) || null;
       if (g.v) g.v.style.willChange = 'transform';
     }
-    if (window.getSelection && String(getSelection()).length) { cancel(); return; }
+    if (window.getSelection && String(getSelection()).length && !(document.activeElement && document.activeElement.matches('input,textarea'))) { cancel(); return; }
     // changement de sens : on réévalue l'action (retour ↔ chant suivant)
     if (Math.sign(dx) && Math.sign(dx) !== g.dir) { hidePeek(g.dec); g.peekOn = false; const v = g.v; if (v) { v.style.zIndex = ''; v.style.boxShadow = ''; } g.dir = Math.sign(dx); g.dec = decide(dx, g.edge) || null; }
     const now = Date.now(); g.vx = (t.clientX - g.lx) / Math.max(1, now - g.lt); g.lx = t.clientX; g.lt = now;
@@ -1995,6 +1995,9 @@ function swipeNav(zone, decide, el, ok = () => true) {
   }
   zone.addEventListener('touchend', () => {
     if (!g || !g.lock) { g = null; return; }
+    // un balayage n'est pas un toucher : on ignore le « clic » qui peut suivre (bouton, titre repliable…)
+    const block = e => { if (!e.isTrusted) return; e.preventDefault(); e.stopPropagation(); };
+    addEventListener('click', block, true); setTimeout(() => removeEventListener('click', block, true), 350);
     const dx = g.dx, d = g.dec, w = W();
     const flick = Math.abs(g.vx) > 0.45 && Math.sign(g.vx) === Math.sign(dx);
     if (!d || !(Math.abs(dx) > w * 0.33 || (flick && Math.abs(dx) > 30))) { cancel(); return; }
@@ -3599,8 +3602,10 @@ function rehearsal(set) {
   // balayer la fenêtre : chant suivant / précédent
   swipeNav(sh.firstElementChild, dx => {
     const b = sh.querySelector(dx < 0 ? '.rnext' : '.rprev');
-    return b && !b.disabled && sh === [...document.querySelectorAll('.sheet')].pop() ? { run: () => b.click() } : null;
-  }, () => sh.firstElementChild);
+    return b && !b.disabled && sh === [...document.querySelectorAll('.sheet')].pop() ? { run: () => { if (document.activeElement && sh.contains(document.activeElement)) document.activeElement.blur(); b.click(); } } : null;
+  }, () => sh.firstElementChild, () => true,
+  // ici on peut aussi balayer depuis la note et la structure (seules les barres de lecture sont exclues)
+  '.wkbar,.abar,.rhbar,.dragging,.nodrag,.noswipe,input[type=range],input[type=checkbox]');
   // le bouton suit l'état de l'enregistrement (aussi s'il est arrêté depuis la carte d'enregistrement)
   const recWatch = setInterval(() => { if (!sh.isConnected) { clearInterval(recWatch); return; } draw(); }, 500);
   load(false);
