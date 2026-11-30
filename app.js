@@ -1938,41 +1938,95 @@ function hScrollable(el, stop) {
   }
   return false;
 }
-// Attache le geste à une zone. decide(dx, edge) renvoie l'action à lancer (ou rien) ; el() = ce qui suit le doigt.
+// Attache le geste à une zone. decide(dx, edge) renvoie { run, peek } (ou rien) : run = l'action ;
+// peek = l'écran qui apparaît dessous pendant un retour (comme sur iPhone). Sans peek, la page
+// glisse comme un carrousel : l'ancienne sort d'un côté, la nouvelle entre de l'autre.
+const EASE_OUT = 'cubic-bezier(.22,.9,.24,1)';
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function swipeNav(zone, decide, el, ok = () => true) {
-  let g = null;
+  let g = null, busy = false;
+  const W = () => innerWidth || 390;
+  const style = (v, tr, x, extra = {}) => { if (!v) return; v.style.transition = tr; v.style.transform = x == null ? '' : `translate3d(${x}px,0,0)`; Object.assign(v.style, extra); };
+  const clear = v => { if (!v) return; for (const k of ['transition', 'transform', 'opacity', 'boxShadow', 'zIndex', 'background', 'filter', 'willChange']) v.style[k] = ''; v.classList.remove('peeking'); };
+  function paint(dx) {
+    const v = g.v; if (!v) return;
+    const d = g.dec, w = W();
+    if (!d) { style(v, 'none', dx * 0.18); return; } // rien de ce côté : la page résiste
+    if (d.peek) {
+      const x = Math.max(0, dx), f = Math.min(1, x / w);
+      if (!g.peekOn) { g.peekOn = true; d.peek.classList.remove('hidden'); d.peek.classList.add('peeking'); d.peek.style.zIndex = '0'; v.style.zIndex = '2'; v.style.background = 'var(--bg)'; }
+      style(v, 'none', x, { boxShadow: '-10px 0 28px rgba(0,0,0,' + (0.22 * (1 - f)).toFixed(3) + ')' });
+      style(d.peek, 'none', -0.3 * w * (1 - f), { filter: 'brightness(' + (0.86 + 0.14 * f).toFixed(3) + ')' });
+    } else style(v, 'none', dx, { opacity: String(1 - Math.min(0.4, Math.abs(dx) / w * 0.6)) });
+  }
+  function hidePeek(d) { if (d && d.peek && g && g.peekOn) { d.peek.classList.add('hidden'); clear(d.peek); } }
   zone.addEventListener('touchstart', e => {
     g = null;
-    if (e.touches.length !== 1 || !ok() || document.body.classList.contains('nosel')) return;
+    if (busy || e.touches.length !== 1 || !ok() || document.body.classList.contains('nosel')) return;
     const t = e.touches[0], edge = t.clientX < 28;
     if (!edge && (e.target.closest(SWIPE_SKIP) || hScrollable(e.target, zone))) return;
-    g = { x: t.clientX, y: t.clientY, t: Date.now(), edge, lock: 0, dx: 0 };
+    g = { x: t.clientX, y: t.clientY, t: Date.now(), edge, lock: 0, dx: 0, lx: t.clientX, lt: Date.now(), vx: 0 };
   }, { passive: true });
   zone.addEventListener('touchmove', e => {
     if (!g) return;
-    if (document.body.classList.contains('nosel')) { if (g.lock) reset(); g = null; return; } // glisser-déposer en cours
+    if (document.body.classList.contains('nosel')) { cancel(); return; } // glisser-déposer en cours
     const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
     if (!g.lock) {
-      if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { g = null; return; } // défilement vertical
-      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4) { g.lock = 1; g.act = (d => decide(d, g.edge)); }
-      else return;
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { g = null; return; } // défilement vertical
+      if (!(Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.4)) return;
+      g.v = el(); g.lock = 1; g.dir = Math.sign(dx); g.dec = decide(dx, g.edge) || null;
+      if (g.v) g.v.style.willChange = 'transform';
     }
-    if (window.getSelection && String(getSelection()).length) { reset(); g = null; return; }
-    g.dx = dx;
-    const v = el(), can = !!g.act(dx);
-    if (v) { v.style.transition = 'none'; v.style.transform = `translateX(${can ? dx * 0.45 : dx * 0.12}px)`; v.style.opacity = can ? String(1 - Math.min(0.35, Math.abs(dx) / 900)) : ''; }
+    if (window.getSelection && String(getSelection()).length) { cancel(); return; }
+    // changement de sens : on réévalue l'action (retour ↔ chant suivant)
+    if (Math.sign(dx) && Math.sign(dx) !== g.dir) { hidePeek(g.dec); g.peekOn = false; const v = g.v; if (v) { v.style.zIndex = ''; v.style.boxShadow = ''; } g.dir = Math.sign(dx); g.dec = decide(dx, g.edge) || null; }
+    const now = Date.now(); g.vx = (t.clientX - g.lx) / Math.max(1, now - g.lt); g.lx = t.clientX; g.lt = now;
+    g.dx = dx; paint(dx);
   }, { passive: true });
-  const reset = (anim = true) => { const v = el(); if (!v) return; v.style.transition = anim ? 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s' : 'none'; v.style.transform = ''; v.style.opacity = ''; setTimeout(() => { v.style.transition = ''; }, 240); };
+  function cancel() {
+    if (!g) return;
+    const v = g.v, d = g.dec, peekOn = g.peekOn; g = null;
+    if (!v) return;
+    const tr = `transform .3s ${EASE_OUT}, opacity .3s, box-shadow .3s, filter .3s`;
+    style(v, tr, 0, { opacity: '', boxShadow: '0 0 0 rgba(0,0,0,0)' });
+    if (d && d.peek && peekOn) style(d.peek, tr, -0.3 * W(), { filter: 'brightness(.86)' });
+    busy = true;
+    setTimeout(() => { clear(v); if (d && d.peek && peekOn) { d.peek.classList.add('hidden'); clear(d.peek); } busy = false; }, 310);
+  }
   zone.addEventListener('touchend', () => {
     if (!g || !g.lock) { g = null; return; }
-    const dx = g.dx, fast = Math.abs(dx) / Math.max(1, Date.now() - g.t) > 0.5, act = g.act(dx); g = null;
-    if (act && (Math.abs(dx) > 80 || (fast && Math.abs(dx) > 40))) {
-      const v = el(); reset(false);
-      haptic(); act();
-      const nv = el(); if (nv) { nv.classList.remove('swin-l', 'swin-r'); void nv.offsetWidth; nv.classList.add(dx < 0 ? 'swin-l' : 'swin-r'); setTimeout(() => nv.classList.remove('swin-l', 'swin-r'), 300); }
-    } else reset();
+    const dx = g.dx, d = g.dec, w = W();
+    const flick = Math.abs(g.vx) > 0.45 && Math.sign(g.vx) === Math.sign(dx);
+    if (!d || !(Math.abs(dx) > w * 0.33 || (flick && Math.abs(dx) > 30))) { cancel(); return; }
+    const v = g.v, peekOn = g.peekOn; g = null; busy = true;
+    if (!v) { busy = false; d.run(); return; }
+    haptic();
+    // durée selon la vitesse du geste : un geste rapide finit vite
+    const ms = reduceMotion() ? 0 : Math.round(Math.max(170, Math.min(300, (w - Math.abs(dx)) / Math.max(1.2, Math.abs(flick ? 1.6 : 1.2))))), tr = `transform ${ms}ms ${EASE_OUT}, opacity ${ms}ms, box-shadow ${ms}ms, filter ${ms}ms`;
+    if (d.peek) {
+      if (!peekOn) paint(1);
+      style(v, tr, w, { boxShadow: '-10px 0 28px rgba(0,0,0,0)' });
+      style(d.peek, tr, 0, { filter: 'brightness(1)' });
+      setTimeout(async () => {
+        clear(v); v.classList.add('noanim'); clear(d.peek); d.peek.classList.add('noanim');
+        await d.run();
+        setTimeout(() => { v.classList.remove('noanim'); d.peek.classList.remove('noanim'); busy = false; }, 60);
+      }, ms);
+    } else {
+      const out = dx < 0 ? -w : w;
+      style(v, tr, out, { opacity: '0.3' });
+      setTimeout(async () => {
+        const v0 = v; style(v0, 'none', null, { opacity: '' });
+        await d.run();
+        const nv = el() || v0;
+        style(nv, 'none', -out * 0.6, { opacity: '0.3' }); void nv.offsetWidth;
+        const ms2 = reduceMotion() ? 0 : 260;
+        style(nv, `transform ${ms2}ms ${EASE_OUT}, opacity ${ms2}ms`, 0, { opacity: '1' });
+        setTimeout(() => { clear(nv); if (nv !== v0) clear(v0); busy = false; }, ms2 + 20);
+      }, ms);
+    }
   }, { passive: true });
-  zone.addEventListener('touchcancel', () => { if (g && g.lock) reset(); g = null; }, { passive: true });
+  zone.addEventListener('touchcancel', cancel, { passive: true });
 }
 const TABS = ['sets', 'songs', 'notes'];
 const curView = () => VIEWS.find(v => !$('#' + v).classList.contains('hidden'));
@@ -1989,16 +2043,18 @@ function siblingItem(dir) {
     toast((j + 1) + ' / ' + its.length + ' · ' + itemTitle(nx));
   };
 }
-swipeNav(document.querySelector('main') || document.body, (dx, edge) => {
+swipeNav(document.body, (dx, edge) => {
   const v = curView();
   if (!v || v === 'stage' || v === 'shared') return null;
   if (v === 'list') {
     const i = TABS.indexOf(tab) + (dx < 0 ? 1 : -1);
-    return i >= 0 && i < TABS.length ? () => document.querySelector(`.tabs [data-tab="${TABS[i]}"]`).click() : null;
+    return i >= 0 && i < TABS.length ? { run: () => document.querySelector(`.tabs [data-tab="${TABS[i]}"]`).click() } : null;
   }
-  if (v === 'editor') return dx > 0 ? () => $('#back').click() : null;
-  if ((v === 'item' || v === 'chords') && !edge) { const s = siblingItem(dx < 0 ? 1 : -1); if (s) return s; }
-  return dx > 0 ? () => goBack() : null;
+  if (dx > 0 && v === 'editor') return { run: () => $('#back').click(), peek: $('#list') };
+  if ((v === 'item' || v === 'chords') && !edge) { const s = siblingItem(dx < 0 ? 1 : -1); if (s) return { run: s }; }
+  if (dx <= 0 || v === 'editor') return null;
+  const pv = (nav[nav.length - 2] || {}).v || 'list';
+  return { run: () => goBack(), peek: pv !== v ? $('#' + pv) : null };
 }, () => { const v = curView(); return v ? $('#' + v) : null; }, () => !document.querySelector('.sheet'));
 // Bouton retour du téléphone (Android, navigateur) : une entrée « garde » dans l'historique
 // intercepte le retour ; on ferme alors la fenêtre ouverte ou on revient à l'écran précédent.
@@ -3543,7 +3599,7 @@ function rehearsal(set) {
   // balayer la fenêtre : chant suivant / précédent
   swipeNav(sh.firstElementChild, dx => {
     const b = sh.querySelector(dx < 0 ? '.rnext' : '.rprev');
-    return b && !b.disabled && sh === [...document.querySelectorAll('.sheet')].pop() ? () => b.click() : null;
+    return b && !b.disabled && sh === [...document.querySelectorAll('.sheet')].pop() ? { run: () => b.click() } : null;
   }, () => sh.firstElementChild);
   // le bouton suit l'état de l'enregistrement (aussi s'il est arrêté depuis la carte d'enregistrement)
   const recWatch = setInterval(() => { if (!sh.isConnected) { clearInterval(recWatch); return; } draw(); }, 500);
