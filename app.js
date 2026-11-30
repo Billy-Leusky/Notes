@@ -4186,10 +4186,18 @@ const isHeading = line => /^\s*(\d+\s*(er|ere|re|e|ème|eme|nd|rd|th|st)?\s+)?(i
 function parseChordPro(text) {
   const meta = {}, sections = [];
   let sec = null, verseN = 0, raw = false, at = -1;
-  const open = (name, env) => {
+  const open = (name, env, own) => {
+    // « {c: Refrain} » suivi aussitôt de « {start_of_chorus} » : c'est une seule partie (le titre
+    // annonce le bloc). On fusionne au lieu de compter deux parties (R×2, C1 C2…).
+    const prev = sections[sections.length - 1];
+    if (env && prev && prev === sec && !prev.env && prev.label && !prev.lines.some(x => x.type !== 'blank')) {
+      sections.pop(); if (prev.autoN) verseN--; // le numéro de couplet donné au titre est rendu
+      if (!own) name = prev.name;
+    }
     const so = sectionOf(name, env);
-    if (so && so.t === 'C' && !so.n) so.n = ++verseN; else if (so && so.t === 'C') verseN = so.n;
-    sec = { label: so ? so.t + (so.n || '') : null, name: name || '', lines: [], at };
+    let autoN = false;
+    if (so && so.t === 'C' && !so.n) { so.n = ++verseN; autoN = true; } else if (so && so.t === 'C') verseN = so.n;
+    sec = { label: so ? so.t + (so.n || '') : null, name: name || '', lines: [], at, env: env || '', autoN };
     sections.push(sec);
   };
   const push = l => { if (!sec) { sec = { label: null, name: '', lines: [] }; sections.push(sec); } sec.lines.push(l); };
@@ -4211,7 +4219,7 @@ function parseChordPro(text) {
       else if (k === 'tempo') meta.tempo = v;
       else if (k === 'time') meta.time = v;
       else if (k === 'capo') meta.capo = v;
-      else if (/^(start_of_|so)(verse|chorus|bridge|v|c|b)$/.test(k)) { const env = { v: 'verse', c: 'chorus', b: 'bridge' }[k.replace(/^(start_of_|so)/, '')] || k.replace(/^(start_of_|so)/, ''); open(v || { verse: 'Couplet', chorus: 'Refrain', bridge: 'Pont' }[env], env); }
+      else if (/^(start_of_|so)(verse|chorus|bridge|v|c|b)$/.test(k)) { const env = { v: 'verse', c: 'chorus', b: 'bridge' }[k.replace(/^(start_of_|so)/, '')] || k.replace(/^(start_of_|so)/, ''); open(v || { verse: 'Couplet', chorus: 'Refrain', bridge: 'Pont' }[env], env, !!v); }
       else if (/^(start_of_|so)(tab|t)$/.test(k)) raw = true;
       else if (/^(start_of_|so)(grid|g)$/.test(k)) raw = 'grid';
       else if (/^(end_of_|eo)(tab|grid|t|g)$/.test(k)) raw = false;
