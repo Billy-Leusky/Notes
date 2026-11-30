@@ -297,3 +297,12 @@ grant execute on function public.shared_set(text) to anon, authenticated;
 -- Index partiels : lien de lecture (jeton) et chants d'un set
 create index if not exists docs_share_token_idx on public.docs ((data->>'shareToken')) where kind = 'set' and data ? 'shareToken';
 create index if not exists docs_item_set_idx on public.docs ((data->>'setId')) where kind = 'item';
+
+-- =====================================================================
+-- Administrateur de l'application (voir la migration « app_admin ») :
+-- table private.app_admins, private.is_app_admin(), my_team_ids / my_admin_team_ids
+-- étendues à toutes les équipes pour l'administrateur, renew_team_code et set_member_role
+-- ouverts à l'administrateur, public.am_i_admin(), public.admin_overview(),
+-- public.admin_delete_user(uuid). Les documents personnels des autres comptes restent privés.
+-- Ajouter un administrateur :  insert into private.app_admins (user_id) values ('<uuid>');
+-- =====================================================================

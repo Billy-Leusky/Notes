@@ -1257,12 +1257,43 @@ function applyIcon() {
   document.documentElement.style.setProperty('--appico', 'url(icon-' + n + '-180.png)'); // petite icône dans l'en-tête
 }
 applyIcon();
+// ---------- Administration de l'app (réservé à l'administrateur) ----------
+const dAgo = iso => { if (!iso) return 'jamais'; const d = new Date(iso), days = Math.floor((Date.now() - d) / 864e5); return days < 1 ? 'aujourd\'hui' : days < 2 ? 'hier' : days < 31 ? 'il y a ' + days + ' j' : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }); };
+async function adminSheet() {
+  const sh = sheet('<p>Administration de l\'app</p><div class="adm"><p class="empty-st">Chargement…</p></div><button class="cancel">Fermer</button>');
+  const box = sh.querySelector('.adm');
+  const load = async () => {
+    const { data, error } = await sb.rpc('admin_overview');
+    if (error || !data) { html(box, '<p class="empty-st">Impossible de charger : ' + esc((error && error.message) || 'erreur') + '</p>'); return; }
+    const d = typeof data === 'string' ? JSON.parse(data) : data, c = d.counts;
+    let r2 = null; if (await r2On()) { try { r2 = await r2Call({ op: 'usage' }); } catch (e) {} }
+    html(box, `<div class="admstats">${[['Comptes', c.users], ['Équipes', c.teams], ['Chants', c.songs], ['Sets', c.sets], ['Enregistrements', c.recs], ['Notes', c.notes]].map(([l, n]) => `<div><b>${n}</b><span>${l}</span></div>`).join('')}</div>`
+      + `<small>Espace</small><div class="admspace"><span>Données : <b>${mo(c.db)}</b> / 500 Mo</span><span>Audio Supabase : <b>${mo(c.audio)}</b> / 1 Go</span>${r2 && !r2.error ? `<span>Audio Cloudflare : <b>${mo(r2.bytes)}</b> / 10 Go</span>` : ''}</div>`
+      + `<small>Équipes (${d.teams.length})</small><div class="admlist">${d.teams.map(t => `<button class="admrow" data-team="${esc(t.id)}"><span><b>${esc(t.name)}</b><em>${t.members} membre${t.members > 1 ? 's' : ''} · ${t.songs} chants · ${t.sets} sets · code ${esc(t.code)}${t.admins ? '' : ' · ⚠ aucun responsable'}</em></span><i>›</i></button>`).join('') || '<p class="empty-st">Aucune équipe.</p>'}</div>`
+      + `<small>Comptes (${d.users.length})</small><div class="admlist">${d.users.map(u => `<div class="admrow acc"><span><b>${esc(u.email || '(sans e-mail)')}${u.id === user.id ? ' (toi)' : ''}${u.admin ? ' · administrateur' : ''}</b><em>Inscrit ${dAgo(u.created)} · dernière connexion ${dAgo(u.last)} · ${u.docs} document${u.docs > 1 ? 's' : ''}${u.teams.length ? ' · ' + u.teams.map(t => esc(t.name) + (t.role === 'admin' ? ' (resp.)' : '')).join(', ') : ''}</em></span>${u.id === user.id || u.admin ? '' : `<button class="admdel" data-del="${esc(u.id)}" data-mail="${esc(u.email || '')}">Supprimer</button>`}</div>`).join('')}</div>`);
+  };
+  box.addEventListener('click', e => {
+    const tb = e.target.closest('[data-team]');
+    if (tb) { if (teamOf(tb.dataset.team)) { sh.remove(); manageTeam(tb.dataset.team); } else { toast('Équipe pas encore chargée : réessaie dans un instant.'); loadTeams(true); } return; }
+    const del = e.target.closest('[data-del]'); if (!del) return;
+    const mail = del.dataset.mail || 'ce compte';
+    // double confirmation : la suppression d'un compte est définitive
+    ask('Supprimer le compte ' + mail + ' ? Ses chants, sets et enregistrements d\'équipe sont gardés ; ses documents personnels et ses notes sont supprimés.', () => {
+      ask('Confirmer la suppression définitive de ' + mail + ' ?', async () => {
+        const { error } = await sb.rpc('admin_delete_user', { p_user: del.dataset.del });
+        if (error) { toast('Erreur : ' + error.message); return; }
+        toast('Compte supprimé.'); await loadTeams(true); load();
+      }, 'Supprimer définitivement');
+    }, 'Continuer');
+  });
+  load();
+}
 function cloudSheet() {
   const s = document.createElement('div'); s.className = 'sheet';
   if (!sb) {
     s.innerHTML = '<div><p>Synchronisation</p><small>' + (SB_URL ? 'Service de synchronisation injoignable. Vérifie ta connexion Internet.' : 'La synchronisation n\'est pas encore configurée.') + '</small><button class="cancel">Fermer</button></div>';
   } else if (user) {
-    s.innerHTML = '<div><p>Synchronisation</p><small class="who"></small><small class="st"></small><div class="usage"><small>Espace utilisé (offre gratuite)</small><div class="ubox"><em>Calcul…</em></div></div><button class="ok now">Synchroniser maintenant</button><button class="alt out">Se déconnecter</button><button class="cancel">Fermer</button></div>';
+    s.innerHTML = '<div><p>Synchronisation</p><small class="who"></small><small class="st"></small><div class="usage"><small>Espace utilisé (offre gratuite)</small><div class="ubox"><em>Calcul…</em></div></div><button class="alt adminbtn hidden">⚙︎ Administration de l\'app</button><button class="ok now">Synchroniser maintenant</button><button class="alt out">Se déconnecter</button><button class="cancel">Fermer</button></div>';
     s.querySelector('.who').textContent = 'Connecté : ' + user.email;
     s.querySelector('.st').textContent = (syncErr ? 'Erreur : ' + syncErr : lastSync ? 'Dernière synchro : ' + new Date(lastSync).toLocaleString('fr-FR') : '') + (audioErr ? ' — Audio non transféré (réessai automatique) : ' + audioErr : '');
   } else {
@@ -1272,6 +1303,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole.</small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
+  if (user && isAdmin && s.querySelector('.adminbtn')) { const ab = s.querySelector('.adminbtn'); ab.classList.remove('hidden'); ab.onclick = () => { s.remove(); adminSheet(); }; }
   const markIco = () => {
     s.querySelectorAll('[data-ico]').forEach(x => x.classList.toggle('on', x.dataset.ico === appIcon()));
     s.querySelector('.icohelp').textContent = installed()
@@ -1297,6 +1329,7 @@ function cloudSheet() {
     const b = e.target.closest('button');
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
+    if (b.classList.contains('adminbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
     if (b.dataset.n) { notation = b.dataset.n; setPref('notation', notation); markN(); render(); return; }
     if (b.dataset.rq) { setPref('recMode', b.dataset.rq); markN(); toast(b.dataset.rq === 'music' ? 'Son naturel : idéal pour la musique' : 'Anti-bruit : idéal pour la voix parlée'); return; }
@@ -1591,7 +1624,7 @@ function modLine(o) {
 }
 
 // ---------- Équipes ----------
-let teams = [], members = [];
+let teams = [], members = [], isAdmin = pref('isAdmin', '') === '1';
 try { const c = JSON.parse(pref('teams', '[]')); teams = c.teams || []; members = c.members || []; } catch (e) {}
 let space = pref('space', '');
 const teamOf = id => teams.find(t => t.id === id);
@@ -1605,7 +1638,9 @@ async function loadTeams(membership) {
     sb.from('team_members').select('team_id,user_id,role,name,joined_at'), sb.from('teams').select('id,name,code')]);
   if (e1 || e2) { console.warn('équipes', e1 || e2); return; }
   const had = teams.map(t => t.id).sort().join();
-  members = ms; teams = ts.map(t => ({ ...t, role: (ms.find(m => m.team_id === t.id && m.user_id === user.id) || {}).role })).filter(t => t.role);
+  // administrateur de l'app : il voit toutes les équipes, comme responsable (sup = sans en être membre)
+  try { const r = await sb.rpc('am_i_admin'); isAdmin = !r.error && r.data === true; setPref('isAdmin', isAdmin ? '1' : ''); } catch (e) {}
+  members = ms; teams = ts.map(t => { const m = ms.find(x => x.team_id === t.id && x.user_id === user.id); return { ...t, role: m ? m.role : isAdmin ? 'admin' : undefined, sup: !m && isAdmin }; }).filter(t => t.role);
   setPref('teams', JSON.stringify({ teams, members }));
   if (space && !teamOf(space)) { space = ''; setPref('space', ''); }
   // Équipes quittées : on retire leurs documents de cet appareil
@@ -1615,7 +1650,7 @@ async function loadTeams(membership) {
 }
 function spaceName(id) { return id ? (teamOf(id) || {}).name || 'Équipe' : 'Mon espace'; }
 function spaceSheet() {
-  const list = [{ id: '', name: 'Mon espace', sub: 'Perso, visible par toi seul' }, ...teams.map(t => ({ id: t.id, name: t.name, sub: t.role === 'admin' ? 'Équipe · responsable' : 'Équipe · musicien' }))];
+  const list = [{ id: '', name: 'Mon espace', sub: 'Perso, visible par toi seul' }, ...teams.map(t => ({ id: t.id, name: t.name, sub: t.sup ? 'Équipe · accès administrateur' : t.role === 'admin' ? 'Équipe · responsable' : 'Équipe · musicien' }))];
   const sh = sheet('<p>Espace de travail</p><div class="pick"></div>'
     + (user ? '<button class="ok mk">+ Créer une équipe</button><button class="alt jn">Rejoindre une équipe avec un code</button>' + (space ? '<button class="alt mg">Gérer l\'équipe « ' + esc(spaceName(space)) + ' »</button>' : '')
       : '<small>Connecte-toi (bouton nuage) pour créer ou rejoindre une équipe.</small>')
@@ -1659,19 +1694,19 @@ function manageTeam(id, offerTransfer) {
     <small>Invitation : donne ce code ou partage le lien</small><div class="code"></div>
     <div class="row2"><button class="alt share">Partager l'invitation</button>${admin ? '<button class="alt renew">Nouveau code</button>' : ''}</div>
     <small>Membres (${ms.length})</small><div class="members"></div>
-    <small>Mon prénom dans l'équipe</small><input class="fld yn" autocomplete="given-name">
+    ${t.sup ? '<small class="supnote">Tu gères cette équipe en tant qu\'administrateur de l\'app (tu n\'en es pas membre).</small>' : `<small>Mon prénom dans l'équipe</small><input class="fld yn" autocomplete="given-name">
     ${admin ? '<button class="alt tr">Transférer mes chants et sets perso dans l\'équipe</button>' : ''}
-    <button class="danger leave">Quitter l'équipe</button><button class="cancel">Fermer</button>`);
+    <button class="danger leave">Quitter l'équipe</button>`}<button class="cancel">Fermer</button>`);
   sh.querySelector('p').textContent = t.name;
   sh.querySelector('.code').textContent = t.code;
   if (admin) sh.querySelector('.tn').value = t.name;
-  sh.querySelector('.yn').value = (ms.find(m => m.user_id === user.id) || {}).name || '';
+  if (sh.querySelector('.yn')) sh.querySelector('.yn').value = (ms.find(m => m.user_id === user.id) || {}).name || '';
   sh.querySelector('.members').innerHTML = ms.map(m => `<div class="mem"><span><b>${esc(m.name || 'Sans nom')}${m.user_id === user.id ? ' (toi)' : ''}</b><em>${m.role === 'admin' ? 'Responsable' : 'Musicien'}</em></span>${admin && m.user_id !== user.id ? `<button class="alt role" data-u="${m.user_id}" data-r="${m.role === 'admin' ? 'member' : 'admin'}">${m.role === 'admin' ? 'Passer musicien' : 'Passer responsable'}</button><button class="alt kick" data-u="${m.user_id}">Retirer</button>` : ''}</div>`).join('');
   if (admin) sh.querySelector('.tn').addEventListener('change', async e => {
     const { error } = await sb.from('teams').update({ name: clean(e.target.value) || t.name }).eq('id', id);
     if (error) toast('Erreur : ' + error.message); else { await loadTeams(); sh.querySelector('p').textContent = clean(e.target.value); }
   });
-  sh.querySelector('.yn').addEventListener('change', async e => {
+  if (sh.querySelector('.yn')) sh.querySelector('.yn').addEventListener('change', async e => {
     const name = clean(e.target.value); if (!name) return;
     setPref('myname', name);
     const { error } = await sb.rpc('set_my_name', { p_team: id, p_name: name });
