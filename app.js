@@ -165,6 +165,17 @@ function placeRange() {
   if (chipEl) { r.setStartAfter(chipEl); r.collapse(true); }
   return r;
 }
+// Position du curseur sans activer la saisie (pas de clavier qui s'ouvre sur iPad / iPhone)
+function quietRange() {
+  let r;
+  if (range && body.contains(range.startContainer)) r = range.cloneRange();
+  else { r = document.createRange(); r.selectNodeContents(body); r.collapse(false); }
+  const p = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentNode;
+  const chipEl = p.closest && p.closest('.rec,.nst,.nkey');
+  if (chipEl) { r.setStartAfter(chipEl); r.collapse(true); }
+  return r;
+}
+const kbOpen = () => document.activeElement === body;
 function caretAt(node, offset) { const r = document.createRange(); r.setStart(node, offset); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); range = r.cloneRange(); }
 function insertBlock(node) {
   const r = placeRange(); r.deleteContents();
@@ -182,22 +193,28 @@ $('.tools').addEventListener('click', e => {
   if (c === 'struct') {
     toggleStructure(placeRange());
   } else if (c === 'pills') {
-    const r = placeRange(); r.deleteContents();
+    const had = kbOpen(), r = quietRange(); r.deleteContents();
     const blk = noteStBlock([]), after = document.createElement('div'); after.innerHTML = '<br>';
     r.insertNode(after); r.insertNode(blk);
-    sched(); noteStSheet(blk, true);
+    if (!had) body.blur();
+    sched(); noteStSheet(blk, true, had);
     return;
   } else if (c === 'key') {
     // Pastille de tonalité (Ré, Mi♭m…) à l'endroit du curseur ; on la touche pour la changer
-    const r0 = placeRange().cloneRange();
+    const had = kbOpen(), r = quietRange();
+    if (!had) body.blur();
     keySheet(null, k => {
       if (!k) return;
       noteSnapT = 0; noteSnap(); noteSnapT = 0;
-      body.focus(); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r0);
-      const r = sel.getRangeAt(0); r.deleteContents();
+      r.deleteContents();
       const chipK = noteKeyChip(k), sp = document.createTextNode('\u00a0');
       r.insertNode(sp); r.insertNode(chipK);
-      caretAt(sp, 1); sched();
+      // collée au mot d'avant : on ajoute une espace (« Adonaï Ré » et pas « AdonaïRé »)
+      const pv = chipK.previousSibling;
+      if (pv && pv.nodeType === 3 && /\S$/.test(pv.textContent)) chipK.before(document.createTextNode(' '));
+      const after = document.createRange(); after.setStart(sp, 1); after.collapse(true); range = after;
+      if (had) { body.focus(); caretAt(sp, 1); }
+      sched();
     }, 'Annuler');
     return;
   } else if (c === 'check') {
@@ -224,7 +241,7 @@ function noteStBlock(st) {
   d.dataset.st = stText(st); d.innerHTML = pillsHTML(st) || '<span class="nste">Structure : touche pour ajouter des parties</span>';
   return d;
 }
-function noteStSheet(blk, fresh) {
+function noteStSheet(blk, fresh, refocus) {
   if (!fresh) { noteSnapT = 0; noteSnap(); noteSnapT = 0; }
   const sh = sheet('<p>Structure</p><small>Touche les parties dans l\'ordre. Touche une pastille pour ajouter un commentaire (doux, fort…), la déplacer ou la supprimer. Tu peux aussi la faire glisser.</small><div class="nstedit"></div><button class="ok cancel">OK</button><button class="alt rmst">Retirer la structure de la note</button>');
   const draw = st => { blk.dataset.st = stText(st); blk.innerHTML = pillsHTML(st) || '<span class="nste">Structure : touche pour ajouter des parties</span>'; sched(); };
@@ -235,21 +252,33 @@ function noteStSheet(blk, fresh) {
     if (!blk.isConnected) return;
     let nx = blk.nextSibling;
     if (!nx || nx.nodeType !== 1 || nx.classList.contains('nst') || nx.classList.contains('rec')) { nx = document.createElement('div'); nx.innerHTML = '<br>'; blk.after(nx); }
-    setTimeout(() => { body.focus(); caretAt(nx, 0); range = getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : range; }, 30);
+    // le curseur se place sous le bloc ; le clavier ne revient que s'il était ouvert avant
+    const r = document.createRange(); r.setStart(nx, 0); r.collapse(true); range = r;
+    if (refocus) setTimeout(() => { body.focus(); caretAt(nx, 0); }, 30);
   });
 }
 // Clics dans la note : cases à cocher + lecteurs audio
+// Toucher une pastille (structure, tonalité) ouvre sa fenêtre sans faire apparaître le clavier
+let pillTap = null;
+body.addEventListener('touchstart', e => { const t = e.touches[0]; pillTap = e.target.closest('.nst,.nkey') && e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }, { passive: true });
+body.addEventListener('touchend', e => {
+  const el = e.target.closest('.nst,.nkey'); if (!el || !pillTap) return;
+  const t = e.changedTouches[0], moved = Math.hypot(t.clientX - pillTap.x, t.clientY - pillTap.y) > 10 || Date.now() - pillTap.at > 700; pillTap = null;
+  if (moved) return; // défilement ou balayage : ce n'est pas un toucher
+  e.preventDefault(); // pas de focus dans le texte, pas de clic synthétique
+  if (kbOpen()) body.blur();
+  if (el.classList.contains('nst')) noteStSheet(el); else noteKeyEdit(el);
+}, { passive: false });
+function noteKeyEdit(nk) {
+  keySheet(nk.dataset.k, k => {
+    noteSnapT = 0; noteSnap(); noteSnapT = 0;
+    if (k) { nk.dataset.k = k; nk.textContent = keyLabel(k); } else nk.remove();
+    sched();
+  }, 'Retirer la tonalité');
+}
 body.addEventListener('click', e => {
   const nk = e.target.closest('.nkey');
-  if (nk) {
-    e.preventDefault();
-    keySheet(nk.dataset.k, k => {
-      noteSnapT = 0; noteSnap(); noteSnapT = 0;
-      if (k) { nk.dataset.k = k; nk.textContent = keyLabel(k); } else nk.remove();
-      sched();
-    }, 'Retirer la tonalité');
-    return;
-  }
+  if (nk) { e.preventDefault(); noteKeyEdit(nk); return; }
   const nst = e.target.closest('.nst');
   if (nst) { e.preventDefault(); noteStSheet(nst); return; }
   const cb = e.target.closest('.cb');
