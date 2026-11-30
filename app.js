@@ -2190,7 +2190,7 @@ function renderMembers() {
   const recN = id => [...recDocs.values()].filter(r => r.team === space && (r.owner || r.uid) === id).length;
   const since = d => d ? new Date(d).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : '';
   const hue = id => AVC[[...String(id)].reduce((n, c) => n + c.charCodeAt(0), 0) % AVC.length];
-  html($('#grid'), `<div class="memhead"><div><b>${esc(t.name)}</b><small>Code d'invitation : <span class="code">${esc(t.code)}</span></small></div><button type="button" class="ok memshare">Inviter</button>${t.role === 'admin' ? '<button type="button" class="alt memmanage">Gérer</button>' : ''}</div>`
+  html($('#grid'), `<div class="memhead"><div><b>${esc(t.name)}</b><small>Code d'invitation : <span class="code">${esc(t.code)}</span></small></div><button type="button" class="ok memshare">Inviter</button>${t.role === 'admin' ? '<button type="button" class="alt memmanage">Gérer</button>' : ''}</div>${t.role === 'admin' ? '<button type="button" class="memstats"><span>📊</span><b>Statistiques de l\'équipe</b><small>Enregistrements, chants à compléter, prochains sets</small><i>›</i></button>' : ''}`
     + (list.length ? list.map(m => { const n = recN(m.user_id); return `<button type="button" class="memc" data-u="${esc(m.user_id)}"><span class="av" style="--c:${hue(m.user_id)}">${esc(initials(m.name))}</span><span class="mi"><b>${esc(m.name || 'Sans nom')}${user && m.user_id === user.id ? ' <i>(toi)</i>' : ''}</b>${(m.tags || []).length ? '<span class="rtags">' + m.tags.map(x => `<em style="--c:${roleColor(x)}">${esc(x)}</em>`).join('') + '</span>' : ''}<small>${[since(m.joined_at) && 'depuis ' + since(m.joined_at), n && n + ' enregistrement' + (n > 1 ? 's' : '')].filter(Boolean).join(' · ')}</small></span><span class="rb${m.role === 'admin' ? ' adm' : ''}">${m.role === 'admin' ? 'Responsable' : 'Musicien'}</span></button>`; }).join('')
       : `<div class="empty">${q ? 'Aucun membre trouvé' : 'Aucun membre.'}</div>`)
     + (t.sup ? '<p class="memsup">Tu vois cette équipe en tant qu\'administrateur de l\'app (tu n\'en es pas membre).</p>' : ''));
@@ -2205,8 +2205,64 @@ $('#grid').addEventListener('click', async e => {
     return;
   }
   if (e.target.closest('.memmanage')) { manageTeam(space); return; }
+  if (e.target.closest('.memstats')) { statsSheet(space); return; }
   const mc = e.target.closest('.memc'); if (mc) memberSheet(space, mc.dataset.u);
 });
+// ---------- Statistiques de l'équipe (responsables) ----------
+function statsSheet(teamId) {
+  const t = teamOf(teamId); if (!t) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const tSongs = [...songs.values()].filter(x => x.team === teamId && !x.deleted);
+  const tSets = [...sets.values()].filter(x => x.team === teamId && !x.template && !x.deleted);
+  const tRecs = [...recDocs.values()].filter(r => r.team === teamId);
+  const ms = members.filter(m => m.team_id === teamId);
+  const title = x => clean(x.title || '') || 'Sans titre';
+  const setName = x => (dShort(x.date) ? dShort(x.date) + ' · ' : '') + (clean(x.name || '') || 'Set sans nom');
+  const dd = at => at ? new Date(at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
+  // enregistrements par membre
+  const per = ms.map(m => { const rs = tRecs.filter(r => (r.owner || r.uid) === m.user_id); return { m, n: rs.length, last: Math.max(0, ...rs.map(r => r.at || 0)) }; }).sort((a, b) => b.n - a.n || (a.m.name || '').localeCompare(b.m.name || ''));
+  const maxN = Math.max(1, ...per.map(x => x.n));
+  // chants à compléter
+  const hasRef = s => !!officialOf(s.id) || fullRecs(s.id).length > 0;
+  const todo = [
+    ['Sans enregistrement de référence', tSongs.filter(s => !hasRef(s))],
+    ['Sans structure', tSongs.filter(s => !(s.struct || []).length)],
+    ['Sans tonalité', tSongs.filter(s => !s.key)],
+    ['Sans paroles ni accords', tSongs.filter(s => !clean(s.chordpro || ''))],
+    ['Sans durée (utile au minuteur)', tSongs.filter(s => !s.dur)]];
+  // chants joués (sets passés)
+  const played = new Map();
+  for (const st of tSets.filter(x => x.date && x.date <= today)) for (const it of itemsOf(st.id)) { const p = played.get(it.songId) || { n: 0, last: '' }; p.n++; if (st.date > p.last) p.last = st.date; played.set(it.songId, p); }
+  const top = [...played.entries()].map(([id, p]) => ({ s: songs.get(id), ...p })).filter(x => x.s).sort((a, b) => b.n - a.n).slice(0, 5);
+  const never = tSongs.filter(s => !played.has(s.id));
+  const old = [...played.entries()].map(([id, p]) => ({ s: songs.get(id), ...p })).filter(x => x.s && x.last < new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)).sort((a, b) => a.last.localeCompare(b.last));
+  // prochains sets : ce qui manque
+  const next = tSets.filter(x => x.date && x.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4).map(st => {
+    const its = itemsOf(st.id), w = [];
+    if (!its.length) w.push('aucun chant');
+    const noLead = its.filter(i => !clean(i.lead || '')).length; if (its.length && noLead) w.push(noLead + ' sans lead');
+    const noSt = its.filter(i => !itemSt(i).length).length; if (noSt) w.push(noSt + ' sans structure');
+    const noKey = its.filter(i => !itemKey(i)).length; if (noKey) w.push(noKey + ' sans tonalité');
+    const noRec = its.filter(i => !listenRecOf(i) && !officialOf(i.songId) && !fullRecs(i.songId).length).length; if (noRec) w.push(noRec + ' sans audio');
+    return { st, n: its.length, w };
+  });
+  const list = (arr, f, none = 'Rien à signaler 👍') => arr.length ? arr.map(f).join('') : '<div class="sempty">' + none + '</div>';
+  const songBtn = (s, extra = '') => `<button type="button" data-song="${esc(s.id)}"><span>${esc(title(s))}</span>${extra}<i>›</i></button>`;
+  const sh = sheet(`<p>Statistiques</p><small class="stsub">${esc(t.name)}</small>
+    <div class="kpis"><div><b>${ms.length}</b><small>membres</small></div><div><b>${tSongs.length}</b><small>chants</small></div><div><b>${tSets.length}</b><small>sets</small></div><div><b>${tRecs.length}</b><small>enregistrements</small></div></div>
+    <h4>Prochains sets</h4><div class="slist">${list(next, x => `<button type="button" data-set="${esc(x.st.id)}"><span>${esc(setName(x.st))}<small class="${x.w.length ? 'warn' : 'okk'}">${x.w.length ? '⚠ ' + esc(x.w.join(' · ')) : '✓ ' + x.n + ' chant' + (x.n > 1 ? 's' : '') + ', complet'}</small></span><i>›</i></button>`, 'Aucun set prévu.')}</div>
+    <h4>Enregistrements par membre</h4><div class="sbars">${per.map(x => `<div><span>${esc(x.m.name || 'Sans nom')}</span><span class="sbar"><i style="width:${x.n / maxN * 100}%"></i></span><b>${x.n}</b>${x.last ? `<small>dernier : ${dd(x.last)}</small>` : '<small>—</small>'}</div>`).join('')}</div>
+    <h4>Chants à compléter</h4>${todo.map(([lbl, arr]) => `<details class="sdet"><summary><span>${lbl}</span><b class="${arr.length ? 'n' : 'z'}">${arr.length}</b></summary><div class="slist">${list(arr, s => songBtn(s))}</div></details>`).join('')}
+    <h4>Chants les plus joués</h4><div class="slist">${list(top, x => songBtn(x.s, `<small>${x.n} fois · dernier ${esc(dShort(x.last) || x.last)}</small>`), 'Aucun set passé pour l\'instant.')}</div>
+    <details class="sdet"><summary><span>Pas joués depuis 3 mois</span><b class="${old.length ? 'n' : 'z'}">${old.length}</b></summary><div class="slist">${list(old, x => songBtn(x.s, `<small>dernier ${esc(dShort(x.last) || x.last)}</small>`))}</div></details>
+    <details class="sdet"><summary><span>Jamais joués</span><b class="${never.length ? 'n' : 'z'}">${never.length}</b></summary><div class="slist">${list(never, s => songBtn(s))}</div></details>
+    <button class="cancel">Fermer</button>`);
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('[data-song],[data-set]'); if (!b) return;
+    sh.remove();
+    if (b.dataset.song) go('song', { id: b.dataset.song }); else go('set', { id: b.dataset.set });
+  });
+}
 // Rôles proposés (pastilles) ; on peut aussi en écrire un autre
 const ROLES = ['Lead', 'Chant', 'Choriste', 'Direction musicale', 'Piano', 'Clavier', 'Guitare', 'Guitare électrique', 'Basse', 'Batterie', 'Percussions', 'Violon', 'Saxophone', 'Trompette', 'Son', 'Projection'];
 const ROLE_C = { lead: '#a8742f', chant: '#a33b5c', choriste: '#c0577a', 'direction musicale': '#4a3b2e', piano: '#3b5f9a', clavier: '#4f6fb0', guitare: '#2f7d78', 'guitare électrique': '#23656f', basse: '#7a4a86', batterie: '#7d7266', percussions: '#8a6a3a', violon: '#6f7d2e', saxophone: '#b0852a', trompette: '#c08a1e', son: '#4f7a3a', projection: '#5a6470' };
@@ -3039,6 +3095,7 @@ function renderStage(t) {
   html($('#st-next'), nx ? `<small>Ensuite</small><b>${esc(itemTitle(nx))}</b>${itemKey(nx) ? `<i>${esc(keyLabel(itemKey(nx)))}</i>` : ''}` : '<small>Fin du set</small><b>Dernier chant</b>');
   $('#st-prev').disabled = t.i === 0; $('#st-nextb').disabled = !nx;
   stageMetroSync();
+  stageTimerTick();
   drawStageCp(set, it, song);
   const team = !!(set.team && user && stageCh);
   $('#st-lead').classList.toggle('hidden', !(team && canEdit(set.team)));
@@ -3051,6 +3108,58 @@ function renderStage(t) {
   $('#st-leader').classList.toggle('hidden', !leading);
   $('#st-leader').textContent = leading ? (memberName(set.team, leaderSeen.by)) + ' dirige le set' + (stageFollow ? '' : ' (tu ne suis pas)') : '';
 }
+// ---------- Minuteur du mode scène ----------
+// Temps écoulé depuis le début du set et pour le chant en cours, comparés aux durées prévues
+// (durée de la fiche du chant). Gardé par set sur l'appareil (survit à une fermeture), oublié
+// après 6 h. Toucher le minuteur : démarrer, pause, remise à zéro.
+const stTimerKey = id => 'stTimer:' + id;
+function stTimerGet(id) { try { const o = JSON.parse(pref(stTimerKey(id), 'null')); if (o && Date.now() - o.start > 6 * 3600000) return null; return o; } catch (e) { return null; } }
+function stTimerSet(id, o) { setPref(stTimerKey(id), o ? JSON.stringify(o) : 'null'); }
+const stNow = o => o.paused ? o.paused : Date.now();
+const fmtT = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+let stTimerT = 0, stOverBuzz = '';
+function drawStageTimer() {
+  const t = topNav(), b = $('#st-timer');
+  if (!t || t.v !== 'stage') { clearInterval(stTimerT); stTimerT = 0; return; }
+  const its = itemsOf(t.id), o = stTimerGet(t.id);
+  if (!o) { b.className = 'sttimer idle'; b.innerHTML = '<span>⏱ Démarrer le minuteur</span>'; return; }
+  // changement de chant : le minuteur du chant repart de zéro
+  if (o.songI !== t.i) { o.songI = t.i; o.songStart = stNow(o); o.songPaused = 0; stTimerSet(t.id, o); }
+  const now = stNow(o), total = (now - o.start - (o.pausedTotal || 0)) / 1000, song = (now - o.songStart - (o.songPaused || 0)) / 1000;
+  const it = its[t.i], dur = it ? +((songs.get(it.songId) || {}).dur || 0) : 0;
+  const planned = its.reduce((n, x) => n + +((songs.get(x.songId) || {}).dur || 0), 0);
+  const before = its.slice(0, t.i).map(x => +((songs.get(x.songId) || {}).dur || 0));
+  // avance / retard : temps passé avant ce chant comparé aux durées prévues des chants précédents
+  let drift = '';
+  if (before.length && before.every(Boolean)) {
+    const d = (total - song) - before.reduce((a, c) => a + c, 0);
+    if (Math.abs(d) >= 30) drift = `<em class="${d > 0 ? 'late' : 'early'}">${d > 0 ? '+' + fmtT(d) + ' de retard' : fmtT(-d) + ' d\'avance'}</em>`;
+  }
+  const over = dur && song > dur, way = dur && song > dur + 30;
+  b.className = 'sttimer' + (o.paused ? ' paused' : '') + (way ? ' way' : over ? ' over' : '');
+  html(b, `<span class="tt"><small>Set</small><b>${fmtT(total)}</b>${planned ? `<small>/ ${fmtT(planned)}</small>` : ''}</span>${drift}<span class="ts"><small>Ce chant</small><b>${fmtT(song)}</b>${dur ? `<small>/ ${fmtT(dur)}</small>` : ''}</span>${o.paused ? '<i>⏸</i>' : ''}`);
+  // petite vibration quand le chant dépasse sa durée prévue (une fois par chant)
+  const k = t.id + ':' + t.i;
+  if (over && !o.paused && stOverBuzz !== k) { stOverBuzz = k; try { navigator.vibrate && navigator.vibrate([30, 60, 30]); } catch (e) {} }
+}
+function stageTimerTick() { if (!stTimerT) stTimerT = setInterval(drawStageTimer, 1000); drawStageTimer(); }
+$('#st-timer').onclick = () => {
+  const t = topNav(); if (!t || t.v !== 'stage') return;
+  const o = stTimerGet(t.id);
+  if (!o) { const n = Date.now(); stTimerSet(t.id, { start: n, pausedTotal: 0, songI: t.i, songStart: n, songPaused: 0, paused: 0 }); haptic(); toast('Minuteur lancé'); drawStageTimer(); return; }
+  const sh = sheet('<p>Minuteur</p><button class="ok tp"></button><button class="alt tsong">Repartir de zéro pour ce chant</button><button class="danger tz">Remettre le set à zéro</button><button class="alt toff">Arrêter le minuteur</button><small>Les durées prévues viennent du champ « Durée » de chaque fiche de chant.</small><button class="cancel">Fermer</button>');
+  sh.querySelector('.tp').textContent = o.paused ? '▶ Reprendre' : '⏸ Pause';
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.classList.contains('cancel')) return;
+    const n = Date.now();
+    if (b.classList.contains('tp')) { if (o.paused) { o.pausedTotal += n - o.paused; o.songPaused = (o.songPaused || 0) + n - o.paused; o.paused = 0; } else o.paused = n; stTimerSet(t.id, o); }
+    else if (b.classList.contains('tsong')) { o.songStart = stNow(o); o.songPaused = 0; stTimerSet(t.id, o); stOverBuzz = ''; }
+    else if (b.classList.contains('tz')) stTimerSet(t.id, { start: n, pausedTotal: 0, songI: t.i, songStart: n, songPaused: 0, paused: 0 });
+    else if (b.classList.contains('toff')) stTimerSet(t.id, null);
+    else return;
+    sh.remove(); haptic(); drawStageTimer();
+  });
+};
 function stageGo(d, abs) {
   const t = topNav(); if (!t || t.v !== 'stage') return;
   const n = itemsOf(t.id).length; if (!n) return;

@@ -1161,3 +1161,51 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .offbar span{display:block;height:100%;width:0;background:var(--acc);border-radius:inherit;transition:width .3s}
 .offbar.done span{background:#34a853}
 .sheet .offst{display:block;text-align:center;margin-bottom:6px}
+/* minuteur du mode scène */
+.sttimer{display:flex;align-items:center;justify-content:center;gap:14px;margin:2px 16px 4px;padding:6px 12px;border-radius:12px;background:rgba(255,255,255,.06);color:rgba(246,239,228,.85);font:inherit;font-variant-numeric:tabular-nums;border:0;min-height:36px}
+.sttimer.idle{color:rgba(246,239,228,.55);font-size:14px}
+.sttimer span{display:flex;align-items:baseline;gap:5px}
+.sttimer small{font-size:11.5px;opacity:.6;text-transform:uppercase;letter-spacing:.04em}
+.sttimer span small:last-child{text-transform:none;letter-spacing:0}
+.sttimer b{font-size:19px;font-weight:700}
+.sttimer em{font-style:normal;font-size:12.5px;font-weight:600;padding:2px 8px;border-radius:8px}
+.sttimer em.late{background:rgba(255,149,0,.2);color:#ffb340}
+.sttimer em.early{background:rgba(52,199,89,.18);color:#5fd57d}
+.sttimer.over .ts b{color:#ffb340}
+.sttimer.way .ts b{color:#ff5a4f}
+.sttimer.way{animation:pulse 1.2s infinite}
+.sttimer.paused{opacity:.55}
+.sttimer i{font-style:normal}
+/* statistiques de l'équipe */
+.memstats{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px;border-radius:14px;background:var(--card);box-shadow:0 1px 0 var(--line);margin-bottom:12px;color:var(--ink);font:inherit;flex-wrap:wrap}
+.memstats>span{font-size:20px}
+.memstats b{flex:1;font-size:15px}
+.memstats small{order:3;width:100%;margin:-6px 0 0 34px;color:var(--mute);font-size:12.5px}
+.memstats i{font-style:normal;color:var(--mute)}
+.sheet .stsub{display:block;text-align:center;margin-top:-6px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0 4px}
+.kpis div{background:var(--fill2);border-radius:12px;padding:8px 4px;text-align:center;display:flex;flex-direction:column}
+.kpis b{font-size:20px}
+.kpis small{font-size:10.5px;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
+.sheet h4{margin:16px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.slist{display:flex;flex-direction:column;gap:4px}
+.sheet .slist button{display:flex;align-items:center;gap:8px;width:100%;height:auto;min-height:44px;margin:0;padding:8px 12px;text-align:left;background:var(--fill2);border-radius:12px;font-weight:500;font-size:15px}
+.slist button span{flex:1;min-width:0;display:flex;flex-direction:column}
+.slist button small{font-size:12px;color:var(--mute);font-weight:400}
+.slist button small.warn{color:#c47a12}
+.slist button small.okk{color:#2f8a4f}
+.slist button i{font-style:normal;color:var(--mute)}
+.sempty{margin:2px 0;color:var(--mute);font-size:14px}
+.sbars{display:flex;flex-direction:column;gap:6px}
+.sbars>div{display:grid;grid-template-columns:minmax(70px,1fr) 2fr auto;grid-template-rows:auto auto;column-gap:8px;align-items:center;font-size:14px}
+.sbars .sbar{display:block;height:8px;align-self:center;border-radius:4px;background:var(--fill2);overflow:hidden}
+.sbars .sbar i{display:block;height:100%;background:var(--acc);border-radius:inherit}
+.sbars small{grid-column:1/-1;font-size:11.5px;color:var(--mute);margin-top:-2px}
+.sdet{margin:4px 0;border-radius:12px;background:var(--fill2);padding:0 12px}
+.sdet summary{display:flex;align-items:center;justify-content:space-between;min-height:42px;cursor:pointer;list-style:none;font-size:15px}
+.sdet summary::-webkit-details-marker{display:none}
+.sdet summary b{font-size:13px;padding:2px 9px;border-radius:10px}
+.sdet summary b.n{background:color-mix(in srgb,#ff9500 18%,transparent);color:#c47a12}
+.sdet summary b.z{background:color-mix(in srgb,#34c759 16%,transparent);color:#2f8a4f}
+.sdet[open]{padding-bottom:8px}
+.sdet .slist button{background:var(--card)}
