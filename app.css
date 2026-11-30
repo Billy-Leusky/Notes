@@ -1210,3 +1210,19 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .sdet[open]{padding-bottom:8px}
 .sdet .slist button{background:var(--card)}
 .songc{content-visibility:auto;contain-intrinsic-size:auto 72px}
+/* statistiques d'un chant */
+.sstats{display:flex;flex-direction:column;gap:10px;margin-bottom:6px}
+.sst-k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.sst-k div{background:var(--card);box-shadow:var(--sh1,0 1px 0 var(--line));border-radius:12px;padding:8px 4px;text-align:center;display:flex;flex-direction:column;min-width:0}
+.sst-k b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sst-k small{font-size:11px;color:var(--mute);line-height:1.25}
+.sst-m{display:flex;align-items:flex-end;gap:4px;height:64px;padding:6px 8px 0;background:var(--card);border-radius:12px;box-shadow:var(--sh1,0 1px 0 var(--line))}
+.sst-m span{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px}
+.sst-m i{display:block;width:100%;max-width:16px;border-radius:4px 4px 2px 2px;background:var(--acc);opacity:.85;position:relative}
+.sst-m i:not([data-n]){background:var(--fill2);opacity:1}
+.sst-m small{font-size:9.5px;color:var(--mute);text-transform:uppercase}
+.sst-r{display:flex;align-items:baseline;gap:10px;font-size:14px}
+.sst-r>small{flex:none;width:112px;color:var(--mute);font-size:12.5px}
+.sst-r>div{display:flex;flex-wrap:wrap;gap:4px 10px}
+.sst-r i{font-style:normal;color:var(--mute);font-size:12.5px}
+.songc .meta .plays{font-style:normal;font-weight:600;color:var(--acc);margin-right:6px}

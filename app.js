@@ -2524,10 +2524,10 @@ function renderSongs() {
   let tf = pref('tagFilter', ''); if (tf && !used.has(tf)) tf = '';
   html($('#tagbar'), used.size ? `<button data-tf="" class="${tf ? '' : 'on'}">Tous</button>` + [...used].sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([g, n]) => `<button data-tf="${esc(g)}" class="${g === tf ? 'on' : ''}">${esc(g)} <i>${n}</i></button>`).join('') : '');
   $('#tagbar').classList.toggle('hidden', !used.size);
-  const hits = new Map();
+  const hits = new Map(), plays = playCounts(space || null);
   const list = mine.sort(cmpTitle).filter(s => { if (tf && !(s.tags || []).includes(tf)) return false; const m = songMatch(s, q); if (m === null) return false; if (m !== true) hits.set(s.id, m); return true; });
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
-  htmlRows($('#grid'), list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || '—')}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`),
+  htmlRows($('#grid'), list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${plays.get(s.id) ? `<em class="plays">▶ ${plays.get(s.id)}×</em>` : ''}${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || (plays.get(s.id) ? '' : '—'))}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`),
     `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'}</div>`);
 }
 function renderSets() {
@@ -2724,6 +2724,58 @@ function drawPnote(wrap, sel, parent) {
   if (show && mp) html(mp, myPartsHTML(parent.kind === 'song' || !parent.setId ? parent.struct || [] : itemSt(parent), parent));
 }
 
+// ---------- Statistiques d'un chant ----------
+// Nombre de passages (sets passés), dernière et prochaine fois, tonalités et leads, place dans le
+// set, rythme sur 12 mois et rang parmi les chants de l'espace.
+function playCounts(team) {
+  const today = todayISO(), m = new Map();
+  for (const st of sets.values()) {
+    if (st.template || st.deleted || (st.team || null) !== (team || null) || !st.date || st.date > today) continue;
+    for (const it of itemsOf(st.id)) m.set(it.songId, (m.get(it.songId) || 0) + 1);
+  }
+  return m;
+}
+function songStats(s) {
+  const today = todayISO(), uses = [];
+  for (const st of sets.values()) {
+    if (st.template || st.deleted) continue;
+    const its = itemsOf(st.id);
+    its.forEach((it, i) => { if (it.songId === s.id) uses.push({ st, it, pos: i, n: its.length }); });
+  }
+  const past = uses.filter(u => u.st.date && u.st.date <= today).sort((a, b) => b.st.date.localeCompare(a.st.date));
+  const next = uses.filter(u => u.st.date && u.st.date > today).sort((a, b) => a.st.date.localeCompare(b.st.date));
+  const count = (arr, f) => { const m = new Map(); for (const x of arr) { const k = f(x); if (k) m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]); };
+  const keys = count(past.length ? past : uses, u => itemKey(u.it));
+  const leads = count(past.length ? past : uses, u => clean(u.it.lead || ''));
+  // rythme : passages par mois sur les 12 derniers mois
+  const months = []; const d0 = new Date(); d0.setDate(1);
+  for (let k = 11; k >= 0; k--) { const d = new Date(d0.getFullYear(), d0.getMonth() - k, 1); months.push({ ym: d.toISOString().slice(0, 7), lbl: d.toLocaleDateString('fr-FR', { month: 'narrow' }), n: 0 }); }
+  for (const u of past) { const mo = months.find(x => x.ym === u.st.date.slice(0, 7)); if (mo) mo.n++; }
+  // place dans le set
+  const opens = past.filter(u => u.pos === 0).length, closes = past.filter(u => u.pos === u.n - 1 && u.n > 1).length;
+  const avgPos = past.length ? past.reduce((a, u) => a + u.pos + 1, 0) / past.length : 0;
+  // rang dans l'espace
+  const pc = playCounts(s.team), mine = pc.get(s.id) || 0;
+  const rank = mine ? 1 + [...pc.values()].filter(v => v > mine).length : 0, tie = mine ? [...pc.values()].filter(v => v === mine).length > 1 : false;
+  const recs = recsOf(s.id).length + uses.reduce((a, u) => a + recsOf(u.it.id).length, 0);
+  return { past, next, keys, leads, months, opens, closes, avgPos, rank, tie, ranked: pc.size, recs };
+}
+function drawSongStats(s) {
+  const x = songStats(s), last = x.past[0], nx = x.next[0];
+  const ago = iso => { const d = Math.round((dParse(todayISO()) - dParse(iso)) / 864e5); return d <= 0 ? 'aujourd\'hui' : d === 1 ? 'hier' : d < 31 ? 'il y a ' + d + ' j' : d < 365 ? 'il y a ' + Math.round(d / 30) + ' mois' : 'il y a ' + (d / 365).toFixed(1).replace('.0', '').replace('.', ',') + ' an' + (d >= 730 ? 's' : ''); };
+  const inn = iso => { const d = Math.round((dParse(iso) - dParse(todayISO())) / 864e5); return d === 1 ? 'demain' : 'dans ' + d + ' j'; };
+  const maxM = Math.max(1, ...x.months.map(m => m.n));
+  const kv = (arr, f = a => a) => arr.slice(0, 4).map(([k, n]) => `<span>${esc(f(k))}${n > 1 ? ' <i>×' + n + '</i>' : ''}</span>`).join('');
+  const lines = [];
+  if (x.keys.length) lines.push(['Tonalités jouées', kv(x.keys, keyLabel)]);
+  if (x.leads.length) lines.push(['Leads', kv(x.leads)]);
+  if (x.past.length) lines.push(['Place dans le set', `<span>${x.avgPos.toFixed(1).replace('.0', '').replace('.', ',')}e en moyenne</span>${x.opens ? `<span>ouverture <i>×${x.opens}</i></span>` : ''}${x.closes ? `<span>fin <i>×${x.closes}</i></span>` : ''}`]);
+  if (x.rank) lines.push(['Classement', `<span>${x.rank === 1 ? '🥇 le plus joué' : x.rank + 'e le plus joué'} de l\'espace${x.tie ? ' (à égalité)' : ''}</span>`]);
+  html($('#s-stats'), `<div class="sst-k"><div><b>${x.past.length}</b><small>fois joué</small></div><div><b>${last ? esc(dShort(last.st.date)) : '—'}</b><small>${last ? ago(last.st.date) : 'jamais joué'}</small></div><div><b>${nx ? esc(dShort(nx.st.date)) : '—'}</b><small>${nx ? 'prochain · ' + inn(nx.st.date) : 'pas prévu'}</small></div><div><b>${x.recs}</b><small>enregistrement${x.recs > 1 ? 's' : ''}</small></div></div>`
+    + (x.past.length ? `<div class="sst-m" title="Passages par mois (12 derniers mois)">${x.months.map(m => `<span><i style="height:${m.n ? 18 + m.n / maxM * 82 : 4}%"${m.n ? ` data-n="${m.n}"` : ''}></i><small>${m.lbl}</small></span>`).join('')}</div>` : '')
+    + lines.map(([k, v]) => `<div class="sst-r"><small>${k}</small><div>${v}</div></div>`).join(''));
+}
+
 // ---------- Fiche d'un chant ----------
 const curSong = () => { const t = topNav(); return t && t.v === 'song' ? songs.get(t.id) : null; };
 const songSuggest = s => () => [clean(s.title || ''), clean(s.title || '') + (s.key ? ' – ' + keyLabel(s.key) : ''), clean(s.title || '') + ' – répétition', clean(s.title || '') + ' – voix guide'];
@@ -2740,6 +2792,7 @@ function renderSong(t) {
   drawCpInfo(s);
   drawVideos(s);
   drawPnote('#s-mine', '#s-pnote', s);
+  drawSongStats(s);
   const used = [...sets.values()].filter(x => !x.template && itemsOf(x.id).some(i => i.songId === s.id)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   html($('#s-used'), used.length ? used.map(x => `<button data-goset="${esc(x.id)}">${esc((dShort(x.date) ? dShort(x.date) + ' · ' : '') + (clean(x.name || '') || 'Set sans nom'))} ›</button>`).join('') : '<span>Dans aucun set pour l\'instant.</span>');
   if (t.focus) { t.focus = false; setTimeout(() => $('#s-title').focus(), 60); }
