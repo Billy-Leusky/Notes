@@ -1212,6 +1212,51 @@ async function pull(full) {
 const audioFail = new Map(); let audioT;
 // Un enregistrement reçu en temps réel : on télécharge son audio aussitôt
 function audioSoon() { if (!sb || !user) return; clearTimeout(audioT); audioT = setTimeout(() => fetchMissingAudio().catch(() => {}), 300); }
+// Télécharge un enregistrement sur cet appareil (Cloudflare d'abord, sinon l'ancien stockage Supabase)
+async function fetchAudioFile(id, owner) {
+  if (await getAudio(id)) return true;
+  let data = null;
+  if (await r2On()) {
+    try { const { url } = await r2Call({ op: 'get', id, owner }); const r = await fetch(url); if (r.ok) data = await r.blob(); } catch (e) {}
+  }
+  if (!data) { const res = await sb.storage.from('audio').download(owner + '/' + id); if (res.error) throw res.error; data = res.data; }
+  if (!data) return false;
+  await putAudio({ id, blob: new Blob([await data.arrayBuffer()], { type: baseType(data.type) }), d: 0, up: true });
+  audioFail.delete(id);
+  if (document.querySelector(`.rec[data-id="${CSS.escape(id)}"]`)) loadAudio(id);
+  return true;
+}
+// ---------- Transfert des anciens enregistrements (stockage Supabase → Cloudflare R2) ----------
+// Pour chacun de MES fichiers encore chez Supabase : copie vers Cloudflare, vérification (on le
+// relit et on compare la taille), puis seulement on retire la copie Supabase. Une fois par jour
+// tant qu'il en reste ; sans risque si c'est interrompu (on reprend au même point).
+async function migrateToR2(force) {
+  if (!sb || !user || !navigator.onLine || !(await r2On())) return null;
+  if (!force && Date.now() - +pref('r2migr-' + user.id, '0') < 86400000) return null;
+  const { data: files, error } = await sb.storage.from('audio').list(user.id, { limit: 1000 });
+  if (error) return null;
+  let moved = 0, failed = 0, bytes = 0;
+  for (const f of files || []) {
+    if (!f.name || f.name.startsWith('.')) continue;
+    try {
+      const dl = await sb.storage.from('audio').download(user.id + '/' + f.name);
+      if (dl.error || !dl.data) throw dl.error || new Error('lecture');
+      const blob = dl.data, type = baseType(blob.type || 'audio/mp4');
+      const { url } = await r2Call({ op: 'put', id: f.name });
+      const put = await fetch(url, { method: 'PUT', body: blob, headers: { 'Content-Type': type } });
+      if (!put.ok) throw new Error('Cloudflare ' + put.status);
+      const { url: gu } = await r2Call({ op: 'get', id: f.name, owner: user.id });
+      const back = await fetch(gu); const n = back.ok ? (await back.blob()).size : -1;
+      if (n !== blob.size) throw new Error('vérification : tailles différentes');
+      const rm = await sb.storage.from('audio').remove([user.id + '/' + f.name]);
+      if (rm.error) throw rm.error;
+      moved++; bytes += blob.size;
+    } catch (e) { failed++; console.warn('transfert audio', f.name, e); }
+  }
+  if (!failed) setPref('r2migr-' + user.id, String(Date.now()));
+  if (moved) toast(moved + ' enregistrement' + (moved > 1 ? 's' : '') + ' transféré' + (moved > 1 ? 's' : '') + ' vers Cloudflare (' + (bytes / 1048576).toFixed(1).replace('.', ',') + ' Mo)' + (failed ? ' · ' + failed + ' à réessayer' : ''));
+  return { moved, failed, bytes };
+}
 async function fetchMissingAudio() {
   const want = [];
   for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) want.push([id, user.id]);
@@ -1245,7 +1290,7 @@ function sync(full) {
   // (ex. on vient de rejoindre une équipe : il faut récupérer tous ses documents)
   if (syncing) { if (full) wantFull = true; return syncing.then(() => { if (wantFull) { wantFull = false; return sync(true); } }); }
   audioErr = '';
-  syncing = (async () => { await push(); await pull(full); await push(); await fetchMissingAudio(); lastSync = Date.now(); syncErr = ''; purgeTrash(); })()
+  syncing = (async () => { await push(); await pull(full); await push(); await fetchMissingAudio(); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
     .catch(e => { syncErr = errText(e); console.warn('sync', e); })
     .finally(() => { syncing = null; syncUI(); });
   syncUI();
@@ -2634,6 +2679,7 @@ function renderSet(t) {
   $('#set-mod').textContent = modLine(s);
   drawItems(s);
   if (t.focus) { t.focus = false; setTimeout(() => $('#set-name').focus(), 60); }
+  drawOfflineBtn(sets.get(t.id));
 }
 const ARROW = d => `<svg viewBox="0 0 24 24"><path d="${d ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'}"/></svg>`;
 function drawItems(s) {
@@ -2748,6 +2794,60 @@ function calendarSheet(set) {
   sh.querySelector('.gg').onclick = () => { window.open(g, '_blank', 'noopener'); sh.remove(); };
 }
 $('#set-cal').onclick = () => { const s = curSet(); if (s) calendarSheet(s); };
+// ---------- Set disponible hors ligne ----------
+// Tous les enregistrements utiles au set (chants du set, fiches des chants, versions de référence)
+// sont gardés sur l'appareil ; paroles, accords et structure le sont déjà. Le navigateur est prié
+// de ne pas effacer ces données pour faire de la place.
+function setAudioList(set) {
+  const out = new Map();
+  for (const it of itemsOf(set.id)) for (const r of [...recsOf(it.id), ...recsOf(it.songId)]) if (!out.has(r.id)) out.set(r.id, r);
+  return [...out.values()];
+}
+async function setOfflineState(set) {
+  const recs = setAudioList(set); let have = 0, bytes = 0;
+  for (const r of recs) { const a = await getAudio(r.id); if (a) { have++; bytes += (a.blob && a.blob.size) || 0; } }
+  return { total: recs.length, have, bytes, recs };
+}
+async function drawOfflineBtn(set) {
+  const b = $('#set-off'); if (!b || !set) return;
+  const st = await setOfflineState(set); if (curSet() !== set) return;
+  b.classList.toggle('ready', st.have === st.total);
+  b.querySelector('span').textContent = st.have === st.total ? 'Hors ligne ✓' : 'Hors ligne';
+}
+async function offlineSheet(set) {
+  const sh = sheet('<p>Disponible hors ligne</p><small class="offi"></small><div class="offbar"><span></span></div><small class="offst"></small><button class="ok offgo">Télécharger</button><button class="cancel">Fermer</button>');
+  const bar = sh.querySelector('.offbar span'), stx = sh.querySelector('.offst'), go = sh.querySelector('.offgo');
+  const mo = b => (b / 1048576).toFixed(1).replace('.', ',') + ' Mo';
+  const its = itemsOf(set.id);
+  const show = st => {
+    bar.style.width = (st.total ? st.have / st.total * 100 : 100) + '%';
+    sh.querySelector('.offi').textContent = its.length + ' chant' + (its.length > 1 ? 's' : '') + ' · paroles, accords et structures : déjà sur l\'appareil · ' + st.total + ' enregistrement' + (st.total > 1 ? 's' : '');
+    const ok = st.have === st.total;
+    stx.textContent = ok ? '✓ Ce set marche sans Internet (' + mo(st.bytes) + ' sur l\'appareil). Les vidéos YouTube, elles, demandent Internet.' : st.have + ' / ' + st.total + ' enregistrements sur l\'appareil.';
+    go.classList.toggle('hidden', ok); sh.querySelector('.offbar').classList.toggle('done', ok);
+  };
+  show(await setOfflineState(set));
+  go.onclick = async () => {
+    if (!navigator.onLine) { toast('Pas de connexion : réessaie quand tu auras Internet.'); return; }
+    if (!user) { toast('Connecte-toi pour télécharger les enregistrements de l\'équipe.'); return; }
+    go.disabled = true; go.textContent = 'Téléchargement…';
+    try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
+    let st = await setOfflineState(set), fail = 0;
+    for (const r of st.recs) {
+      if (!sh.isConnected) return;
+      if (await getAudio(r.id)) continue;
+      try { if (!(await fetchAudioFile(r.id, r.owner || r.uid || user.id))) fail++; } catch (e) { fail++; }
+      show(await setOfflineState(set));
+    }
+    st = await setOfflineState(set); show(st);
+    go.disabled = false; go.textContent = 'Réessayer';
+    if (fail) stx.textContent += ' ' + fail + ' n\'a pas pu être téléchargé (fichier pas encore envoyé par son auteur ?).';
+    else haptic();
+    drawOfflineBtn(set);
+  };
+  if (!(await setOfflineState(set)).total) go.classList.add('hidden');
+}
+$('#set-off').onclick = () => { const s = curSet(); if (s) offlineSheet(s); };
 $('#set-dup').onclick = async () => {
   const s = curSet(); if (!s || !canEdit(s.team)) return;
   const c = create('set', { name: (clean(s.name || '') || 'Set') + ' (copie)', date: todayISO(), notes: s.notes || '' }, s.team);

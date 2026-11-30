@@ -1155,3 +1155,9 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .sheet .radd .fld{flex:1;margin:0}
 .sheet .radd button{width:auto;flex:none;margin:0;padding:0 16px}
 .sheet .mrole{display:block;text-align:center;margin-top:-4px}
+/* set hors ligne */
+.setact #set-off.ready{color:#2f8a4f}
+.offbar{height:8px;border-radius:4px;background:var(--fill2);overflow:hidden;margin:12px 0 6px}
+.offbar span{display:block;height:100%;width:0;background:var(--acc);border-radius:inherit;transition:width .3s}
+.offbar.done span{background:#34a853}
+.sheet .offst{display:block;text-align:center;margin-bottom:6px}
