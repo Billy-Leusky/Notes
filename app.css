@@ -1209,3 +1209,4 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .sdet summary b.z{background:color-mix(in srgb,#34c759 16%,transparent);color:#2f8a4f}
 .sdet[open]{padding-bottom:8px}
 .sdet .slist button{background:var(--card)}
+.songc{content-visibility:auto;contain-intrinsic-size:auto 72px}

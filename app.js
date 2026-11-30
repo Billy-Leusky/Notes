@@ -63,7 +63,8 @@ async function renderNotes() {
   html($('#grid'), list.length ? list.map(n => `<button class="card" data-id="${esc(n.id)}"><b>${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
     : `<div class="empty">${q ? 'Aucun résultat' : 'Aucune note.<br>Touchez + pour commencer.'}</div>`);
 }
-$('#q').addEventListener('input', renderList);
+// recherche : on attend une courte pause dans la frappe quand la liste est longue
+let qT = 0; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(renderList, songs.size > 300 ? 140 : 0); });
 $('#grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openNote(notes.find(n => n.id === c.dataset.id)); });
 const newNote = () => openNote({ id: uid(), title: '', html: '', text: '', recs: 0, edited: Date.now(), team: null, _ts: {}, ver: 0, seq: 0 });
 
@@ -1127,7 +1128,20 @@ function push() {
     await flush();
     const todo = [];
     for (const [kind, st] of Object.entries(KIND_STORE)) for (const o of await all(st)) if (o.dirty) todo.push([kind, memOf(kind, o.id) || o]);
-    for (const [kind, o] of todo) {
+    // envoi en parallèle (6 à la fois) : un gros import (des centaines de chants) part bien plus vite
+    let next = 0;
+    let firstErr = null;
+    const worker = async () => { while (next < todo.length && !firstErr) { const [kind, o] = todo[next++]; try { await sendOne(kind, o); } catch (e) { firstErr = firstErr || e; } } };
+    await Promise.all(Array.from({ length: Math.min(6, todo.length) }, worker));
+    if (firstErr) throw firstErr;
+    lastSync = Date.now(); syncErr = '';
+  })().catch(e => { syncErr = errText(e); console.warn('envoi', e); })
+    .finally(() => { pushing = null; syncUI(); if (pushAgain) { pushAgain = false; pushSoon(); } });
+  syncUI();
+  return pushing;
+}
+async function sendOne(kind, o) {
+    {
       // Le serveur n'accepte l'envoi que s'il part de sa dernière version ; sinon on fusionne
       // avec sa version actuelle et on renvoie (quelques essais au plus).
       for (let attempt = 0; attempt < 6 && o.dirty; attempt++) {
@@ -1163,11 +1177,6 @@ function push() {
         await replay();
       }
     }
-    lastSync = Date.now(); syncErr = '';
-  })().catch(e => { syncErr = errText(e); console.warn('envoi', e); })
-    .finally(() => { pushing = null; syncUI(); if (pushAgain) { pushAgain = false; pushSoon(); } });
-  syncUI();
-  return pushing;
 }
 async function discard(kind, o) {
   toast('Modification refusée : seuls les responsables de l\'équipe peuvent modifier cet élément.');
@@ -1692,7 +1701,17 @@ function sheet(html) {
   document.body.append(s); return s;
 }
 // Remplace le contenu d'un élément seulement s'il a changé (pas de clignotement)
-function html(el, s) { if (el.__h !== s) { el.innerHTML = s; el.__h = s; } }
+function html(el, s) { if (el.__h !== s) { el.__tok = null; el.innerHTML = s; el.__h = s; } }
+// Longue liste (ex. 1 000 chants) : les 100 premières lignes tout de suite, le reste juste après
+// par paquets, pour que l'écran s'affiche sans attendre.
+function htmlRows(el, rows, empty) {
+  const full = rows.length ? rows.join('') : empty;
+  if (rows.length <= 150 || el.__h === full) return html(el, full);
+  el.innerHTML = rows.slice(0, 100).join(''); el.__h = full;
+  const tok = el.__tok = {}; let i = 100;
+  const step = () => { if (el.__tok !== tok) return; el.insertAdjacentHTML('beforeend', rows.slice(i, i + 250).join('')); i += 250; if (i < rows.length) setTimeout(step, 16); };
+  setTimeout(step, 16);
+}
 // Écrit une valeur dans un champ seulement si elle a changé (le curseur ne saute pas pendant la saisie)
 function setV(sel, v) {
   const e = typeof sel === 'string' ? $(sel) : sel;
@@ -2316,31 +2335,73 @@ $('#space').onclick = spaceSheet;
 $('#tagbar').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
 // Import en lot de fichiers ChordPro : une fiche par chant (ou complète un chant du même nom sans accords)
 $('#cp-batch').onclick = () => $('#cp-batchfile').click();
+// Lecture d'une archive .zip (fichiers stockés ou compressés « deflate ») sans bibliothèque :
+// on lit le répertoire central puis on décompresse avec le décompresseur intégré du navigateur.
+async function unzipTexts(file) {
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer);
+  let e = -1; for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('archive illisible');
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const out = [];
+  const dec = new TextDecoder('utf-8');
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = dec.decode(buf.subarray(p + 46, p + 46 + nlen)); p += 46 + nlen + xlen + clen;
+    if (name.endsWith('/') || /(^|\/)(__MACOSX|\.)/.test(name)) continue;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), raw = buf.subarray(start, start + csize);
+    let data;
+    if (method === 0) data = raw;
+    else if (method === 8 && window.DecompressionStream) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else continue;
+    out.push({ name: name.split('/').pop(), size: data.length, text: () => Promise.resolve(dec.decode(data)) });
+  }
+  return out;
+}
 $('#cp-batchfile').addEventListener('change', async () => {
-  const files = [...($('#cp-batchfile').files || [])]; $('#cp-batchfile').value = '';
-  if (!files.length) return;
+  const picked = [...($('#cp-batchfile').files || [])]; $('#cp-batchfile').value = '';
+  if (!picked.length) return;
   const team = space || null, rep = [];
   const norm = t => clean(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  // les .zip sont ouverts ; leurs chants reçoivent le nom du recueil comme thème (jem1.zip → « JEM »)
+  const files = [];
+  for (const f of picked) {
+    if (/\.zip$/i.test(f.name) || f.type === 'application/zip') {
+      try {
+        const tag = ((f.name.replace(/^[0-9a-f]{6,}[-_]/i, '').match(/^[a-z]{2,}/i) || [''])[0]).toUpperCase();
+        for (const x of await unzipTexts(f)) if (/\.(cho|chopro|chordpro|crd|pro|txt)$/i.test(x.name)) files.push(Object.assign(x, { tag }));
+      } catch (e) { rep.push(['ignoré', f.name, 'archive illisible']); }
+    } else files.push(f);
+  }
+  if (!files.length) { toast('Aucun fichier ChordPro trouvé.'); return; }
+  const prog = files.length > 30 ? sheet('<p>Import en cours…</p><div class="offbar"><span></span></div><small class="ipn"></small>') : null;
+  const cps = new Set([...songs.values()].filter(x => (x.team || '') === (team || '') && clean(x.chordpro || '')).map(x => norm(x.chordpro)));
+  const bare = new Map(); for (const x of songs.values()) if ((x.team || '') === (team || '') && !clean(x.chordpro || '')) bare.set(norm(x.title), x);
+  let i = 0;
   for (const f of files) {
+    if (prog && i++ % 20 === 0) { prog.querySelector('.offbar span').style.width = (i / files.length * 100) + '%'; prog.querySelector('.ipn').textContent = i + ' / ' + files.length; await new Promise(r => setTimeout(r, 0)); }
     const name = clean(f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '));
     try {
       if (f.size > 1024 * 1024) { rep.push(['ignoré', name, 'fichier trop lourd']); continue; }
       const text = toChordPro((await f.text()).replace(/\r/g, ''));
       if (!clean(text)) { rep.push(['ignoré', name, 'fichier vide']); continue; }
       const title = clean(parseChordPro(text).meta.title || '') || name;
-      const same = [...songs.values()].find(x => (x.team || '') === (team || '') && norm(x.title) === norm(title));
-      if (same && clean(same.chordpro || '')) { rep.push(['ignoré', title, 'a déjà des accords']); continue; }
-      if (same) { edit('song', same, cpFill(same, text)); rep.push(['complété', title, '']); continue; }
-      const s = create('song', { title: '', artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '' }, team);
+      // même grille déjà présente : on n'importe pas deux fois
+      if (cps.has(norm(text))) { rep.push(['ignoré', title, 'déjà importé']); continue; }
+      // même titre sans accords : on complète la fiche ; même titre avec d'autres accords : autre chant
+      const same = bare.get(norm(title));
+      if (same) { bare.delete(norm(title)); edit('song', same, cpFill(same, text)); cps.add(norm(text)); rep.push(['complété', title, '']); continue; }
+      const s = create('song', { title: '', artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '', tags: f.tag ? [f.tag] : [] }, team);
       edit('song', s, { title, ...cpFill({ ...s, title }, text) });
+      cps.add(norm(text));
       rep.push(['créé', title, [s.key && keyLabel(s.key), s.bpm && s.bpm + ' BPM'].filter(Boolean).join(' · ')]);
     } catch (e) { rep.push(['ignoré', name, 'illisible']); }
   }
+  if (prog) prog.remove();
   refreshStyles(); renderTab();
   const n = k => rep.filter(r => r[0] === k).length;
   const sh = sheet('<p>Import terminé</p><small></small><ul class="report"></ul><button class="ok cancel">OK</button>');
-  sh.querySelector('small').textContent = [n('créé') && n('créé') + ' chant' + (n('créé') > 1 ? 's' : '') + ' créé' + (n('créé') > 1 ? 's' : ''), n('complété') && n('complété') + ' complété' + (n('complété') > 1 ? 's' : ''), n('ignoré') && n('ignoré') + ' ignoré' + (n('ignoré') > 1 ? 's' : '')].filter(Boolean).join(' · ');
-  sh.querySelector('.report').innerHTML = rep.map(([k, t, d]) => `<li><b>${esc(t)}</b> — ${k}${d ? ` <em>(${esc(d)})</em>` : ''}</li>`).join('');
+  sh.querySelector('small').textContent = [n('créé') && n('créé') + ' chant' + (n('créé') > 1 ? 's' : '') + ' créé' + (n('créé') > 1 ? 's' : ''), n('complété') && n('complété') + ' complété' + (n('complété') > 1 ? 's' : ''), n('ignoré') && n('ignoré') + ' ignoré' + (n('ignoré') > 1 ? 's' : '')].filter(Boolean).join(' · ') + (n('créé') > 50 ? '. L\'envoi vers le cloud continue en arrière-plan.' : '');
+  sh.querySelector('.report').innerHTML = rep.slice(0, 400).map(([k, t, d]) => `<li><b>${esc(t)}</b> — ${k}${d ? ` <em>(${esc(d)})</em>` : ''}</li>`).join('') + (rep.length > 400 ? `<li>… et ${rep.length - 400} autres</li>` : '');
 });
 $('#new').onclick = () => {
   if (tab === 'notes') return newNote();
@@ -2466,8 +2527,8 @@ function renderSongs() {
   const hits = new Map();
   const list = mine.sort(cmpTitle).filter(s => { if (tf && !(s.tags || []).includes(tf)) return false; const m = songMatch(s, q); if (m === null) return false; if (m !== true) hits.set(s.id, m); return true; });
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
-  html($('#grid'), list.length ? list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || '—')}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`).join('')
-    : `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'}</div>`);
+  htmlRows($('#grid'), list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || '—')}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`),
+    `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'}</div>`);
 }
 function renderSets() {
   const q = $('#q').value.trim().toLowerCase(), today = todayISO();
