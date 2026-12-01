@@ -1441,3 +1441,9 @@ body:has(.sheet) .selbar{display:none}
 .sheet .ibres button{display:flex;flex-direction:column;align-items:flex-start;width:100%;height:auto;margin:0;padding:9px 12px;border-radius:11px;background:var(--fill2);text-align:left}
 .ibres small{color:var(--mute);font-size:12px;font-weight:400}
 body:has(.sheet) .recfab{display:none}
+/* enregistrements sauvages : suppression fluide */
+.inbitem{transition:height .22s ease,opacity .2s ease,transform .2s ease;overflow:hidden}
+.inbitem.gone{height:0!important;opacity:0;transform:translateX(-24px);margin:-6px 0}
+.sheet .inbact .ibdel{flex:0 0 46px;color:#c0392b}
+.inbox .rec .x{display:none}
+.sheet .rwild{margin-top:8px}

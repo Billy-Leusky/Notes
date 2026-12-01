@@ -30,9 +30,9 @@
   ],
   "shortcuts": [
     {
-      "name": "Enregistrement rapide",
+      "name": "Enregistrement sauvage",
       "short_name": "Enregistrer",
-      "description": "Enregistre aussitôt ; à ranger ensuite dans « Enregistrements rapides »",
+      "description": "Enregistre aussitôt ; à ranger ensuite dans « Enregistrements sauvages »",
       "url": "./#rec",
       "icons": [
         {

@@ -68,7 +68,7 @@ async function renderNotes() {
   const list = notes.filter(n => ok(n) && (!q || ((n.title || '') + ' ' + (n.text || '')).toLowerCase().includes(q)));
   $('#count').textContent = notes.length + (notes.length > 1 ? ' notes' : ' note');
   const nin = inboxRecs().length;
-  html($('#grid'), (nin ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements rapides</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
+  html($('#grid'), (nin ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
     : `<div class="empty">${q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : 'Aucune note.<br>Touchez + pour commencer.'}</div>`));
 }
 // recherche : on attend une courte pause dans la frappe quand la liste est longue
@@ -4616,6 +4616,7 @@ function rehearsal(set) {
     + '<small>Vitesse (la tonalité ne change pas)</small><div class="seg speeds">' + [0.7, 0.85, 1, 1.1].map(v => `<button data-sp="${v}">${Math.round(v * 100)} %</button>`).join('') + '</div>'
     + '<label class="rhauto"><input type="checkbox" class="chain"> Enchaîner automatiquement les chants</label></div>'
     + '<button class="rrec" type="button"><span class="rdot"></span><span class="rlbl">Enregistrer</span></button>'
+    + '<button class="alt rwild hidden" type="button"></button>'
     + '<details class="rhst" open><summary>Structure et notes</summary><div class="seg rhwho"><button type="button" data-who="team">Pour l\'équipe</button><button type="button" data-who="me">Pour moi</button></div><div class="rhmine"><small class="rhhelp">Visible par toi seul. Touche une partie pour y ajouter ton commentaire.</small><div class="rhmp"></div></div><div class="rhteam"><small class="rhhelp">Touche une section pour l\'ajouter. Touche une pastille pour un commentaire (doux, fort…), appui long pour la déplacer.</small><div class="rhsted"></div></div><input class="fld rhnote" placeholder="Note pour ce chant (ex. démarrer piano seul)" autocomplete="off" enterkeyhint="done"></details>'
     + '<details class="rhst rharr"><summary>Arrangement</summary><div class="rharrb"></div></details>'
     + '<button class="alt cpb">Paroles et accords de ce chant</button><button class="cancel">Fermer</button>');
@@ -4700,7 +4701,30 @@ function rehearsal(set) {
     sh.querySelector('.clr').classList.toggle('hidden', A == null && B == null);
     sh.querySelectorAll('[data-sp]').forEach(x => x.classList.toggle('on', +x.dataset.sp === speed));
     sh.querySelector('.rlbl').textContent = rec ? 'Arrêter l\'enregistrement' : 'Enregistrer ' + (part ? 'la partie ' + part : 'ce chant');
+    const nw = inboxRecs().length, wildB = sh.querySelector('.rwild');
+    wildB.classList.toggle('hidden', !nw); if (nw) wildB.textContent = '🎙 ' + nw + ' enregistrement' + (nw > 1 ? 's' : '') + ' sauvage' + (nw > 1 ? 's' : '') + ' : en mettre dans ce chant';
     sh.querySelector('.rrec').classList.toggle('on', !!rec);
+  }
+  // Verser un enregistrement sauvage dans le chant en cours (chant complet ou une partie)
+  function wildToItem() {
+    const it = its[i], c = { set, it }, ws = inboxRecs(); if (!ws.length) return;
+    const s2 = sheet(`<p>Enregistrements sauvages</p><small>Choisis celui à mettre dans « ${esc(itemTitle(it))} ».</small><div class="recs inbox wild"></div><button class="cancel">Fermer</button>`);
+    const box = s2.querySelector('.wild');
+    for (const r of ws) { const ch = chip(r.id, r.d || 0, r.title); loadAudio(r.id); const w = document.createElement('div'); w.className = 'inbitem'; w.append(ch); w.insertAdjacentHTML('beforeend', `<div class="inbact"><button type="button" class="ok wput" data-id="${esc(r.id)}">Mettre dans « ${esc(itemTitle(it))} »</button></div>`); box.append(w); }
+    box.addEventListener('click', e => {
+      const b = e.target.closest('.wput'); if (!b) return;
+      const r = recDocs.get(b.dataset.id); if (!r) return;
+      partSheet(itemSt(it), 'Cet enregistrement est…', (p, v) => {
+        if (playing) stopPlay();
+        if (it.team && r.team !== it.team) r.team = it.team; // il rejoint l'espace du set
+        const f = { parentId: it.id, title: withVoice(withPart(itemRecTitles(c)[0], p), v), part: p || null };
+        if (v) f.voice = v;
+        edit('rec', r, f);
+        s2.remove(); haptic(); refreshUI(true);
+        part = p || ''; load(false); // il devient la référence affichée, prêt à réécouter
+        toast('Ajouté à « ' + itemTitle(it) + ' »' + (p ? ' (' + p + ')' : ''));
+      });
+    });
   }
   // Enregistrer depuis la répétition : la partie choisie (ou le chant complet, ou au choix)
   function recordHere() {
@@ -4747,6 +4771,7 @@ function rehearsal(set) {
     else if (c.contains('sb')) { B = a.currentTime; if (A != null && A >= B) A = null; loop = true; if (A == null) A = 0; draw(); }
     else if (c.contains('clr')) { A = B = null; draw(); }
     else if (c.contains('rrec')) { recordHere(); return; }
+    else if (c.contains('rwild')) { wildToItem(); return; }
     else if (c.contains('cpb')) { const it = its[i]; if (!songs.get(it.songId)) return; a.pause(); sh.remove(); go('chords', { id: it.songId, item: it.id }); }
     else return;
     try { navigator.vibrate && navigator.vibrate(6); } catch (er) {}
@@ -5743,7 +5768,7 @@ function quickVoiceNote() {
   if (rec) { stopRec(); return; }
   return quickRec();
 }
-// ---------- Enregistrements rapides (« sauvages ») ----------
+// ---------- Enregistrements sauvages ----------
 // Lancés par un raccourci, ils s'enregistrent sans quitter l'écran et sont rangés ici (onglet Notes,
 // en haut). De là, on les écoute, on les lie à un chant (ils rejoignent ses enregistrements) ou on
 // les transforme en note.
@@ -5751,17 +5776,17 @@ const INBOX = () => 'inbox-' + (user ? user.id : 'local');
 const inboxRecs = () => recsOf(INBOX()).slice().reverse();
 function quickRec() {
   const d = new Date();
-  const title = 'Enregistrement rapide – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const title = 'Enregistrement sauvage – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   startRec({ title, onDone: (id, dur, t) => {
     newRec(INBOX(), null, '', '')(id, dur, t);
-    toast('Rangé dans « Enregistrements rapides » (onglet Notes)');
+    toast('Rangé dans « Enregistrements sauvages » (onglet Notes)');
     if (tab === 'notes' && !nav.length && $('#editor').classList.contains('hidden')) renderTab();
     if (document.querySelector('.sheet .inbox')) drawInbox();
   } });
   haptic();
 }
 function inboxSheet() {
-  const sh = sheet('<p>Enregistrements rapides</p><small>Écoute-les, puis lie-les à un chant ou transforme-les en note.</small><div class="recs inbox"></div><button class="alt inrec">● Nouvel enregistrement rapide</button><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Enregistrements sauvages</p><small>Écoute-les, puis lie-les à un chant ou transforme-les en note.</small><div class="recs inbox"></div><button class="alt inrec">● Nouvel enregistrement sauvage</button><button class="cancel">Fermer</button>');
   sh.querySelector('.inrec').onclick = () => { if (rec) stopRec(); else quickRec(); };
   drawInbox();
 }
@@ -5773,15 +5798,25 @@ function drawInbox() {
   for (const r of list) {
     const c = chip(r.id, r.d || 0, r.title); loadAudio(r.id);
     const w = document.createElement('div'); w.className = 'inbitem'; w.append(c);
-    w.insertAdjacentHTML('beforeend', `<div class="inbact"><button type="button" data-ib="song" data-id="${esc(r.id)}">♪ Lier à un chant</button><button type="button" data-ib="note" data-id="${esc(r.id)}">📝 En note</button></div>`);
+    w.insertAdjacentHTML('beforeend', `<div class="inbact"><button type="button" data-ib="song" data-id="${esc(r.id)}">♪ Lier à un chant</button><button type="button" data-ib="note" data-id="${esc(r.id)}">📝 En note</button><button type="button" class="ibdel" data-ib="del" data-id="${esc(r.id)}" aria-label="Supprimer">🗑</button></div>`);
     box.append(w);
   }
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('.inbox [data-ib]'); if (!b) return;
   const r = recDocs.get(b.dataset.id); if (!r) return;
+  if (b.dataset.ib === 'del') { inboxDelete(r, b.closest('.inbitem')); return; }
   if (b.dataset.ib === 'song') inboxToSong(r); else inboxToNote(r);
 });
+// Suppression en un toucher : l'élément se replie, puis la liste et le compteur se mettent à jour
+function inboxDelete(r, w) {
+  if (playing && playing.chip && playing.chip.dataset.id === r.id) stopPlay();
+  haptic();
+  const done = () => { remove('rec', r); drawInbox(); if (tab === 'notes' && !nav.length) renderTab(); toast('Supprimé (gardé 20 jours dans la corbeille)'); };
+  if (!w || matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
+  w.style.height = w.offsetHeight + 'px'; void w.offsetHeight;
+  w.classList.add('gone'); setTimeout(done, 230);
+}
 // Lier à un chant : l'enregistrement rejoint les enregistrements de la fiche
 function inboxToSong(r) {
   const sh = sheet('<p>Lier à un chant</p><input class="fld ibq" placeholder="Chercher un chant…" autocomplete="off" enterkeyhint="search"><div class="ibres"></div><button class="cancel">Annuler</button>');
@@ -5798,7 +5833,7 @@ function inboxToSong(r) {
     const s = songs.get(b.dataset.s); if (!s) return;
     if (s.team && !teamOf(s.team)) { toast('Tu ne fais plus partie de cette équipe.'); return; }
     if (s.team && r.team !== s.team) r.team = s.team; // l'enregistrement passe dans l'espace du chant
-    const t = clean(s.title || '') + ' – ' + (r.title || '').replace(/^Enregistrement rapide – /, '');
+    const t = clean(s.title || '') + ' – ' + (r.title || '').replace(/^Enregistrement (rapide|sauvage) – /, '');
     edit('rec', r, { parentId: s.id, title: t });
     sh.remove(); drawInbox(); refreshUI(true); haptic();
     toast('Ajouté aux enregistrements de « ' + clean(s.title || '') + ' »');
@@ -5809,7 +5844,7 @@ async function inboxToNote(r) {
   const a = await getAudio(r.id);
   if (!a || !a.blob) { toast('Le son n\'est pas encore sur cet appareil : écoute-le une fois, puis réessaie.'); return; }
   const id = uid(); await putAudio({ id, blob: a.blob, d: a.d || r.d || 0 });
-  const t = (r.title || 'Enregistrement').replace(/^Enregistrement rapide – /, 'Note vocale – ');
+  const t = (r.title || 'Enregistrement').replace(/^Enregistrement (rapide|sauvage) – /, 'Note vocale – ');
   const n = { id: uid(), title: t, html: `<div class="rec" contenteditable="false" data-id="${id}" data-d="${(r.d || 0).toFixed(1)}" data-title="${esc(t)}"></div><div><br></div>`, text: '', recs: 1, edited: Date.now(), team: null, _ts: {}, ver: 0, dirty: true, seq: 1 };
   n._ts = { title: Date.now(), html: Date.now(), recs: Date.now(), edited: Date.now() };
   await put('notes', n); remove('rec', r);
@@ -5971,7 +6006,7 @@ const TOUR = [
   ['🎵', 'Bienvenue', 'Sets & Notes réunit tes chants, tes sets de culte et tes enregistrements, pour toi et ton équipe.'],
   ['♪', 'Les chants', 'Onglet Chants : touche + pour créer une fiche (tonalité, structure, paroles et accords). Importe aussi des fichiers ChordPro ou une photo de grille.'],
   ['📅', 'Les sets', 'Onglet Sets : prépare la liste du culte, puis lance le mode scène (gros affichage) ou la répétition (boucle, vitesse, enregistrement par partie).'],
-  ['🎙', 'Enregistrer vite', 'Appui long sur +, ou le raccourci choisi dans les Réglages (bouton micro, deux doigts, secouer) : ça enregistre sans quitter l\'écran. Tu ranges ensuite dans « Enregistrements rapides » (onglet Notes).'],
+  ['🎙', 'Enregistrer vite', 'Appui long sur +, ou le raccourci choisi dans les Réglages (bouton micro, deux doigts, secouer) : ça enregistre sans quitter l\'écran. Tu ranges ensuite dans « Enregistrements sauvages » (onglet Notes).'],
   ['👥', 'En équipe', 'Crée une équipe depuis le sélecteur d\'espace, puis invite les musiciens avec le lien ou le code (onglet Membres).']
 ];
 function tourSheet() {
@@ -5988,7 +6023,7 @@ function helpSheet() {
       <li><b>Balayer</b> vers la droite pour revenir ; entre onglets et entre chants d'un set.</li>
       <li><b>Appui long</b> sur une pastille ou un chant pour le déplacer.</li>
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
-      <li><b>Enregistrement rapide</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements rapides » (onglet Notes) : lie-le à un chant ou fais-en une note.</li>
+      <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (onglet Notes) : lie-le à un chant ou fais-en une note.</li>
       <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe.</li>
       <li><b>Hors ligne</b> : bouton « Hors ligne » d'un set pour tout télécharger avant le culte.</li></ul></details>
     <details class="hdet"><summary>Confidentialité</summary><ul>
