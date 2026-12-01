@@ -1209,7 +1209,6 @@ body:has(.sheet) .recbar{top:calc(10px + env(safe-area-inset-top));bottom:auto;z
 .sdet summary b.z{background:color-mix(in srgb,#34c759 16%,transparent);color:#2f8a4f}
 .sdet[open]{padding-bottom:8px}
 .sdet .slist button{background:var(--card)}
-.songc{content-visibility:auto;contain-intrinsic-size:auto 72px}
 /* statistiques d'un chant */
 .sstats{display:flex;flex-direction:column;gap:10px;margin-bottom:6px}
 .sst-k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -1313,3 +1312,32 @@ h3 .h3n{font-weight:400;text-transform:none;letter-spacing:0;color:var(--mute);f
 .stcurve .lvll .pill{font-size:13px;padding:3px 9px}
 .arrcurve{padding:8px 10px 4px}
 .lvlc path[stroke="none"]{stroke:none!important}
+/* ---------- fiche épurée : sections repliables ---------- */
+.form h3.fh{display:flex;align-items:center;gap:8px;cursor:pointer;-webkit-user-select:none;user-select:none;padding:6px 0;margin-bottom:0}
+.form h3.fh .fs{flex:1;min-width:0;text-align:right;font-weight:500;text-transform:none;letter-spacing:0;font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .2s}
+.form h3.fh.closed .fs{opacity:1}
+.form h3.fh .h3n{display:none}
+.form h3.fh:not(.closed) .h3n{display:inline}
+.fchev{flex:none;width:9px;height:9px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg) translateY(-2px);transition:transform .2s;margin-right:3px}
+.fh.closed .fchev{transform:rotate(-45deg)}
+.form h3.fh:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:6px}
+.fbody{display:block}
+.fbody:not(.hidden){animation:fOpen .22s ease}
+@keyframes fOpen{from{opacity:0;transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.fbody:not(.hidden){animation:none}}
+.form h3.fh + .fbody{margin-bottom:6px}
+/* structure en lecture */
+.stcompact:not(.editing) .palette,.stcompact:not(.editing) .quick{display:none}
+.stcompact .stmod{align-self:flex-start;margin-top:6px}
+.ro .stcompact .stmod{display:none}
+/* page d'un set : 2 actions principales, 4 actions secondaires compactes */
+.setact{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.setact #set-play,.setact #set-rep{grid-column:span 2}
+.setact #set-yt,.setact #set-share,.setact #set-cal,.setact #set-off{flex-direction:column;gap:3px;height:60px;min-width:0;padding:0 2px;font-size:12px;font-weight:600;white-space:nowrap}
+.setact #set-yt svg,.setact #set-share svg,.setact #set-cal svg,.setact #set-off svg{width:20px;height:20px}
+.setact #set-off span{overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.setact #set-cal{grid-column:auto}
+/* répétition : aide de la structure seulement en modification */
+.rhteam:has(.stcompact:not(.editing)) .rhhelp{display:none}
+.rhst .stmod{align-self:center;margin:6px auto 0;display:block}
+.sheet .rhst .stmod{width:auto;height:auto;background:none;color:var(--acc);font-size:13.5px}

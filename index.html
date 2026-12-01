@@ -13,12 +13,12 @@
 <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>Sets & Notes</title>
-<link rel="stylesheet" href="app.css?v=83">
+<link rel="stylesheet" href="app.css?v=84">
 </head>
 <body>
 <!-- ========== Accueil : onglets Sets / Chants / Notes ========== -->
 <section id="list" class="view">
-  <div class="top"><div><div class="brand"><span class="neu glyph" aria-hidden="true"></span><span class="neu">SETS &amp; NOTES</span><img class="mar-only" src="logo-mark.png" alt=""><span class="mar-only">MARANATHA</span></div><h1 id="h1">Sets</h1><p><span id="count"></span> <span id="sync"></span> <span class="ver">· v83</span></p><button id="space" class="space hidden" type="button"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.4 5 2.8 5 5.8"/></svg><span></span><i>▾</i></button></div><button class="cloud" id="cloud" aria-label="Paramètres"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
+  <div class="top"><div><div class="brand"><span class="neu glyph" aria-hidden="true"></span><span class="neu">SETS &amp; NOTES</span><img class="mar-only" src="logo-mark.png" alt=""><span class="mar-only">MARANATHA</span></div><h1 id="h1">Sets</h1><p><span id="count"></span> <span id="sync"></span> <span class="ver">· v84</span></p><button id="space" class="space hidden" type="button"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.4 5 2.8 5 5.8"/></svg><span></span><i>▾</i></button></div><button class="cloud" id="cloud" aria-label="Paramètres"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
   <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Rechercher"></label>
   <div class="batchrow hidden" id="batchrow"><button id="cp-batch" type="button">Importer des fichiers ChordPro (ou .zip)</button><input id="cp-batchfile" type="file" multiple accept=".cho,.chopro,.chordpro,.crd,.pro,.txt,.onsong,.zip,text/plain,application/zip" hidden></div>
   <div id="tagbar" class="tagbar hidden"></div>
@@ -79,14 +79,8 @@
     </div>
     <button id="s-metro" class="metrobtn" type="button"></button>
     <label class="lbl">Style / feel<input id="s-style" class="fld" list="styles" placeholder="Gospel, ballade, pop…" autocomplete="off"></label>
-    <h3>Thèmes</h3>
-    <div id="s-tags" class="tags"></div>
     <h3>Structure</h3>
     <div id="s-struct"></div>
-    <h3>Versions <small class="h3n">même chant, autres arrangements</small></h3>
-    <div id="s-vers"></div>
-    <h3>Arrangement <small class="h3n">qui joue quoi, partie par partie</small></h3>
-    <div id="s-arr"></div>
     <h3>Paroles et accords</h3>
     <div class="cpbox">
       <p id="s-cpinfo" class="info"></p>
@@ -101,18 +95,24 @@
       <input id="s-cpfile" type="file" accept=".cho,.chopro,.chordpro,.crd,.pro,.txt,text/plain" hidden>
       <input id="s-cpimg" type="file" accept="image/*" multiple hidden>
     </div>
+    <h3>Enregistrements de référence</h3>
+    <div id="s-recs" class="recs"></div>
+    <div class="recrow"><button class="recbtn" id="s-rec" type="button"><span class="rdot"></span>Enregistrer</button><button class="recbtn imp" id="s-imp" type="button">Importer un fichier audio</button><button class="recbtn imp bulk" id="s-bulk" type="button">Envoyer plusieurs</button></div>
+    <input id="s-file" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" hidden>
+    <h3>Notes</h3>
+    <textarea id="s-notes" class="fld" rows="3" placeholder="Ex. le pont monte en intensité"></textarea>
+    <h3>Thèmes</h3>
+    <div id="s-tags" class="tags"></div>
+    <h3>Versions <small class="h3n">même chant, autres arrangements</small></h3>
+    <div id="s-vers"></div>
+    <h3>Arrangement <small class="h3n">qui joue quoi, partie par partie</small></h3>
+    <div id="s-arr"></div>
     <h3>Versions YouTube</h3>
     <div id="s-vids" class="vids"></div>
     <div class="vadd edit-only"><input id="s-vurl" class="fld" placeholder="Coller un lien YouTube" inputmode="url" autocomplete="off"><input id="s-vlabel" class="fld" placeholder="Nom (ex. Live 2019)" autocomplete="off"><button id="s-vadd" type="button">Ajouter</button></div>
     <h3>Autres liens</h3>
     <textarea id="s-links" class="fld" rows="2" placeholder="Un lien par ligne (Spotify, partition…)"></textarea>
     <div id="s-linkview" class="links"></div>
-    <h3>Notes</h3>
-    <textarea id="s-notes" class="fld" rows="3" placeholder="Ex. le pont monte en intensité"></textarea>
-    <h3>Enregistrements de référence</h3>
-    <div id="s-recs" class="recs"></div>
-    <div class="recrow"><button class="recbtn" id="s-rec" type="button"><span class="rdot"></span>Enregistrer</button><button class="recbtn imp" id="s-imp" type="button">Importer un fichier audio</button><button class="recbtn imp bulk" id="s-bulk" type="button">Envoyer plusieurs</button></div>
-    <input id="s-file" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" hidden>
     <div id="s-mine" class="mine hidden"><h3>Mes notes perso <small>visibles par moi seul</small></h3><textarea id="s-pnote" class="fld" rows="2" placeholder="Ex. slap sur le pont, capo 2… (visible par moi seul)"></textarea><small class="mpl">Mes commentaires par partie</small><div class="mymp"></div></div>
     <h3>Statistiques</h3>
     <div id="s-stats" class="sstats"></div>
@@ -174,22 +174,23 @@
       <label>Lead<input id="it-lead" class="fld" placeholder="Qui chante ?" autocomplete="off"></label>
     </div>
     <div class="fields one" id="it-verrow"><label>Version du chant<select id="it-ver" class="fld"></select></label></div>
-    <div class="fields two">
-      <label>Version YouTube<select id="it-video" class="fld"></select></label>
-      <label>À écouter pour ce set<select id="it-listen" class="fld"><option value="">★ Officiel en priorité</option><option value="rep">Enregistrement de répétition</option><option value="yt">YouTube</option></select></label>
-    </div>
     <h3>Structure du jour <button id="it-reset" class="link small edit-only" type="button">Rétablir celle du chant</button></h3>
     <div id="it-struct"></div>
-    <h3>Arrangement <small class="h3n" id="it-arrn"></small></h3>
-    <div id="it-arr"></div>
-    <h3>Degrés par partie</h3>
-    <div id="it-degs" class="degs"></div>
     <h3>Note / transition</h3>
     <textarea id="it-note" class="fld" rows="2" placeholder="Ex. enchaîner sans pause, piano seul pendant la prière…"></textarea>
     <h3>Enregistrements</h3>
     <div id="it-recs" class="recs"></div>
     <div class="recrow"><button class="recbtn" id="it-rec" type="button"><span class="rdot"></span>Enregistrer</button><button class="recbtn imp" id="it-imp" type="button">Importer un fichier audio</button><button class="recbtn imp bulk" id="it-bulk" type="button">Envoyer plusieurs</button></div>
     <input id="it-file" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" hidden>
+    <h3>Écoute</h3>
+    <div class="fields two">
+      <label>Version YouTube<select id="it-video" class="fld"></select></label>
+      <label>À écouter pour ce set<select id="it-listen" class="fld"><option value="">★ Officiel en priorité</option><option value="rep">Enregistrement de répétition</option><option value="yt">YouTube</option></select></label>
+    </div>
+    <h3>Arrangement <small class="h3n" id="it-arrn"></small></h3>
+    <div id="it-arr"></div>
+    <h3>Degrés par partie</h3>
+    <div id="it-degs" class="degs"></div>
     <div id="it-mine" class="mine hidden"><h3>Mes notes perso <small>visibles par moi seul</small></h3><textarea id="it-pnote" class="fld" rows="2" placeholder="Ex. attention au break avant le refrain…"></textarea><small class="mpl">Mes commentaires par partie</small><div class="mymp"></div></div>
   </div>
 </section>
@@ -290,6 +291,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="vendor/diff_match_patch.js?v=1"></script>
-<script src="app.js?v=83"></script>
+<script src="app.js?v=84"></script>
 </body>
 </html>

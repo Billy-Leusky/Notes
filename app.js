@@ -1614,12 +1614,19 @@ function parseSt(txt) {
   return out;
 }
 // Éditeur de structure : pastilles + palette + saisie rapide
-function structEditor(host, getSt, setSt) {
-  host.innerHTML = '<div class="pw"></div><div class="palette"></div><input class="fld quick" placeholder="Saisie rapide : I C1 R C2 R P Rx2 Fin" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">';
+// opts.compact : si la structure existe déjà, on n'affiche que les pastilles et un bouton
+// « Modifier » (la palette et la saisie rapide apparaissent seulement en modification).
+function structEditor(host, getSt, setSt, opts = {}) {
+  host.innerHTML = '<div class="pw"></div><div class="palette"></div><input class="fld quick" placeholder="Saisie rapide : I C1 R C2 R P Rx2 Fin" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">' + (opts.compact ? '<button type="button" class="link small stmod edit-only">✎ Modifier la structure</button>' : '');
+  if (opts.compact) {
+    host.classList.add('stcompact');
+    host.querySelector('.stmod').addEventListener('click', () => { const on = !host.classList.contains('editing'); host.classList.toggle('editing', on); host.querySelector('.stmod').textContent = on ? '✓ Terminé' : '✎ Modifier la structure'; haptic(); });
+  }
   const wrap = host.querySelector('.pw'), pal = host.querySelector('.palette'), quick = host.querySelector('.quick');
   pal.innerHTML = Object.keys(SEC).map(t => `<button type="button" data-t="${t}" style="--c:${secColor(t)}" aria-label="${SEC[t][0]}">${t}</button>`).join('');
   const draw = () => {
     const st = getSt();
+    if (opts.compact && !st.length) host.classList.add('editing'); // rien à lire : on montre directement de quoi la créer
     html(wrap, st.length ? pillsHTML(st) : '<span class="empty-st">' + (host.closest('.ro') ? 'Pas de structure.' : 'Touchez les sections ci-dessous dans l\'ordre, ou utilisez la saisie rapide.') + '</span>');
     if (document.activeElement !== quick) quick.value = stText(st);
   };
@@ -2516,6 +2523,77 @@ function versionSheet(s, id) {
   });
 }
 
+
+// =====================================================================
+// =================  Sections repliables (fiche épurée)  ==============
+// =====================================================================
+// Sur la fiche d'un chant et d'un chant du set, chaque titre de section (h3) devient un en-tête
+// qu'on touche pour replier/déplier. Repliée, la section affiche un court résumé. L'état est
+// retenu sur l'appareil. Les sections du quotidien sont ouvertes par défaut.
+const FOLD_OPEN = { 's-struct': 1, 's-cp': 1, 's-recs': 1, 's-notes': 1, 'it-struct': 1, 'it-note': 1, 'it-recs': 1 };
+const foldKeyOf = body => { const el = body.querySelector('[id]'); return el ? el.id.replace(/^(s-cpinfo)$/, 's-cp') : ''; };
+function foldsInit(viewId) {
+  const root = $('#' + viewId + ' .scroller'); if (!root || root.__fold) return; root.__fold = true;
+  const kids = [...root.children];
+  for (let i = 0; i < kids.length; i++) {
+    const h = kids[i]; if (h.tagName !== 'H3') continue;
+    const body = document.createElement('div'); body.className = 'fbody';
+    let j = i + 1;
+    while (j < kids.length && kids[j].tagName !== 'H3' && !kids[j].classList.contains('mine')) { body.append(kids[j]); j++; }
+    h.after(body);
+    const key = foldKeyOf(body); if (!key) continue;
+    h.classList.add('fh'); h.dataset.fold = key; body.dataset.fold = key;
+    h.insertAdjacentHTML('beforeend', '<span class="fs"></span><i class="fchev" aria-hidden="true"></i>');
+    h.setAttribute('role', 'button'); h.tabIndex = 0;
+    const open = pref('fold:' + key, FOLD_OPEN[key] ? '1' : '0') === '1';
+    h.classList.toggle('closed', !open); body.classList.toggle('hidden', !open);
+    const toggle = e => {
+      if (e.target.closest('button,a,input,select')) return; // un bouton dans le titre garde son action
+      const now = !body.classList.contains('hidden');
+      body.classList.toggle('hidden', now); h.classList.toggle('closed', now);
+      setPref('fold:' + key, now ? '0' : '1'); haptic();
+    };
+    h.addEventListener('click', toggle);
+    h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(e); } });
+  }
+}
+// Résumés affichés à côté des titres repliés
+function foldSummaries(viewId, map) {
+  for (const h of document.querySelectorAll('#' + viewId + ' .fh')) { const f = map[h.dataset.fold]; const sp = h.querySelector('.fs'); if (sp) sp.textContent = f == null ? '' : f; }
+}
+function arrSummary(song, ver) {
+  if (!song) return '';
+  const a = arrOf(song, ver), rows = Object.keys(a.cells).filter(r => Object.values(a.cells[r] || {}).some(Boolean));
+  const mine = myRows(song.team, rows), lv = Object.keys(a.lvl).length;
+  return [rows.length ? (mine.length ? mine.join(', ') + ' · ' : '') + rows.length + ' ligne' + (rows.length > 1 ? 's' : '') + ' remplie' + (rows.length > 1 ? 's' : '') : 'à remplir', lv && 'intensité réglée'].filter(Boolean).join(' · ');
+}
+function songFolds(s) {
+  const x = songStats(s), vids = songVideos(s).length, links = String(s.links || '').split('\n').filter(l => clean(l)).length, used = [...sets.values()].filter(t => !t.template && itemsOf(t.id).some(i => i.songId === s.id)).length;
+  foldSummaries('song', {
+    's-tags': (s.tags || []).join(' · ') || 'aucun',
+    's-vers': ['Originale', ...(s.versions || []).map(v => v.name || 'Version')].join(' · '),
+    's-arr': arrSummary(s, null),
+    's-vids': vids ? vids + ' vidéo' + (vids > 1 ? 's' : '') : 'aucune',
+    's-links': links ? links + ' lien' + (links > 1 ? 's' : '') : 'aucun',
+    's-stats': x.past.length ? 'joué ' + x.past.length + '×' + (x.past[0] ? ' · dernier ' + dShort(x.past[0].st.date) : '') : 'jamais joué',
+    's-used': used ? used + ' set' + (used > 1 ? 's' : '') : 'aucun set',
+    's-struct': stText(s.struct) || 'à faire', 's-cp': clean(s.chordpro || '') ? 'oui' : 'à ajouter',
+    's-recs': (() => { const n = recsOf(s.id).length; return n ? n + ' enregistrement' + (n > 1 ? 's' : '') : 'aucun'; })(),
+    's-notes': clean(s.notes || '').slice(0, 40) || 'vide'
+  });
+}
+function itemFolds({ it, song }) {
+  const dg = it.degs || {}, nd = Object.values(dg).filter(v => clean(v || '')).length, vs = song ? songVideos(song) : [], n = recsOf(it.id).length;
+  foldSummaries('item', {
+    'it-video': [it.video && vs.find(v => v.id === it.video) ? vidName(vs.find(v => v.id === it.video), 1) : vs.length ? 'vidéo par défaut' : '', ({ '': 'officiel en priorité', rep: 'répétition', yt: 'YouTube' })[it.listen || '']].filter(Boolean).join(' · '),
+    'it-arr': song ? arrSummary(song, itemVer(it)) : '',
+    'it-degs': nd ? nd + ' partie' + (nd > 1 ? 's' : '') : 'aucun',
+    'it-struct': stText(itemSt(it)) || 'à faire', 'it-note': clean(it.note || '').slice(0, 40) || 'vide',
+    'it-recs': n ? n + ' enregistrement' + (n > 1 ? 's' : '') : 'aucun'
+  });
+}
+setTimeout(() => { foldsInit('song'); foldsInit('item'); });
+
 // Rôles proposés (pastilles) ; on peut aussi en écrire un autre
 const ROLES = ['Lead', 'Chant', 'Choriste', 'Direction musicale', 'Piano', 'Clavier', 'Guitare', 'Guitare électrique', 'Basse', 'Batterie', 'Percussions', 'Violon', 'Saxophone', 'Trompette', 'Son', 'Projection'];
 const ROLE_C = { lead: '#a8742f', chant: '#a33b5c', choriste: '#c0577a', 'direction musicale': '#4a3b2e', piano: '#3b5f9a', clavier: '#4f6fb0', guitare: '#2f7d78', 'guitare électrique': '#23656f', basse: '#7a4a86', batterie: '#7d7266', percussions: '#8a6a3a', violon: '#6f7d2e', saxophone: '#b0852a', trompette: '#c08a1e', son: '#4f7a3a', projection: '#5a6470' };
@@ -3036,13 +3114,13 @@ function renderSong(t) {
   setV('#s-bpm', s.bpm || ''); setV('#s-sig', s.sig || ''); setV('#s-dur', s.dur ? fmt(s.dur) : '');
   setV('#s-style', s.style || ''); setV('#s-links', s.links || ''); setV('#s-notes', s.notes || '');
   $('#s-mod').textContent = modLine(s);
-  drawLinks(s); songSt.draw(); drawMetroBtns(); drawTags(s);
+  stReadMode($('#s-struct'), s.id); drawLinks(s); songSt.draw(); drawMetroBtns(); drawTags(s);
   renderRecs($('#s-recs'), s.id, songSuggest(s), [officialOf(s.id)], { st: s.struct });
   $('#s-bulk').classList.toggle('hidden', $('#s-recs').querySelectorAll('.rec').length < 2);
   drawCpInfo(s);
   drawVideos(s);
   drawPnote('#s-mine', '#s-pnote', s);
-  drawSongStats(s); drawVersions(s); songArr.draw();
+  drawSongStats(s); drawVersions(s); songArr.draw(); songFolds(s);
   const used = [...sets.values()].filter(x => !x.template && itemsOf(x.id).some(i => i.songId === s.id)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   html($('#s-used'), used.length ? used.map(x => `<button data-goset="${esc(x.id)}">${esc((dShort(x.date) ? dShort(x.date) + ' · ' : '') + (clean(x.name || '') || 'Set sans nom'))} ›</button>`).join('') : '<span>Dans aucun set pour l\'instant.</span>');
   if (t.focus) { t.focus = false; setTimeout(() => $('#s-title').focus(), 60); }
@@ -3068,7 +3146,7 @@ $('#s-key').onclick = () => {
   const s = curSong(); if (!s || !canEdit(s.team)) return;
   keySheet(s.key, k => { edit('song', s, { key: k || '' }); $('#s-key').textContent = k ? keyLabel(k) : '—'; });
 };
-const songSt = structEditor($('#s-struct'), () => (curSong() || {}).struct || [], st => { const s = curSong(); if (s) { edit('song', s, { struct: st }); songArr.draw(); drawVersions(s); } });
+const songSt = structEditor($('#s-struct'), () => (curSong() || {}).struct || [], st => { const s = curSong(); if (s) { edit('song', s, { struct: st }); songArr.draw(); drawVersions(s); } }, { compact: true });
 $('#s-rec').onclick = () => {
   if (rec) return stopRec();
   const s = curSong(); if (!s) return;
@@ -3302,13 +3380,13 @@ function renderItem() {
   if (song && clean(cpText(song, it))) $('#it-cp').textContent = 'Paroles et accords' + (itemKey(it) ? ' · ' + keyLabel(itemKey(it)) : '') + (ownCp(it) ? ' · harmonie du set' : '');
   setV('#it-lead', it.lead || ''); setV('#it-note', it.note || '');
   $('#it-reset').classList.toggle('hidden', !it.struct);
-  itSt.draw(); drawDegs(c);
+  stReadMode($('#it-struct'), it.id); itSt.draw(); drawDegs(c);
   // version du chant (si le chant en a plusieurs) et arrangement de cette version
   const vs = (song && song.versions) || [];
   $('#it-verrow').classList.toggle('hidden', !vs.length);
   if (vs.length) { html($('#it-ver'), '<option value="">Originale</option>' + vs.map(v => `<option value="${esc(v.id)}">${esc(v.name || 'Version')}${v.key ? ' · ' + esc(keyLabel(v.key)) : ''}</option>`).join('')); setV('#it-ver', itemVer(it) ? it.vid : ''); $('#it-ver').disabled = !canEdit(it.team); }
   $('#it-arrn').textContent = song ? 'commun à tous les sets' + (itemVer(it) ? ' · version ' + (itemVer(it).name || '') : '') : '';
-  itArr.draw();
+  itArr.draw(); itemFolds(c);
   renderRecs($('#it-recs'), it.id, () => itemRecTitles(c), [], { st: itemSt(it), pick: it });
   $('#it-bulk').classList.toggle('hidden', $('#it-recs').querySelectorAll('.rec').length < 2);
   drawItemListen(c);
@@ -3328,7 +3406,9 @@ function itemRecTitles({ set, it }) {
   return [[t, k, d].filter(Boolean).join(' – '), t, [t, k].filter(Boolean).join(' – '), [t, d].filter(Boolean).join(' – '), clean(set.name || '') && t + ' – ' + clean(set.name)];
 }
 const itSt = structEditor($('#it-struct'), () => { const c = curItem(); return c ? itemSt(c.it) : []; },
-  st => { const c = curItem(); if (!c) return; edit('item', c.it, { struct: st }); $('#it-reset').classList.remove('hidden'); drawDegs(c); itArr.draw(); });
+  st => { const c = curItem(); if (!c) return; edit('item', c.it, { struct: st }); $('#it-reset').classList.remove('hidden'); drawDegs(c); itArr.draw(); }, { compact: true });
+// en changeant de fiche, la structure revient en lecture
+function stReadMode(host, id) { if (host.__for === id) return; host.__for = id; host.classList.remove('editing'); const b = host.querySelector('.stmod'); if (b) b.textContent = '✎ Modifier la structure'; }
 // ---------- Degrés par partie (notes rapides : « I V VIm IV » pour l'intro, etc.) ----------
 // Gardés sur le chant du set (champ degs = { I: 'I V VIm IV', C1: '…' }) ; traduits en accords
 // dans la tonalité du jour.
@@ -4170,14 +4250,14 @@ function rehearsal(set) {
   const voicesOf = (it, p) => [...new Set([...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.voice && (!p || (r.part && partList(r.part).includes(p)))).map(r => r.voice))];
   const sh = sheet('<p class="rhtitle"></p><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div>'
     + '<div class="rhparts"></div><div class="rhinfo"></div>'
-    + '<details class="rhst" open><summary>Structure et notes</summary><div class="seg rhwho"><button type="button" data-who="team">Pour l\'équipe</button><button type="button" data-who="me">Pour moi</button></div><div class="rhmine"><small class="rhhelp">Visible par toi seul. Touche une partie pour y ajouter ton commentaire.</small><div class="rhmp"></div></div><div class="rhteam"><small class="rhhelp">Touche une section pour l\'ajouter. Touche une pastille pour un commentaire (doux, fort…), appui long pour la déplacer.</small><div class="rhsted"></div></div><input class="fld rhnote" placeholder="Note pour ce chant (ex. démarrer piano seul)" autocomplete="off" enterkeyhint="done"></details>'
-    + '<details class="rhst rharr"><summary>Arrangement</summary><div class="rharrb"></div></details>'
     + '<div class="rhplayer"><div class="wkbar rhbar"><span class="wkab"></span><span class="wkfill"></span><span class="wkm wka">A</span><span class="wkm wkb">B</span></div><div class="wktime"><span class="cur">0:00</span><span class="st"></span><span class="dur"></span></div>'
     + '<div class="rhctl"><button class="m5" type="button">−5 s</button><button class="rpl" type="button" aria-label="Lecture / pause"></button><button class="p5" type="button">+5 s</button></div>'
     + '<div class="rhopts"><button class="lp" type="button">↻ Boucle</button><button class="sa" type="button">A</button><button class="sb" type="button">B</button><button class="clr" type="button">Effacer A-B</button></div>'
     + '<small>Vitesse (la tonalité ne change pas)</small><div class="seg speeds">' + [0.7, 0.85, 1, 1.1].map(v => `<button data-sp="${v}">${Math.round(v * 100)} %</button>`).join('') + '</div>'
     + '<label class="rhauto"><input type="checkbox" class="chain"> Enchaîner automatiquement les chants</label></div>'
     + '<button class="rrec" type="button"><span class="rdot"></span><span class="rlbl">Enregistrer</span></button>'
+    + '<details class="rhst" open><summary>Structure et notes</summary><div class="seg rhwho"><button type="button" data-who="team">Pour l\'équipe</button><button type="button" data-who="me">Pour moi</button></div><div class="rhmine"><small class="rhhelp">Visible par toi seul. Touche une partie pour y ajouter ton commentaire.</small><div class="rhmp"></div></div><div class="rhteam"><small class="rhhelp">Touche une section pour l\'ajouter. Touche une pastille pour un commentaire (doux, fort…), appui long pour la déplacer.</small><div class="rhsted"></div></div><input class="fld rhnote" placeholder="Note pour ce chant (ex. démarrer piano seul)" autocomplete="off" enterkeyhint="done"></details>'
+    + '<details class="rhst rharr"><summary>Arrangement</summary><div class="rharrb"></div></details>'
     + '<button class="alt cpb">Paroles et accords de ce chant</button><button class="cancel">Fermer</button>');
   sh.querySelector('.rhtitle').textContent = 'Répétition — ' + (clean(set.name || '') || 'Set');
   const a = new Audio(); a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = true;
@@ -4197,7 +4277,7 @@ function rehearsal(set) {
     sh.querySelector('.rprev').disabled = i === 0; sh.querySelector('.rnext').disabled = i === its.length - 1;
     drawParts();
     sh.querySelector('.rhst').classList.toggle('ro', !canEdit(it.team));
-    stEd.draw(); drawWho(); rhArr.draw();
+    stReadMode(sh.querySelector('.rhsted'), it.id); stEd.draw(); drawWho(); rhArr.draw();
     if (!cur) { a.removeAttribute('src'); sh.querySelector('.st').textContent = part ? 'Pas encore d\'enregistrement pour ' + part + ' : touche Enregistrer' : 'Pas d\'enregistrement pour ce chant'; draw(); return; }
     const go = () => { a.src = urls[cur.id]; a.playbackRate = speed; sh.querySelector('.st').textContent = (cur.part ? partLabel(cur.part) + ' · ' : '') + (clean(cur.title || '') || ''); if (autoplay) a.play().catch(() => {}); draw(); };
     if (urls[cur.id]) go();
@@ -4221,7 +4301,7 @@ function rehearsal(set) {
   const stEd = structEditor(sh.querySelector('.rhsted'), () => itemSt(its[i]), st => {
     const it = its[i]; if (!canEdit(it.team)) return;
     edit('item', it, { struct: st }); drawParts(); draw(); rhArr.draw();
-  });
+  }, { compact: true });
   const rhArr = arrEditor(sh.querySelector('.rharrb'), () => { const it = its[i], song = songs.get(it.songId); return song ? { song, ver: itemVer(it), st: itemSt(it), ed: canEdit(song.team) } : {}; });
   // « Pour l'équipe » : structure et note partagées ; « Pour moi » : notes perso (moi seul)
   let who = pref('repWho', 'team');
