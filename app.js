@@ -3222,6 +3222,16 @@ function songMatch(s, q) {
   let i = L.norm.findIndex(n => n.includes(q)); if (i < 0) i = L.norm.findIndex(n => n.includes(words[0]));
   return i < 0 ? L.lines[0] : L.lines[i];
 }
+// Ordre des résultats d'une recherche : titre qui commence par le texte cherché, puis titre qui
+// le contient, puis artiste/style/étiquettes, puis les paroles seulement.
+function searchRank(s, q, m) {
+  if (!q || m === null) return 9;
+  if (m !== true) return 3;
+  const t = fold(s.title || ''), words = q.split(' ').filter(Boolean);
+  if (t.startsWith(q)) return 0;
+  if (t.includes(q) || words.every(w => t.includes(w))) return 1;
+  return 2;
+}
 // Met en évidence le texte cherché dans la ligne (en ignorant les accents)
 function markHit(line, q) {
   const f = fold(line); let k = f.indexOf(q), len = q.length;
@@ -3246,7 +3256,9 @@ function renderSongs() {
   const tsOf = x => Math.max(0, ...Object.values(x._ts || {}).filter(v => typeof v === 'number'));
   const keyIdx = k => { const r = /m$/.test(k || '') ? k.slice(0, -1) : k; const i = ROOTS.indexOf(r); return i < 0 ? 99 : i * 2 + (/m$/.test(k || '') ? 1 : 0); };
   const cmp = sort === 'recent' ? (a, b) => tsOf(b) - tsOf(a) : sort === 'played' ? (a, b) => (plays.get(b.id) || 0) - (plays.get(a.id) || 0) || cmpTitle(a, b) : sort === 'key' ? (a, b) => keyIdx(a.key) - keyIdx(b.key) || cmpTitle(a, b) : cmpTitle;
-  const list = mine.sort(cmp).filter(s => { if (tf === '★' ? !s.fav : tf && !(s.tags || []).includes(tf)) return false; const m = songMatch(s, q); if (m === null) return false; if (m !== true) hits.set(s.id, m); return true; });
+  const rank = new Map();
+  let list = mine.sort(cmp).filter(s => { if (tf === '★' ? !s.fav : tf && !(s.tags || []).includes(tf)) return false; const m = songMatch(s, q); if (m === null) return false; if (m !== true) hits.set(s.id, m); if (q) rank.set(s.id, searchRank(s, q, m)); return true; });
+  if (q) list = list.sort((a, b) => rank.get(a.id) - rank.get(b.id));
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
   songListIds = list.map(s => s.id);
   const sig = 'songs|' + dataGen + '|' + space + '|' + q + '|' + tf + '|' + sort + '|' + notation + '|' + document.body.classList.contains('selmode') + '|' + [...selSet].join(',') + '|' + list.length;
@@ -3642,6 +3654,7 @@ function songPicker(set) {
   const draw = () => {
     const v = clean(q.value).toLowerCase(), inSet = new Set(itemsOf(set.id).map(i => i.songId));
     const list = [...songs.values()].filter(s => (s.team || '') === (set.team || '') && clean(s.title || '') && (!v || songMatch(s, fold(v)) !== null)).sort(cmpTitle);
+    if (v) { const fv = fold(v), rk = new Map(list.map(s => [s.id, searchRank(s, fv, songMatch(s, fv))])); list.sort((a, b) => rk.get(a.id) - rk.get(b.id)); }
     box.innerHTML = (v && !list.some(s => clean(s.title).toLowerCase() === v) ? `<button class="create">+ Créer le chant « ${esc(clean(q.value))} »</button>` : '')
       + list.map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${inSet.has(s.id) ? '<em class="in">déjà dans le set</em>' : ''}${s.key ? `<span class="key">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('')
       || `<p class="empty-st">${v ? '' : 'Ta bibliothèque est vide : tape un titre pour créer un chant.'}</p>`;
