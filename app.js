@@ -67,12 +67,13 @@ async function renderNotes() {
   $('#tagbar').classList.toggle('hidden', notes.length < 2);
   const list = notes.filter(n => ok(n) && (!q || ((n.title || '') + ' ' + (n.text || '')).toLowerCase().includes(q)));
   $('#count').textContent = notes.length + (notes.length > 1 ? ' notes' : ' note');
-  html($('#grid'), list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
-    : `<div class="empty">${q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : 'Aucune note.<br>Touchez + pour commencer.'}</div>`);
+  const nin = inboxRecs().length;
+  html($('#grid'), (nin ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements rapides</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
+    : `<div class="empty">${q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : 'Aucune note.<br>Touchez + pour commencer.'}</div>`));
 }
 // recherche : on attend une courte pause dans la frappe quand la liste est longue
 let qT = 0; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(renderList, songs.size > 300 ? 140 : 0); });
-$('#grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openNote(notes.find(n => n.id === c.dataset.id)); });
+$('#grid').addEventListener('click', e => { if (e.target.closest('.inboxc')) { inboxSheet(); return; } const c = e.target.closest('.card'); if (c) openNote(notes.find(n => n.id === c.dataset.id)); });
 const newNote = () => openNote({ id: uid(), title: '', html: '', text: '', recs: 0, edited: Date.now(), team: null, _ts: {}, ver: 0, seq: 0 });
 
 // ---------- Éditeur ----------
@@ -5740,11 +5741,82 @@ document.querySelector('.stmain').addEventListener('touchstart', () => { if (sta
 function quickVoiceNote() {
   if (!$('#editor').classList.contains('hidden')) { $('#mic').click(); return; }
   if (rec) { stopRec(); return; }
+  return quickRec();
+}
+// ---------- Enregistrements rapides (« sauvages ») ----------
+// Lancés par un raccourci, ils s'enregistrent sans quitter l'écran et sont rangés ici (onglet Notes,
+// en haut). De là, on les écoute, on les lie à un chant (ils rejoignent ses enregistrements) ou on
+// les transforme en note.
+const INBOX = () => 'inbox-' + (user ? user.id : 'local');
+const inboxRecs = () => recsOf(INBOX()).slice().reverse();
+function quickRec() {
   const d = new Date();
-  const n = { id: uid(), title: 'Note vocale – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), html: '', text: '', recs: 0, edited: Date.now(), team: null, _ts: {}, ver: 0, seq: 0 };
-  tab = 'notes'; setPref('tab', tab); nav = [];
-  openNote(n).then(() => setTimeout(() => { if (cur === n && !rec) $('#mic').click(); }, 250));
+  const title = 'Enregistrement rapide – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  startRec({ title, onDone: (id, dur, t) => {
+    newRec(INBOX(), null, '', '')(id, dur, t);
+    toast('Rangé dans « Enregistrements rapides » (onglet Notes)');
+    if (tab === 'notes' && !nav.length && $('#editor').classList.contains('hidden')) renderTab();
+    if (document.querySelector('.sheet .inbox')) drawInbox();
+  } });
   haptic();
+}
+function inboxSheet() {
+  const sh = sheet('<p>Enregistrements rapides</p><small>Écoute-les, puis lie-les à un chant ou transforme-les en note.</small><div class="recs inbox"></div><button class="alt inrec">● Nouvel enregistrement rapide</button><button class="cancel">Fermer</button>');
+  sh.querySelector('.inrec').onclick = () => { if (rec) stopRec(); else quickRec(); };
+  drawInbox();
+}
+function drawInbox() {
+  const box = document.querySelector('.sheet .inbox'); if (!box) return;
+  const list = inboxRecs();
+  if (!list.length) { box.innerHTML = '<p class="empty-st">Plus rien ici 👍</p>'; return; }
+  box.innerHTML = '';
+  for (const r of list) {
+    const c = chip(r.id, r.d || 0, r.title); loadAudio(r.id);
+    const w = document.createElement('div'); w.className = 'inbitem'; w.append(c);
+    w.insertAdjacentHTML('beforeend', `<div class="inbact"><button type="button" data-ib="song" data-id="${esc(r.id)}">♪ Lier à un chant</button><button type="button" data-ib="note" data-id="${esc(r.id)}">📝 En note</button></div>`);
+    box.append(w);
+  }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.inbox [data-ib]'); if (!b) return;
+  const r = recDocs.get(b.dataset.id); if (!r) return;
+  if (b.dataset.ib === 'song') inboxToSong(r); else inboxToNote(r);
+});
+// Lier à un chant : l'enregistrement rejoint les enregistrements de la fiche
+function inboxToSong(r) {
+  const sh = sheet('<p>Lier à un chant</p><input class="fld ibq" placeholder="Chercher un chant…" autocomplete="off" enterkeyhint="search"><div class="ibres"></div><button class="cancel">Annuler</button>');
+  const q = sh.querySelector('.ibq');
+  const draw = () => {
+    const f = fold(q.value.trim());
+    const res = [...songs.values()].filter(s => !f || fold(s.title || '').includes(f) || fold(s.artist || '').includes(f))
+      .sort((a, b) => ((a.team || null) === (space || null) ? 0 : 1) - ((b.team || null) === (space || null) ? 0 : 1) || (f ? fold(a.title || '').indexOf(f) - fold(b.title || '').indexOf(f) : 0) || cmpTitle(a, b)).slice(0, 30);
+    html(sh.querySelector('.ibres'), res.map(s => `<button type="button" data-s="${esc(s.id)}"><b>${esc(clean(s.title || '') || 'Sans titre')}</b><small>${esc([s.key && keyLabel(s.key), s.artist, s.team ? spaceName(s.team) : 'Mon espace'].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="empty-st">Aucun chant trouvé.</p>');
+  };
+  q.addEventListener('input', draw); draw(); setTimeout(() => q.focus(), 100);
+  sh.querySelector('.ibres').addEventListener('click', e => {
+    const b = e.target.closest('[data-s]'); if (!b) return;
+    const s = songs.get(b.dataset.s); if (!s) return;
+    if (s.team && !teamOf(s.team)) { toast('Tu ne fais plus partie de cette équipe.'); return; }
+    if (s.team && r.team !== s.team) r.team = s.team; // l'enregistrement passe dans l'espace du chant
+    const t = clean(s.title || '') + ' – ' + (r.title || '').replace(/^Enregistrement rapide – /, '');
+    edit('rec', r, { parentId: s.id, title: t });
+    sh.remove(); drawInbox(); refreshUI(true); haptic();
+    toast('Ajouté aux enregistrements de « ' + clean(s.title || '') + ' »');
+  });
+}
+// Transformer en note : une nouvelle note contient l'enregistrement (son propre fichier)
+async function inboxToNote(r) {
+  const a = await getAudio(r.id);
+  if (!a || !a.blob) { toast('Le son n\'est pas encore sur cet appareil : écoute-le une fois, puis réessaie.'); return; }
+  const id = uid(); await putAudio({ id, blob: a.blob, d: a.d || r.d || 0 });
+  const t = (r.title || 'Enregistrement').replace(/^Enregistrement rapide – /, 'Note vocale – ');
+  const n = { id: uid(), title: t, html: `<div class="rec" contenteditable="false" data-id="${id}" data-d="${(r.d || 0).toFixed(1)}" data-title="${esc(t)}"></div><div><br></div>`, text: '', recs: 1, edited: Date.now(), team: null, _ts: {}, ver: 0, dirty: true, seq: 1 };
+  n._ts = { title: Date.now(), html: Date.now(), recs: Date.now(), edited: Date.now() };
+  await put('notes', n); remove('rec', r);
+  pushSoon(300); haptic();
+  document.querySelectorAll('.sheet').forEach(x => x.remove());
+  tab = 'notes'; setPref('tab', tab); nav = []; openNote(n);
+  toast('Note créée : ajoute du texte si tu veux.');
 }
 // appui long sur « + » (une demi-seconde)
 {
@@ -5899,7 +5971,7 @@ const TOUR = [
   ['🎵', 'Bienvenue', 'Sets & Notes réunit tes chants, tes sets de culte et tes enregistrements, pour toi et ton équipe.'],
   ['♪', 'Les chants', 'Onglet Chants : touche + pour créer une fiche (tonalité, structure, paroles et accords). Importe aussi des fichiers ChordPro ou une photo de grille.'],
   ['📅', 'Les sets', 'Onglet Sets : prépare la liste du culte, puis lance le mode scène (gros affichage) ou la répétition (boucle, vitesse, enregistrement par partie).'],
-  ['🎙', 'Enregistrer vite', 'Onglet Notes : appui long sur + pour une note vocale. Choisis aussi un raccourci (bouton micro, deux doigts, secouer) dans les Réglages.'],
+  ['🎙', 'Enregistrer vite', 'Appui long sur +, ou le raccourci choisi dans les Réglages (bouton micro, deux doigts, secouer) : ça enregistre sans quitter l\'écran. Tu ranges ensuite dans « Enregistrements rapides » (onglet Notes).'],
   ['👥', 'En équipe', 'Crée une équipe depuis le sélecteur d\'espace, puis invite les musiciens avec le lien ou le code (onglet Membres).']
 ];
 function tourSheet() {
@@ -5916,7 +5988,7 @@ function helpSheet() {
       <li><b>Balayer</b> vers la droite pour revenir ; entre onglets et entre chants d'un set.</li>
       <li><b>Appui long</b> sur une pastille ou un chant pour le déplacer.</li>
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
-      <li><b>Note vocale</b> : appui long sur +, ou le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E.</li>
+      <li><b>Enregistrement rapide</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements rapides » (onglet Notes) : lie-le à un chant ou fais-en une note.</li>
       <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe.</li>
       <li><b>Hors ligne</b> : bouton « Hors ligne » d'un set pour tout télécharger avant le culte.</li></ul></details>
     <details class="hdet"><summary>Confidentialité</summary><ul>

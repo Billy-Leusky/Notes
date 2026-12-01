@@ -30,9 +30,9 @@
   ],
   "shortcuts": [
     {
-      "name": "Nouvelle note vocale",
-      "short_name": "Note vocale",
-      "description": "Crée une note et lance l'enregistrement",
+      "name": "Enregistrement rapide",
+      "short_name": "Enregistrer",
+      "description": "Enregistre aussitôt ; à ranger ensuite dans « Enregistrements rapides »",
       "url": "./#rec",
       "icons": [
         {
