@@ -1376,3 +1376,9 @@ h3 .h3n{font-weight:400;text-transform:none;letter-spacing:0;color:var(--mute);f
 .sheet .rhctl .pprev,.sheet .rhctl .pnext{width:48px;height:48px;padding:0;border-radius:50%;font-size:18px;display:grid;place-items:center;background:var(--fill2)}
 .sheet .pabar{height:10px;border-radius:5px;overflow:hidden;background:var(--fill2)}
 .sheet .pabar .wkfill{background:var(--acc)}
+.ghelp{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.ghelp details{background:var(--fill2);border-radius:12px;padding:8px 12px}
+.ghelp summary{font-weight:600;cursor:pointer}
+.ghelp ol{margin:6px 0 4px;padding-left:20px;display:flex;flex-direction:column;gap:3px;font-size:14px}
+.ghelp code{font-size:12px;word-break:break-all;background:var(--card);padding:1px 4px;border-radius:4px}
+.sheet .rqh .link{display:inline;width:auto;height:auto;margin:0;padding:0;font-size:inherit}

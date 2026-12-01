@@ -1708,6 +1708,7 @@ function cloudSheet() {
   }
   s.firstChild.insertAdjacentHTML('afterbegin', '<p>Paramètres</p><small>Icône de l\'app</small><div class="icopick"><button data-ico="noir"><img src="icon-noir-180.png" alt=""><span>Noire</span></button><button data-ico="blanc"><img src="icon-blanc-180.png" alt=""><span>Blanche</span></button></div><small class="icohelp"></small><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>'
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole.</small>'
+    + '<small>À l\'ouverture de l\'app</small><div class="seg"><button data-lo="">Écran habituel</button><button data-lo="rec">Note vocale</button></div><small class="rqh">« Note vocale » : l\'app s\'ouvre directement sur une nouvelle note qui enregistre. Avec un geste du téléphone (double appui sur un bouton, double tape au dos…), c\'est un raccourci pour enregistrer. <button type="button" class="link small lohelp">Comment régler le geste ?</button></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
@@ -1719,7 +1720,7 @@ function cloudSheet() {
       : 'Choisis l\'icône avant d\'installer l\'app sur l\'écran d\'accueil.';
   };
   markIco();
-  const markN = () => { s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation)); s.querySelectorAll('[data-rq]').forEach(x => x.classList.toggle('on', x.dataset.rq === pref('recMode', 'music'))); };
+  const markN = () => { s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation)); s.querySelectorAll('[data-rq]').forEach(x => x.classList.toggle('on', x.dataset.rq === pref('recMode', 'music'))); s.querySelectorAll('[data-lo]').forEach(x => x.classList.toggle('on', x.dataset.lo === pref('launchMode', ''))); };
   markN();
   // Choix du micro (micro externe USB / Lightning, carte son…) quand il y en a plusieurs
   (async () => {
@@ -1737,6 +1738,8 @@ function cloudSheet() {
     const b = e.target.closest('button');
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
+    if (b.dataset.lo != null) { setPref('launchMode', b.dataset.lo); markN(); haptic(); toast(b.dataset.lo ? 'À l\'ouverture : nouvelle note vocale qui enregistre' : 'À l\'ouverture : écran habituel'); return; }
+    if (b.classList.contains('lohelp')) { gestureHelp(); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
     if (b.dataset.n) { notation = b.dataset.n; setPref('notation', notation); markN(); render(); return; }
@@ -5634,6 +5637,18 @@ function quickVoiceNote() {
 document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.code === 'KeyE' || e.key.toLowerCase() === 'e')) { e.preventDefault(); quickVoiceNote(); }
 });
+// Aide : régler un geste du téléphone pour ouvrir l'app (et donc enregistrer)
+function gestureHelp() {
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const sh = sheet(`<p>Un geste pour enregistrer</p><small>1. Ici, choisis « À l'ouverture de l'app : Note vocale ».<br>2. Puis, dans les réglages du téléphone, fais ouvrir l'app « Sets &amp; Notes » par un geste :</small>
+    <div class="ghelp">
+      <details${ios ? '' : ' open'}><summary>Samsung (Galaxy)</summary><ol><li>Réglages › Fonctions avancées › <b>Touche latérale</b>.</li><li>Active <b>Appuyer deux fois</b>, puis choisis <b>Ouvrir l'application</b>.</li><li>Sélectionne <b>Sets &amp; Notes</b> (l'app doit être installée sur l'écran d'accueil).</li></ol></details>
+      <details><summary>Google Pixel</summary><ol><li>Réglages › Système › Gestes › <b>Quick Tap</b> (deux tapes au dos du téléphone).</li><li>Choisis <b>Ouvrir l'application</b> › <b>Sets &amp; Notes</b>.</li></ol><small>Le double appui sur le bouton marche/arrêt d'un Pixel est réservé à l'appareil photo.</small></details>
+      <details><summary>Autres Android</summary><ol><li>Cherche « double appui », « touche latérale » ou « gestes » dans les réglages : beaucoup de marques (Xiaomi, Oppo, OnePlus…) permettent d'ouvrir une application.</li><li>Sinon : <b>appui long sur l'icône</b> de l'app › « Note vocale », que tu peux aussi faire glisser sur l'écran d'accueil.</li></ol></details>
+      <details${ios ? ' open' : ''}><summary>iPhone / iPad</summary><ol><li>App <b>Raccourcis</b> › nouveau raccourci › action <b>Ouvrir les URL</b> : <code>${esc(location.origin + location.pathname)}#rec</code></li><li>Réglages › Accessibilité › Toucher › <b>Toucher le dos</b> › Toucher deux fois › choisis ce raccourci (ou le <b>bouton Action</b> sur iPhone 15 Pro et plus).</li></ol><small>Sur iPhone, ce raccourci ouvre l'app dans Safari (pas l'icône de l'écran d'accueil) : connecte-toi aussi dans Safari pour que l'enregistrement arrive sur ton compte.</small></details>
+    </div><button class="alt gcopy">Copier le lien d'enregistrement</button><button class="cancel">OK</button>`);
+  sh.querySelector('.gcopy').onclick = async () => { const u = location.origin + location.pathname + '#rec'; try { await navigator.clipboard.writeText(u); toast('Lien copié : ' + u); } catch (e) { toast(u); } };
+}
 function openRecLink() {
   if (!/(^#|[&#])rec\b/.test(location.hash)) return false;
   try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
@@ -5648,7 +5663,8 @@ await migrateLocal();
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
 render();
-openRecLink(); // ouverte par le raccourci « Note vocale »
+// ouverte par le raccourci « Note vocale », ou réglage « à l'ouverture : note vocale »
+if (!openRecLink() && pref('launchMode', '') === 'rec' && !roToken) setTimeout(quickVoiceNote, 400);
 if (sb) {
   sb.auth.onAuthStateChange((ev, session) => {
     const was = user && user.id; user = session ? session.user : null;
