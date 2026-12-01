@@ -880,6 +880,7 @@ const RESUME_I = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>
 // État « en cours d'enregistrement » visible partout (boutons Enregistrer → Arrêter)
 function recState(on) {
   document.body.classList.toggle('recording', on);
+  setTimeout(() => { try { recFabSync(); } catch (e) {} });
   for (const id of ['#s-rec', '#it-rec']) { const b = $(id); if (b) b.lastChild.textContent = on ? 'Arrêter' : 'Enregistrer'; }
   try { navigator.vibrate && navigator.vibrate(on ? [12, 60, 12] : 20); } catch (e) {}
 }
@@ -1708,6 +1709,7 @@ function cloudSheet() {
   }
   s.firstChild.insertAdjacentHTML('afterbegin', '<p>Paramètres</p><small>Icône de l\'app</small><div class="icopick"><button data-ico="noir"><img src="icon-noir-180.png" alt=""><span>Noire</span></button><button data-ico="blanc"><img src="icon-blanc-180.png" alt=""><span>Blanche</span></button></div><small class="icohelp"></small><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>'
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole.</small>'
+    + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
@@ -1719,7 +1721,7 @@ function cloudSheet() {
       : 'Choisis l\'icône avant d\'installer l\'app sur l\'écran d\'accueil.';
   };
   markIco();
-  const markN = () => { s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation)); s.querySelectorAll('[data-rq]').forEach(x => x.classList.toggle('on', x.dataset.rq === pref('recMode', 'music'))); };
+  const markN = () => { s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation)); s.querySelectorAll('[data-rq]').forEach(x => x.classList.toggle('on', x.dataset.rq === pref('recMode', 'music'))); s.querySelectorAll('[data-sc]').forEach(x => x.classList.toggle('on', x.dataset.sc === pref('recShortcut', ''))); const h = s.querySelector('.schelp'); if (h) h.textContent = SC_HELP[pref('recShortcut', '')]; };
   markN();
   // Choix du micro (micro externe USB / Lightning, carte son…) quand il y en a plusieurs
   (async () => {
@@ -1737,6 +1739,7 @@ function cloudSheet() {
     const b = e.target.closest('button');
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
+    if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
     if (b.dataset.n) { notation = b.dataset.n; setPref('notation', notation); markN(); render(); return; }
@@ -2275,7 +2278,7 @@ function refreshUI(force) {
 
 // ---------- Navigation entre écrans ----------
 const VIEWS = ['list', 'editor', 'song', 'set', 'item', 'stage', 'chords', 'cpedit'];
-function showView(v) { VIEWS.forEach(x => $('#' + x).classList.toggle('hidden', x !== v)); }
+function showView(v) { VIEWS.forEach(x => $('#' + x).classList.toggle('hidden', x !== v)); if (typeof recFabSync === 'function') setTimeout(recFabSync); }
 const topNav = () => nav[nav.length - 1];
 const scrollerOf = v => $('#' + v + ' .scroller') || $('#' + v + ' .stmain');
 async function go(v, params) {
@@ -5634,6 +5637,55 @@ function quickVoiceNote() {
 document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.code === 'KeyE' || e.key.toLowerCase() === 'e')) { e.preventDefault(); quickVoiceNote(); }
 });
+// ---------- Raccourci d'enregistrement choisi dans les Réglages ----------
+// Depuis n'importe quel écran de l'app : bouton micro flottant, double tape à deux doigts, ou
+// secouer le téléphone. Lance une note vocale ; le même geste l'arrête.
+const SC_HELP = {
+  '': 'Toujours disponibles : appui long sur « + », ou ⌘/Ctrl + Maj + E au clavier.',
+  fab: 'Un bouton micro rouge reste en bas à gauche, sur tous les écrans : un toucher pour enregistrer, un autre pour arrêter.',
+  two: 'Tape deux fois rapidement avec deux doigts, n\'importe où dans l\'app, pour enregistrer (et pareil pour arrêter).',
+  shake: 'Secoue franchement le téléphone pour enregistrer ; secoue encore pour arrêter.'
+};
+async function setRecShortcut(v) {
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // l'autorisation des mouvements n'est demandée que sur iPhone / iPad (Android n'en a pas besoin)
+  if (v === 'shake' && ios && window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') {
+    try { if (await DeviceMotionEvent.requestPermission() !== 'granted') { toast('Autorise les mouvements du téléphone pour utiliser « Secouer ».'); return; } } catch (e) { toast('Mouvements du téléphone non disponibles ici.'); return; }
+  }
+  setPref('recShortcut', v); recFabSync(); haptic();
+  toast({ '': 'Raccourci : appui long sur « + »', fab: 'Raccourci : bouton micro', two: 'Raccourci : double tape à deux doigts', shake: 'Raccourci : secouer le téléphone' }[v]);
+}
+let scBusy = 0;
+function shortcutFire() {
+  if (Date.now() - scBusy < 1200 || document.querySelector('.sheet')) return; // pas deux fois de suite, pas par-dessus une fenêtre
+  scBusy = Date.now(); quickVoiceNote();
+}
+function recFabSync() {
+  const v = curView(), on = pref('recShortcut', '') === 'fab' && v !== 'editor' && v !== 'stage';
+  $('#recfab').classList.toggle('hidden', !on);
+  $('#recfab').classList.toggle('on', !!rec);
+}
+$('#recfab').addEventListener('click', () => { haptic(); quickVoiceNote(); setTimeout(recFabSync, 300); });
+// double tape à deux doigts
+{
+  let last = 0, start = null;
+  document.addEventListener('touchstart', e => { start = e.touches.length === 2 ? { at: Date.now(), x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (pref('recShortcut', '') !== 'two' || !start || e.touches.length) return;
+    const quick = Date.now() - start.at < 300; start = null; if (!quick) return;
+    if (Date.now() - last < 450) { last = 0; shortcutFire(); } else last = Date.now();
+  }, { passive: true });
+}
+// secouer le téléphone : deux secousses fortes en moins d'une demi-seconde
+{
+  let peaks = [];
+  addEventListener('devicemotion', e => {
+    if (pref('recShortcut', '') !== 'shake') return;
+    const a = e.accelerationIncludingGravity || e.acceleration; if (!a) return;
+    const g = Math.hypot(a.x || 0, a.y || 0, a.z || 0), now = Date.now();
+    if (g > 24) { peaks = peaks.filter(t => now - t < 600); if (!peaks.length || now - peaks[peaks.length - 1] > 120) peaks.push(now); if (peaks.length >= 2) { peaks = []; shortcutFire(); } }
+  });
+}
 function openRecLink() {
   if (!/(^#|[&#])rec\b/.test(location.hash)) return false;
   try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
@@ -5647,7 +5699,7 @@ if (roToken && sb) { openShared(roToken); return; }
 await migrateLocal();
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
-render();
+render(); recFabSync();
 openRecLink(); // ouverte par le raccourci « Note vocale »
 if (sb) {
   sb.auth.onAuthStateChange((ev, session) => {

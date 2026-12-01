@@ -1376,3 +1376,10 @@ h3 .h3n{font-weight:400;text-transform:none;letter-spacing:0;color:var(--mute);f
 .sheet .rhctl .pprev,.sheet .rhctl .pnext{width:48px;height:48px;padding:0;border-radius:50%;font-size:18px;display:grid;place-items:center;background:var(--fill2)}
 .sheet .pabar{height:10px;border-radius:5px;overflow:hidden;background:var(--fill2)}
 .sheet .pabar .wkfill{background:var(--acc)}
+/* raccourci d'enregistrement : bouton micro flottant */
+.recfab{position:fixed;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:14;width:54px;height:54px;border-radius:50%;border:0;background:#ff3b30;box-shadow:0 8px 22px -6px rgba(255,59,48,.6);display:grid;place-items:center;touch-action:manipulation}
+.recfab i{width:20px;height:20px;border-radius:50%;background:#fff;transition:border-radius .2s}
+.recfab.on i{border-radius:4px;animation:pulse 1s infinite}
+.recfab:active{transform:scale(.94)}
+body.recording .recfab:not(.on){display:none}
+.sheet .rsc button{font-size:13px}
