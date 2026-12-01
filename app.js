@@ -55,13 +55,20 @@ let touched = false, notes = [], cur = null, dirty = false, saveT, range = null,
 
 // ---------- Liste ----------
 const renderList = () => renderTab();
+const NOTE_FILTERS = [['', 'Toutes'], ['pin', '📌 Épinglées'], ['rec', '🎙 Avec audio'], ['week', 'Cette semaine']];
 async function renderNotes() {
-  notes = (await allNotes()).filter(n => !n.deleted).sort((a, b) => (b.edited || 0) - (a.edited || 0));
+  // épinglées d'abord, puis les plus récentes
+  notes = (await allNotes()).filter(n => !n.deleted).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.edited || 0) - (a.edited || 0));
   const q = $('#q').value.trim().toLowerCase();
-  const list = notes.filter(n => !q || ((n.title || '') + ' ' + (n.text || '')).toLowerCase().includes(q));
+  let nf = pref('noteFilter', ''); if (!NOTE_FILTERS.some(f => f[0] === nf)) nf = '';
+  const week = Date.now() - 7 * 864e5;
+  const ok = n => nf === 'pin' ? n.pinned : nf === 'rec' ? n.recs > 0 : nf === 'week' ? (n.edited || 0) >= week : true;
+  html($('#tagbar'), NOTE_FILTERS.map(([k, l]) => `<button data-nf="${k}" class="${k === nf ? 'on' : ''}">${l}${k ? ` <i>${notes.filter(n => k === 'pin' ? n.pinned : k === 'rec' ? n.recs > 0 : (n.edited || 0) >= week).length}</i>` : ''}</button>`).join(''));
+  $('#tagbar').classList.toggle('hidden', notes.length < 2);
+  const list = notes.filter(n => ok(n) && (!q || ((n.title || '') + ' ' + (n.text || '')).toLowerCase().includes(q)));
   $('#count').textContent = notes.length + (notes.length > 1 ? ' notes' : ' note');
-  html($('#grid'), list.length ? list.map(n => `<button class="card" data-id="${esc(n.id)}"><b>${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
-    : `<div class="empty">${q ? 'Aucun résultat' : 'Aucune note.<br>Touchez + pour commencer.'}</div>`);
+  html($('#grid'), list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
+    : `<div class="empty">${q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : 'Aucune note.<br>Touchez + pour commencer.'}</div>`);
 }
 // recherche : on attend une courte pause dans la frappe quand la liste est longue
 let qT = 0; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(renderList, songs.size > 300 ? 140 : 0); });
@@ -80,6 +87,8 @@ async function openNote(n) {
   $('.scroller').scrollTop = 0;
   if (!n.title && !n.html) setTimeout(() => { const a = document.activeElement; if (cur === n && (!a || a === document.body)) $('#title').focus(); }, 50);
   for (const k of body.querySelectorAll('.nkey')) { k.contentEditable = 'false'; k.textContent = keyLabel(k.dataset.k); } // notation Do/C à jour
+  for (const c of body.querySelectorAll('.nsong')) { c.contentEditable = 'false'; nsongRefresh(c); }
+  hideSugg(); setTimeout(noteBarSync, 50);
   for (const old of body.querySelectorAll('.rec')) {
     // Reconstruit le lecteur (met aussi à jour les anciens enregistrements sans titre)
     const c = chip(old.dataset.id, +old.dataset.d || 0, old.dataset.title);
@@ -171,7 +180,7 @@ function quietRange() {
   if (range && body.contains(range.startContainer)) r = range.cloneRange();
   else { r = document.createRange(); r.selectNodeContents(body); r.collapse(false); }
   const p = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentNode;
-  const chipEl = p.closest && p.closest('.rec,.nst,.nkey');
+  const chipEl = p.closest && p.closest('.rec,.nst,.nkey,.nsong');
   if (chipEl) { r.setStartAfter(chipEl); r.collapse(true); }
   return r;
 }
@@ -229,6 +238,231 @@ $('.tools').addEventListener('click', e => {
   sched();
 });
 
+
+// ---------- Chants dans une note : reconnus dans la bibliothèque ----------
+// En tapant une ligne (« Ado… »), une barre propose les chants qui correspondent. Choisi, le titre
+// devient une pastille reliée à la fiche (toucher = aperçu paroles/accords). Un chant pas encore
+// dans la bibliothèque devient une pastille « + » : on crée sa fiche quand on veut, avec les
+// enregistrements qui le suivent dans la note.
+function nsongRefresh(c) {
+  const s = c.dataset.song && songs.get(c.dataset.song);
+  c.classList.toggle('new', !s);
+  if (s) { c.textContent = clean(s.title || '') || c.textContent; c.dataset.kl = s.key ? keyLabel(s.key) : ''; } else c.dataset.kl = '';
+}
+function noteSongChip(title, song) {
+  const c = document.createElement('span'); c.className = 'nsong'; c.contentEditable = 'false';
+  c.dataset.song = song ? song.id : ''; c.textContent = song ? clean(song.title || '') : title; nsongRefresh(c); return c;
+}
+let suggT = 0, suggLine = null;
+function hideSugg() { $('#n-sugg').classList.add('hidden'); suggLine = null; }
+function noteSongSuggest() {
+  clearTimeout(suggT);
+  suggT = setTimeout(() => {
+    if (document.activeElement !== body) return hideSugg();
+    const line = lineAt(range);
+    if (!line || !line.text || (line.blk && (isSt(line.blk) || line.blk.querySelector('.nsong,.nst,.rec'))) || (line.s && [line.s, line.e].some(n => n && n.nodeType === 1 && n.closest && n.closest('.nsong')))) return hideSugg();
+    const q = fold(line.text.replace(/^\s*(\d+[.)]|[-•*])\s*/, '')).trim();
+    if (q.length < 3 || q.length > 60) return hideSugg();
+    const hits = [];
+    for (const s of songs.values()) {
+      const t = fold(s.title || ''); if (!t) continue;
+      const i = t.indexOf(q); if (i < 0) continue;
+      hits.push([i === 0 ? 0 : 1, (s.team || null) === (space || null) ? 0 : 1, t.length, s]);
+    }
+    hits.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+    suggLine = line;
+    const raw = clean(line.text.replace(/^\s*(\d+[.)]|[-•*])\s*/, ''));
+    html($('#n-sugg'), hits.slice(0, 3).map(([, , , s]) => `<button type="button" data-sg="${esc(s.id)}"><b>♪ ${esc(clean(s.title || ''))}</b>${s.key ? `<i>${esc(keyLabel(s.key))}</i>` : ''}${s.team ? `<small>${esc(spaceName(s.team))}</small>` : ''}</button>`).join('')
+      + `<button type="button" class="sgnew" data-sgnew="1">＋ « ${esc(raw.slice(0, 28))} » nouveau chant</button><button type="button" class="sgx" aria-label="Fermer">✕</button>`);
+    $('#n-sugg').classList.remove('hidden');
+  }, 160);
+}
+body.addEventListener('input', noteSongSuggest);
+document.addEventListener('selectionchange', () => { if (document.activeElement === body && !$('#editor').classList.contains('hidden')) noteSongSuggest(); });
+body.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== body) hideSugg(); }, 200));
+// la barre ne prend pas le focus (le clavier reste ouvert)
+$('#n-sugg').addEventListener('pointerdown', e => { if (e.target.closest('button')) e.preventDefault(); });
+$('#n-sugg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.classList.contains('sgx')) { hideSugg(); return; }
+  const line = suggLine; if (!line) return;
+  noteSnapT = 0; noteSnap(); noteSnapT = 0;
+  const prefix = (line.text.match(/^\s*(\d+[.)]|[-•*])\s*/) || [''])[0];
+  const title = clean(line.text.slice(prefix.length));
+  const c = noteSongChip(title, b.dataset.sg ? songs.get(b.dataset.sg) : null), sp = document.createTextNode(' ');
+  // la ligne tapée est remplacée par la pastille (le numéro « 1. » éventuel est gardé)
+  if (line.blk) { line.blk.innerHTML = ''; if (prefix) line.blk.append(prefix); line.blk.append(c, sp); }
+  else {
+    const r = document.createRange(); r.setStartBefore(line.s); r.setEndAfter(line.e); r.deleteContents();
+    const frag = document.createDocumentFragment(); if (prefix) frag.append(prefix.trim() + ' '); frag.append(c, sp);
+    r.insertNode(frag);
+  }
+  caretAt(sp, 1); hideSugg(); sched(); haptic();
+  if (!b.dataset.sg) toast('Chant noté. Touche la pastille pour créer sa fiche quand tu veux.');
+});
+// Toucher une pastille de chant
+function noteSongTap(c) {
+  const s = c.dataset.song && songs.get(c.dataset.song);
+  if (kbOpen()) body.blur();
+  if (s) return songPeek(s, c);
+  newSongFromNote(c);
+}
+function songPeek(s, c) {
+  const cp = clean(s.chordpro || '');
+  const sh = sheet(`<p></p><small class="pkmeta"></small><div class="pkst"></div>${cp ? '<div class="cpout pkcp"></div>' : '<small>Pas encore de paroles ni d\'accords sur la fiche.</small>'}<button class="ok pkopen">Ouvrir la fiche</button><button class="alt pkun">Retirer le lien (garder le texte)</button><button class="cancel">Fermer</button>`);
+  sh.querySelector('p').textContent = clean(s.title || '') || 'Chant';
+  sh.querySelector('.pkmeta').textContent = [s.artist, s.key && 'Tonalité ' + keyLabel(s.key), s.bpm && s.bpm + ' BPM', s.team && spaceName(s.team)].filter(Boolean).join(' · ');
+  html(sh.querySelector('.pkst'), pillsHTML(s.struct || []) || '');
+  if (cp) { const o = sh.querySelector('.pkcp'); o.style.setProperty('--cpfs', '15px'); o.innerHTML = renderChordPro(s.chordpro, { key: s.key, mode: 'lyrics', flats: useFlats(s.key) }); }
+  sh.querySelector('.pkopen').onclick = async () => { sh.remove(); await $('#back').onclick(); go('song', { id: s.id }); };
+  sh.querySelector('.pkun').onclick = () => { noteSnapT = 0; noteSnap(); noteSnapT = 0; c.replaceWith(document.createTextNode(c.textContent)); sh.remove(); sched(); };
+}
+// Enregistrements qui suivent la pastille dans la note (jusqu'au chant suivant)
+function recsAfter(c) {
+  const out = []; let blk = c; while (blk.parentNode && blk.parentNode !== body) blk = blk.parentNode;
+  for (let n = blk.nextSibling; n; n = n.nextSibling) {
+    if (n.nodeType === 1 && n.classList.contains('rec')) { out.push(n); continue; }
+    if (n.nodeType === 1 && n.querySelector && n.querySelector('.nsong')) break;
+    if (n.nodeType === 1 && n.querySelector && n.querySelector('.rec')) { out.push(...n.querySelectorAll('.rec')); continue; }
+  }
+  return out;
+}
+function newSongFromNote(c) {
+  const title = clean(c.textContent), recs = recsAfter(c);
+  const spaces = [['', 'Mon espace'], ...teams.filter(t => t.role === 'admin').map(t => [t.id, t.name])];
+  const sh = sheet(`<p></p><small>Ce chant n'est pas encore dans la bibliothèque.</small><small>Titre</small><input class="fld nst-t" autocomplete="off">${spaces.length > 1 ? `<small>Dans</small><select class="fld nst-sp">${spaces.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')}</select>` : ''}${recs.length ? `<label class="chk"><input type="checkbox" class="nst-r" checked> Ajouter ${recs.length > 1 ? 'les ' + recs.length + ' enregistrements qui suivent' : 'l\'enregistrement qui suit'} dans la note</label>` : ''}<button class="ok nst-go">Créer la fiche</button><button class="alt nst-txt">Remettre en texte</button><button class="cancel">Plus tard</button>`);
+  sh.querySelector('p').textContent = '« ' + title + ' »';
+  sh.querySelector('.nst-t').value = title;
+  if (sh.querySelector('.nst-sp')) sh.querySelector('.nst-sp').value = space && teamOf(space) && teamOf(space).role === 'admin' ? space : '';
+  sh.querySelector('.nst-txt').onclick = () => { noteSnapT = 0; noteSnap(); noteSnapT = 0; c.replaceWith(document.createTextNode(title)); sh.remove(); sched(); };
+  sh.querySelector('.nst-go').onclick = async () => {
+    const t = clean(sh.querySelector('.nst-t').value) || title, team = (sh.querySelector('.nst-sp') || {}).value || null;
+    const s = create('song', { title: t, artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '' }, team);
+    let n = 0;
+    if (recs.length && sh.querySelector('.nst-r') && sh.querySelector('.nst-r').checked) {
+      for (const r of recs) {
+        // copie du son : la note et la fiche gardent chacune le leur (supprimer l'un n'efface pas l'autre)
+        const a = await getAudio(r.dataset.id); if (!a || !a.blob) continue;
+        const id = uid(); await putAudio({ id, blob: a.blob, d: a.d || +r.dataset.d || 0 }); urls[id] = URL.createObjectURL(a.blob);
+        newRec(s.id, team, '', '')(id, +r.dataset.d || a.d || 0, r.dataset.title || t); n++;
+      }
+    }
+    noteSnapT = 0; noteSnap(); noteSnapT = 0;
+    c.dataset.song = s.id; nsongRefresh(c); sched(); sh.remove(); haptic();
+    toast('Fiche « ' + t + ' » créée' + (n ? ' avec ' + n + ' enregistrement' + (n > 1 ? 's' : '') : '') + ' ✓');
+    pushSoon(300);
+  };
+}
+
+
+// ---------- Note : menu, lecture en continu, transformer en set ----------
+function noteRecs() { return [...body.querySelectorAll('.rec')]; }
+function noteBarSync() { $('#n-play').classList.toggle('hidden', noteRecs().length < 2); }
+$('#n-more').onclick = () => {
+  if (!cur) return;
+  captureNote();
+  const sh = sheet(`<p>Note</p><button class="alt npin">${cur.pinned ? 'Désépingler' : '📌 Épingler en haut de la liste'}</button><button class="alt nset">Transformer en set</button>${noteRecs().length ? '<button class="alt nplay">▶ Écouter tous les enregistrements</button>' : ''}<button class="cancel">Fermer</button>`);
+  sh.querySelector('.npin').onclick = () => { edit('note', cur, { pinned: !cur.pinned }); sh.remove(); toast(cur.pinned ? 'Note épinglée' : 'Note désépinglée'); haptic(); };
+  sh.querySelector('.nset').onclick = () => { sh.remove(); noteToSet(); };
+  if (sh.querySelector('.nplay')) sh.querySelector('.nplay').onclick = () => { sh.remove(); playAll(); };
+};
+$('#n-play').onclick = () => playAll();
+// Écouter d'affilée tous les enregistrements de la note (boucle, vitesse)
+function playAll(startAt = 0) {
+  const recs = noteRecs().map(c => ({ id: c.dataset.id, t: c.dataset.title || 'Enregistrement', d: +c.dataset.d || 0 })); if (!recs.length) return;
+  stopPlay();
+  const a = new Audio(); a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = true;
+  let i = startAt, loop = false, speed = +pref('playAllSpeed', '1');
+  const sh = sheet(`<p>Écoute en continu</p><small class="pasub"></small><div class="palist"></div><div class="wkbar pabar"><span class="wkfill"></span></div><div class="wktime"><span class="cur">0:00</span><span class="dur"></span></div><div class="rhctl"><button type="button" class="pprev" aria-label="Précédent">⏮</button><button type="button" class="rpl pa-pp" aria-label="Lecture / pause"></button><button type="button" class="pnext" aria-label="Suivant">⏭</button></div><div class="rhopts"><button type="button" class="lp">↻ Répéter celui-ci</button></div><div class="seg speeds">${[0.75, 0.85, 1, 1.1].map(v => `<button data-sp="${v}">${Math.round(v * 100)} %</button>`).join('')}</div><button class="cancel">Fermer</button>`);
+  const draw = () => {
+    sh.querySelector('.pasub').textContent = (i + 1) + ' / ' + recs.length + ' · ' + recs[i].t;
+    html(sh.querySelector('.palist'), recs.map((r, k) => `<button type="button" data-pi="${k}" class="${k === i ? 'on' : ''}"><span>${k + 1}</span><b>${esc(r.t)}</b><i>${r.d ? fmt(r.d) : ''}</i></button>`).join(''));
+    sh.querySelector('.pa-pp').innerHTML = a.paused ? I.play : I.pause;
+    sh.querySelector('.lp').classList.toggle('on', loop);
+    sh.querySelectorAll('[data-sp]').forEach(b => b.classList.toggle('on', +b.dataset.sp === speed));
+  };
+  const tick = () => { const d = isFinite(a.duration) && a.duration || recs[i].d || 0; sh.querySelector('.wkfill').style.width = (d ? a.currentTime / d * 100 : 0) + '%'; sh.querySelector('.cur').textContent = fmt(a.currentTime || 0); sh.querySelector('.dur').textContent = d ? fmt(d) : ''; if (!a.paused && sh.isConnected) requestAnimationFrame(tick); };
+  const load = async play => {
+    a.pause(); draw();
+    if (!urls[recs[i].id]) await loadAudio(recs[i].id);
+    if (!urls[recs[i].id]) { toast('« ' + recs[i].t + ' » n\'est pas encore sur cet appareil.'); return; }
+    a.src = urls[recs[i].id]; a.playbackRate = speed;
+    if (play) a.play().then(() => { draw(); tick(); }).catch(() => {});
+    draw();
+  };
+  a.addEventListener('ended', () => { if (loop) { a.currentTime = 0; a.play(); return; } if (i < recs.length - 1) { i++; load(true); } else draw(); });
+  a.addEventListener('pause', draw); a.addEventListener('play', () => { draw(); tick(); });
+  sh.querySelector('.pabar').addEventListener('pointerdown', e => scrub(e, sh.querySelector('.pabar'), f => { const d = isFinite(a.duration) && a.duration; if (d) { a.currentTime = f * d; tick(); } }));
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.pi) { i = +b.dataset.pi; load(true); }
+    else if (b.dataset.sp) { speed = +b.dataset.sp; a.playbackRate = speed; setPref('playAllSpeed', String(speed)); draw(); }
+    else if (b.classList.contains('pa-pp')) { if (!a.src) load(true); else a.paused ? a.play().catch(() => {}) : a.pause(); }
+    else if (b.classList.contains('pprev')) { if (a.currentTime > 3 || !i) { a.currentTime = 0; } else { i--; load(!a.paused); } }
+    else if (b.classList.contains('pnext') && i < recs.length - 1) { i++; load(!a.paused); }
+    else if (b.classList.contains('lp')) { loop = !loop; draw(); }
+  });
+  new MutationObserver((m, o) => { if (!sh.isConnected) { a.pause(); o.disconnect(); } }).observe(document.body, { childList: true });
+  load(true);
+}
+// Transformer une note en set : chaque ligne-chant devient un chant du set
+function noteToSet() {
+  const lines = [];
+  for (const blk of [...body.childNodes]) {
+    if (blk.nodeType === 1 && (blk.classList.contains('rec') || blk.classList.contains('nst') || isSt(blk))) continue;
+    // une « ligne » = un bloc, ou une suite de nœuds au premier niveau jusqu'au saut de ligne
+    lines.push(blk);
+  }
+  // regroupe les nœuds de premier niveau en lignes de texte
+  const rows = []; let curRow = [];
+  const flush = () => { if (curRow.length) rows.push(curRow); curRow = []; };
+  for (const n of lines) {
+    if (n.nodeType === 1 && (n.tagName === 'DIV' || n.tagName === 'P' || n.tagName === 'UL' || n.tagName === 'OL')) {
+      flush(); if (n.tagName === 'UL' || n.tagName === 'OL') for (const li of n.children) rows.push([li]); else rows.push([n]);
+    } else if (n.nodeType === 1 && n.tagName === 'BR') flush(); else curRow.push(n);
+  }
+  flush();
+  const cand = [];
+  for (const r of rows) {
+    const chipEl = r.map(n => n.nodeType === 1 ? (n.classList && n.classList.contains('nsong') ? n : n.querySelector && n.querySelector('.nsong')) : null).find(Boolean);
+    const text = clean(r.map(n => n.textContent).join('')).replace(/^\s*(\d+[.)]|[-•*])\s*/, '');
+    if (!text || text.length > 80) continue;
+    const listy = /^\s*(\d+[.)]|[-•*])/.test(r.map(n => n.textContent).join('')) || (r[0].tagName === 'LI');
+    const song = chipEl && chipEl.dataset.song ? songs.get(chipEl.dataset.song) : [...songs.values()].find(s => fold(s.title || '') === fold(text) && (s.team || null) === (space || null)) || [...songs.values()].find(s => fold(s.title || '') === fold(text));
+    cand.push({ title: chipEl ? clean(chipEl.textContent) : text, song: song || null, on: !!(chipEl || listy || song) });
+  }
+  if (!cand.length) { toast('Aucun chant trouvé dans la note : écris un titre par ligne.'); return; }
+  const spaces = [['', 'Mon espace'], ...teams.filter(t => t.role === 'admin').map(t => [t.id, t.name])];
+  const sh = sheet(`<p>Transformer en set</p><small>Nom du set</small><input class="fld ns-n" autocomplete="off"><div class="fields two"><label>Date<input type="date" class="fld ns-d"></label>${spaces.length > 1 ? `<label>Dans<select class="fld ns-sp">${spaces.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')}</select></label>` : ''}</div><small>Chants du set (touche pour inclure / retirer)</small><div class="nslist"></div><button class="ok ns-go">Créer le set</button><button class="cancel">Annuler</button>`);
+  sh.querySelector('.ns-n').value = clean(cur.title || '') || 'Set';
+  sh.querySelector('.ns-d').value = todayISO();
+  if (sh.querySelector('.ns-sp')) sh.querySelector('.ns-sp').value = space && teamOf(space) && teamOf(space).role === 'admin' ? space : '';
+  const draw = () => {
+    const n = cand.filter(c => c.on).length;
+    html(sh.querySelector('.nslist'), cand.map((c, k) => `<button type="button" data-ci="${k}" class="${c.on ? 'on' : ''}"><i>${c.on ? '✓' : ''}</i><b>${esc(c.title)}</b><small>${c.song ? '♪ dans la bibliothèque' + (c.song.key ? ' · ' + esc(keyLabel(c.song.key)) : '') : 'nouvelle fiche'}</small></button>`).join(''));
+    const go = sh.querySelector('.ns-go'); go.disabled = !n; go.textContent = n ? 'Créer le set (' + n + ' chant' + (n > 1 ? 's' : '') + ')' : 'Choisis au moins un chant';
+  };
+  draw();
+  sh.querySelector('.nslist').addEventListener('click', e => { const b = e.target.closest('[data-ci]'); if (!b) return; cand[+b.dataset.ci].on = !cand[+b.dataset.ci].on; haptic(); draw(); });
+  sh.querySelector('.ns-go').onclick = async () => {
+    const team = (sh.querySelector('.ns-sp') || {}).value || null;
+    const set = create('set', { name: clean(sh.querySelector('.ns-n').value) || 'Set', date: sh.querySelector('.ns-d').value || todayISO(), notes: '' }, team);
+    let pos = 0, made = 0;
+    for (const c of cand.filter(x => x.on)) {
+      let s = c.song;
+      // le set est dans un autre espace que la fiche : on reprend la fiche de même titre de cet espace, sinon on en crée une copie
+      if (s && (s.team || null) !== team) s = [...songs.values()].find(x => (x.team || null) === team && fold(x.title || '') === fold(s.title || '')) || create('song', { title: s.title, artist: s.artist || '', key: s.key || '', bpm: s.bpm || '', sig: s.sig || '', dur: s.dur || 0, style: s.style || '', struct: s.struct || [], links: '', notes: '', chordpro: s.chordpro || '' }, team);
+      if (!s) { s = create('song', { title: c.title, artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '' }, team); made++; }
+      create('item', { setId: set.id, songId: s.id, title: clean(s.title), key: null, struct: null, lead: '', note: '', pos: pos++ }, team);
+    }
+    sh.remove(); haptic();
+    toast('Set « ' + set.name + ' » créé (' + pos + ' chant' + (pos > 1 ? 's' : '') + (made ? ', dont ' + made + ' nouvelle' + (made > 1 ? 's' : '') + ' fiche' + (made > 1 ? 's' : '') : '') + ')');
+    await $('#back').onclick();
+    if (team !== (space || null)) { space = team || ''; setPref('space', space); }
+    tab = 'sets'; setPref('tab', tab); go('set', { id: set.id });
+  };
+}
+
 // ---------- Tonalité dans une note ----------
 function noteKeyChip(k) {
   const el = document.createElement('span'); el.className = 'nkey'; el.contentEditable = 'false';
@@ -260,14 +494,14 @@ function noteStSheet(blk, fresh, refocus) {
 // Clics dans la note : cases à cocher + lecteurs audio
 // Toucher une pastille (structure, tonalité) ouvre sa fenêtre sans faire apparaître le clavier
 let pillTap = null;
-body.addEventListener('touchstart', e => { const t = e.touches[0]; pillTap = e.target.closest('.nst,.nkey') && e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }, { passive: true });
+body.addEventListener('touchstart', e => { const t = e.touches[0]; pillTap = e.target.closest('.nst,.nkey,.nsong') && e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }, { passive: true });
 body.addEventListener('touchend', e => {
-  const el = e.target.closest('.nst,.nkey'); if (!el || !pillTap) return;
+  const el = e.target.closest('.nst,.nkey,.nsong'); if (!el || !pillTap) return;
   const t = e.changedTouches[0], moved = Math.hypot(t.clientX - pillTap.x, t.clientY - pillTap.y) > 10 || Date.now() - pillTap.at > 700; pillTap = null;
   if (moved) return; // défilement ou balayage : ce n'est pas un toucher
   e.preventDefault(); // pas de focus dans le texte, pas de clic synthétique
   if (kbOpen()) body.blur();
-  if (el.classList.contains('nst')) noteStSheet(el); else noteKeyEdit(el);
+  if (el.classList.contains('nst')) noteStSheet(el); else if (el.classList.contains('nsong')) noteSongTap(el); else noteKeyEdit(el);
 }, { passive: false });
 function noteKeyEdit(nk) {
   keySheet(nk.dataset.k, k => {
@@ -279,6 +513,8 @@ function noteKeyEdit(nk) {
 body.addEventListener('click', e => {
   const nk = e.target.closest('.nkey');
   if (nk) { e.preventDefault(); noteKeyEdit(nk); return; }
+  const ns = e.target.closest('.nsong');
+  if (ns) { e.preventDefault(); noteSongTap(ns); return; }
   const nst = e.target.closest('.nst');
   if (nst) { e.preventDefault(); noteStSheet(nst); return; }
   const cb = e.target.closest('.cb');
@@ -288,7 +524,7 @@ body.addEventListener('click', e => {
   if (a && /^https?:/i.test(a.getAttribute('href'))) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); }
 });
 // Lecteurs audio (notes, fiches de chant, chants d'un set)
-const recChanged = cont => { sched(); save(); };
+const recChanged = cont => { sched(); save(); noteBarSync(); };
 document.addEventListener('click', e => {
   const c = e.target.closest('.rec'); if (!c) return;
   const cont = c.closest('.recs') || body;
@@ -412,7 +648,7 @@ function songAbove(blk) {
 // Titre proposé pour un enregistrement lancé sur cette ligne
 function lineTitle(line) {
   if (!line) return '';
-  return isSt(line.blk) ? songAbove(line.blk) : line.text;
+  return isSt(line.blk) ? songAbove(line.blk) : line.text.replace(/^\s*(\d+[.)]|[-•*])\s*/, ''); // sans le « 2. » d'une liste
 }
 // Marque / démarque la ligne du curseur comme « structure »
 function toggleStructure(r) {
@@ -653,7 +889,7 @@ $('#mic').addEventListener('click', () => {
   // (sur une ligne de structure : titre du chant au-dessus)
   const line = lineAt(range);
   const title = lineTitle(line) || 'Enregistrement ' + (body.querySelectorAll('.rec').length + 1);
-  startRec({ title, onDone: async (id, dur, t) => { insertRec(chip(id, dur, t), line && line.text ? line : null); await save(); } });
+  startRec({ title, onDone: async (id, dur, t) => { insertRec(chip(id, dur, t), line && line.text ? line : null); await save(); noteBarSync(); } });
 });
 // Bouton « Enregistrer » d'une fiche : démarre, ou arrête si un enregistrement est en cours
 const recToggle = (title, onDone) => rec ? stopRec() : startRec({ title, onDone });
@@ -2260,7 +2496,7 @@ function renderTab() {
   $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note', members: 'Inviter' }[tab]);
   $('#new').classList.toggle('hidden', tab === 'members' || (tab !== 'notes' && !canEdit(space || null)));
   $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null));
-  if (tab !== 'songs') $('#tagbar').classList.add('hidden');
+  if (tab !== 'songs' && tab !== 'notes') $('#tagbar').classList.add('hidden');
   $('#grid').classList.toggle('rows', tab !== 'notes');
   return tab === 'notes' ? renderNotes() : tab === 'songs' ? renderSongs() : tab === 'members' ? renderMembers() : renderSets();
 }
@@ -2644,7 +2880,7 @@ $('.tabs').addEventListener('click', e => {
   tab = b.dataset.tab; setPref('tab', tab); $('#q').value = ''; renderTab(); $('#grid').scrollTop = 0;
 });
 $('#space').onclick = spaceSheet;
-$('#tagbar').addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
+$('#tagbar').addEventListener('click', e => { const nfb = e.target.closest('[data-nf]'); if (nfb) { setPref('noteFilter', nfb.dataset.nf); haptic(); renderTab(); $('#grid').scrollTop = 0; return; } const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
 // Import en lot de fichiers ChordPro : une fiche par chant (ou complète un chant du même nom sans accords)
 $('#cp-batch').onclick = () => $('#cp-batchfile').click();
 // Lecture d'une archive .zip (fichiers stockés ou compressés « deflate ») sans bibliothèque :
@@ -5373,6 +5609,38 @@ $('#st-cptools').addEventListener('click', e => {
 // Toucher le texte met le défilement en pause ; changer de chant ou quitter l'arrête
 document.querySelector('.stmain').addEventListener('touchstart', () => { if (stageAuto) stageScroll(false); }, { passive: true });
 
+
+// ---------- Raccourcis pour enregistrer ----------
+// Une note vocale en un geste : raccourci sur l'icône de l'app (appui long, Android), lien …#rec,
+// appui long sur « + », ou au clavier ⌘/Ctrl + Maj + E. Dans une note ouverte, le même raccourci
+// lance ou arrête l'enregistrement.
+function quickVoiceNote() {
+  if (!$('#editor').classList.contains('hidden')) { $('#mic').click(); return; }
+  if (rec) { stopRec(); return; }
+  const d = new Date();
+  const n = { id: uid(), title: 'Note vocale – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), html: '', text: '', recs: 0, edited: Date.now(), team: null, _ts: {}, ver: 0, seq: 0 };
+  tab = 'notes'; setPref('tab', tab); nav = [];
+  openNote(n).then(() => setTimeout(() => { if (cur === n && !rec) $('#mic').click(); }, 250));
+  haptic();
+}
+// appui long sur « + » (une demi-seconde)
+{
+  let t = 0, long = false;
+  $('#new').addEventListener('pointerdown', () => { long = false; clearTimeout(t); t = setTimeout(() => { long = true; try { navigator.vibrate && navigator.vibrate(25); } catch (e) {} quickVoiceNote(); }, 500); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('#new').addEventListener(ev, () => clearTimeout(t));
+  $('#new').addEventListener('click', e => { if (long) { e.stopImmediatePropagation(); e.preventDefault(); long = false; } }, true);
+  $('#new').addEventListener('contextmenu', e => e.preventDefault());
+}
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.code === 'KeyE' || e.key.toLowerCase() === 'e')) { e.preventDefault(); quickVoiceNote(); }
+});
+function openRecLink() {
+  if (!/(^#|[&#])rec\b/.test(location.hash)) return false;
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
+  setTimeout(quickVoiceNote, 300); return true;
+}
+addEventListener('hashchange', openRecLink);
+
 // ---------- Démarrage ----------
 const roToken = (location.hash.match(/lire=([A-Za-z0-9]{20,40})/) || [])[1];
 if (roToken && sb) { openShared(roToken); return; }
@@ -5380,6 +5648,7 @@ await migrateLocal();
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
 render();
+openRecLink(); // ouverte par le raccourci « Note vocale »
 if (sb) {
   sb.auth.onAuthStateChange((ev, session) => {
     const was = user && user.id; user = session ? session.user : null;

@@ -27,5 +27,20 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Nouvelle note vocale",
+      "short_name": "Note vocale",
+      "description": "Crée une note et lance l'enregistrement",
+      "url": "./#rec",
+      "icons": [
+        {
+          "src": "icon-noir-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }
