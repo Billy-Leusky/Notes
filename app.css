@@ -1461,3 +1461,68 @@ body:has(.sheet) .recfab{display:none}
 .ytnav .ytt{flex:1;min-width:0;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheet .ytnav .ytnext{width:auto;height:38px;margin:0;padding:0 14px;border-radius:12px;background:var(--acc);color:#fff;font-size:14px}
 .morerows{height:1px;grid-column:1/-1}
+
+/* =====================================================================
+   Finitions v98 : couleurs de tonalité, séparateurs, pages vides, toucher, onde, coche,
+   en-tête compact, onglet actif, écran d'ouverture
+   ===================================================================== */
+/* Tonalités : une teinte douce et terreuse par note (même famille que l'or) */
+.kt0{--kc:#a87631}.kt1{--kc:#b0622c}.kt2{--kc:#9c4f2e}.kt3{--kc:#8c5846}.kt4{--kc:#7f6a2c}.kt5{--kc:#6b763b}
+.kt6{--kc:#4f7668}.kt7{--kc:#566c84}.kt8{--kc:#6a5d88}.kt9{--kc:#865474}.kt10{--kc:#9e5068}.kt11{--kc:#8c684c}
+.songc .art[class*=" kt"]{background:linear-gradient(140deg,color-mix(in srgb,var(--kc) 62%,#fff) 0%,var(--kc) 55%,color-mix(in srgb,var(--kc) 78%,#000) 100%);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.25),0 2px 6px color-mix(in srgb,var(--kc) 35%,transparent)}
+.key[class*=" kt"]{color:var(--kc);background:color-mix(in srgb,var(--kc) 14%,transparent)}
+@media(prefers-color-scheme:dark){.key[class*=" kt"]{color:color-mix(in srgb,var(--kc) 55%,#fff);background:color-mix(in srgb,var(--kc) 26%,transparent)}}
+
+/* Séparateurs ornés entre les sections d'une fiche : filet doré et petit losange */
+.form h3.fh{position:relative;padding-top:22px}
+.form h3.fh::before{content:"";position:absolute;left:0;right:0;top:9px;height:1px;pointer-events:none}
+.form h3.fh::after{content:"";position:absolute;left:50%;top:7px;width:5px;height:5px;margin-left:-2.5px;transform:rotate(45deg);background:var(--acc2);opacity:.85}
+.form h3.fh::before{background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--acc2) 55%,transparent) 30%,color-mix(in srgb,var(--acc2) 55%,transparent) calc(50% - 9px),transparent calc(50% - 9px),transparent calc(50% + 9px),color-mix(in srgb,var(--acc2) 55%,transparent) calc(50% + 9px),color-mix(in srgb,var(--acc2) 55%,transparent) 70%,transparent) center/100% 1px no-repeat}
+
+/* Pages vides illustrées */
+.empty .eill{display:block;width:84px;height:84px;margin:0 auto 14px;stroke:var(--acc2);stroke-width:1.4;opacity:.9}
+.empty .eill .f{fill:color-mix(in srgb,var(--acc2) 14%,transparent)}
+.empty{line-height:1.45}
+.empty b{display:block;color:var(--ink);font-weight:600;font-size:16px;margin-bottom:4px}
+
+/* Retour au toucher */
+.ib:active,.tabs button:active,.pill:active,.key:active,.tagbar button:active,.chips button:active,.setact button:active{transform:scale(.93)}
+.fab{overflow:hidden}
+.fab.shine::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:45%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.65),transparent);transform:skewX(-18deg);animation:shine 1.3s .7s var(--ease) 2;pointer-events:none}
+@keyframes shine{to{left:130%}}
+
+/* Onde dorée pendant l'enregistrement */
+.recbar .lvl.wave{height:34px;background:none;border-radius:0;overflow:visible}
+.recbar .lvl.wave canvas{display:block;width:100%;height:100%}
+.recbar .lvl.wave.hot{box-shadow:none;background:none}
+
+/* Coche dorée animée dans les messages de confirmation */
+.toast .tck{width:18px;height:18px;vertical-align:-3px;margin-right:8px;stroke:var(--acc);stroke-width:2.6;fill:none}
+.toast .tck circle{stroke:var(--acc2);stroke-width:2;stroke-dasharray:57;stroke-dashoffset:57;animation:tck .45s var(--ease) forwards}
+.toast .tck path{stroke-dasharray:14;stroke-dashoffset:14;animation:tck .3s .3s ease-out forwards}
+@keyframes tck{to{stroke-dashoffset:0}}
+
+/* En-tête qui se compacte au défilement */
+#list .top{transition:padding .25s var(--ease)}
+#list .top h1{transition:font-size .25s var(--ease);transform-origin:left center}
+#list.compact .top{padding-top:8px;padding-bottom:2px}
+#list.compact .top h1{font-size:22px}
+#list.compact .top .brand,#list.compact .top p{display:none}
+#list.compact .top .space,#list.compact .top .cloud{transform:scale(.86)}
+#list.compact .search{margin-top:4px;box-shadow:0 6px 14px -10px rgba(40,25,10,.4)}
+
+/* Onglet actif : petit point doré */
+.tabs button{position:relative}
+.tabs button.on{color:var(--ink)}
+.tabs button.on svg{color:var(--acc)}
+.tabs button.on::after{content:"";position:absolute;bottom:2px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--gold);box-shadow:0 0 6px color-mix(in srgb,var(--acc2) 70%,transparent);animation:pop .3s var(--ease)}
+
+/* Écran d'ouverture */
+#splash{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg);pointer-events:none;animation:splashOut .4s 6s forwards}
+#splash.out{opacity:0;transition:opacity .35s ease}
+#splash div{display:flex;flex-direction:column;align-items:center;gap:14px;animation:splashIn .7s var(--ease) both}
+#splash i{width:72px;height:72px;border-radius:17px;background:url(icon-noir-180.png) center/cover;box-shadow:0 10px 30px rgba(125,84,32,.35)}
+#splash span{font:600 12px/1 var(--sys);letter-spacing:.38em;padding-left:.38em;background:var(--gold);-webkit-background-clip:text;background-clip:text;color:transparent}
+@keyframes splashIn{from{opacity:0;transform:scale(.92)}}
+@keyframes splashOut{to{opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce){#splash div,.fab.shine::after,.toast .tck *{animation:none;stroke-dashoffset:0}}
