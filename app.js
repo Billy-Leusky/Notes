@@ -522,7 +522,7 @@ body.addEventListener('click', e => {
   if (cb) { cb.classList.toggle('on'); sched(); }
   // liens (ex. vidéo YouTube) : s'ouvrent au toucher
   const a = e.target.closest('a[href]');
-  if (a && /^https?:/i.test(a.getAttribute('href'))) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); }
+  if (a && /^https?:/i.test(a.getAttribute('href'))) { e.preventDefault(); window.open(viewUrl(a.href), '_blank', 'noopener'); }
 });
 // Lecteurs audio (notes, fiches de chant, chants d'un set)
 const recChanged = cont => { sched(); save(); noteBarSync(); };
@@ -3493,7 +3493,7 @@ function renderSong(t) {
 }
 function drawLinks(s) {
   html($('#s-linkview'), (s.links || '').split(/\s+/).filter(u => /^https?:\/\/\S+$/i.test(u))
-    .map(u => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/i, ''))}</a>`).join(''));
+    .map(u => `<a href="${esc(viewUrl(u))}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/i, ''))}</a>`).join(''));
 }
 function bindSong(sel, f, ev = 'input') {
   $(sel).addEventListener(ev, () => { const s = curSong(); if (!s) return; edit('song', s, f(s, $(sel).value)); });
@@ -4231,7 +4231,7 @@ async function openShared(token) {
         return `<article class="shitem"><header><span class="num">${i + 1}</span><div><h3>${esc(clean(sg.title || it.title || '') || 'Chant')}</h3><p>${esc([sg.artist, sg.bpm && sg.bpm + ' BPM', sg.sig, it.lead && 'Lead : ' + it.lead].filter(Boolean).join(' · '))}</p></div>${k ? `<span class="key">${esc(keyLabel(k))}</span>` : ''}</header>`
           + (struct.length ? pillsHTML(struct) : '') + (it.note ? `<p class="shnote">↳ ${esc(it.note)}</p>` : '')
           + (dparts.length ? `<div class="shdegs">${dparts.map(p => { const nm = degsToNames(degs[p], k); return `<div><span class="pill" style="--c:${partColor(p)}">${esc(p)}</span><b>${esc(degs[p])}</b>${nm ? `<small>${esc(nm)}</small>` : ''}</div>`; }).join('')}</div>` : '')
-          + `<div class="shbtns">${clean(text) ? `<button data-open="${i}">Paroles et accords</button>` : ''}${yt ? `<a href="https://www.youtube.com/watch?v=${esc(yt)}" target="_blank" rel="noopener">▶ YouTube</a>` : ''}</div>`
+          + `<div class="shbtns">${clean(text) ? `<button data-open="${i}">Paroles et accords</button>` : ''}${yt ? `<a href="${ytView(esc(yt))}" target="_blank" rel="noopener">▶ YouTube</a>` : ''}</div>`
           + (clean(text) ? `<div class="cpout shcp hidden" data-cp="${i}">${renderChordPro(text, { semis, flats: useFlats(k), mode: mode === 'grid' ? 'grid' : 'lyrics', key: base })}</div>` : '')
           + '</article>';
       }).join('') + '<p class="shfoot">Partagé avec Sets &amp; Notes · lecture seule</p>');
@@ -4400,6 +4400,14 @@ $('#st-metro').onclick = () => {
 // =====================================================================
 // YouTube crée une playlist temporaire à partir d'une liste de vidéos (sans compte ni clé).
 // On prend le premier lien YouTube de la fiche de chaque chant, dans l'ordre du set.
+// Lecture dans l'app : les liens YouTube s'ouvrent sur yout-ube.com (un « - » après le « t »).
+// Les partages (WhatsApp, PDF, playlist copiée…) gardent les liens youtube.com normaux.
+const ytView = id => 'https://www.yout-ube.com/watch?v=' + id;
+function viewUrl(href) {
+  const h = String(href || ''), id = /youtu\.?be/i.test(h) && !/yout-ube/i.test(h) ? ytId(h) : null; if (!id) return href;
+  const t = (h.match(/[?&#](?:t|start)=(\d+[hms\d]*)/) || [])[1]; // moment de départ (« &t=30 ») conservé
+  return ytView(id) + (t ? '&t=' + t : '');
+}
 function ytId(u) { const m = String(u || '').match(/(?:youtu\.be\/|[?&]v=|\/(?:embed|shorts|live|v)\/)([\w-]{11})(?![\w-])/); return m ? m[1] : null; }
 // Versions YouTube d'un chant : liste « videos » [{ id, label }] (la première = par défaut),
 // plus les liens YouTube encore écrits dans « liens » (anciennes fiches).
@@ -4803,7 +4811,7 @@ function drawVideos(s) {
   const sig = JSON.stringify([vs, ed]);
   if (box.__sig === sig) return;
   box.__sig = sig;
-  box.innerHTML = vs.length ? vs.map((v, i) => `<div class="vrow" data-id="${v.id}"><button class="vdef${i ? '' : ' on'}" type="button" title="${i ? 'Définir par défaut' : 'Version par défaut'}"${ed ? '' : ' disabled'}>${i ? '☆' : '★'}</button><input class="vl" value="${esc(v.label || '')}" placeholder="${esc(vidName(v, i))}"${ed ? '' : ' disabled'}>${i ? '' : '<small>par défaut</small>'}<a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener">Voir</a>${ed ? '<button class="vx" type="button" aria-label="Retirer">✕</button>' : ''}</div>`).join('')
+  box.innerHTML = vs.length ? vs.map((v, i) => `<div class="vrow" data-id="${v.id}"><button class="vdef${i ? '' : ' on'}" type="button" title="${i ? 'Définir par défaut' : 'Version par défaut'}"${ed ? '' : ' disabled'}>${i ? '☆' : '★'}</button><input class="vl" value="${esc(v.label || '')}" placeholder="${esc(vidName(v, i))}"${ed ? '' : ' disabled'}>${i ? '' : '<small>par défaut</small>'}<a href="${ytView(v.id)}" target="_blank" rel="noopener">Voir</a>${ed ? '<button class="vx" type="button" aria-label="Retirer">✕</button>' : ''}</div>`).join('')
     : '<span class="empty-st">Aucune vidéo pour l\'instant.</span>';
 }
 sortable($('#s-vids'), '.vrow', (from, to) => {
