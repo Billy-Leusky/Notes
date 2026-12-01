@@ -4458,7 +4458,7 @@ const SRC_NAME = { off: '★ Officiel', rep: 'Répétition', ref: 'Fiche', yt: '
 function listenSheet(set) {
   let mode = pref('listenMode', 'rec');
   const sh = sheet('<p>Écouter le set</p><div class="seg"><button data-m="rec">Enregistrements</button><button data-m="yt">YouTube</button></div>'
-    + '<div class="ytframe hidden"><div class="ytp"></div></div>'
+    + '<div class="ytframe hidden"><div class="ytp"></div></div><div class="ytnav hidden"><span class="ytt"></span><button type="button" class="ytnext">Chant suivant ›</button></div>'
     + '<div class="aplayer hidden"><button class="apl" type="button" aria-label="Lecture / pause"></button><div class="amid"><b class="at"></b><span class="abar"><i></i></span></div><span class="atime"></span></div>'
     + '<small class="ys"></small><div class="ytlist"></div><button class="alt open">Ouvrir la playlist dans YouTube</button><button class="alt copy">Copier le lien de la playlist YouTube</button><button class="cancel">Fermer</button>');
   const box = sh.querySelector('.ytframe'), ap = sh.querySelector('.aplayer');
@@ -4482,7 +4482,8 @@ function listenSheet(set) {
   };
   // Les enregistrements sont préparés dès l'ouverture (lecture immédiate au toucher)
   for (const e of entries()) for (const r of [e.off, e.rep, e.ref]) if (r) loadAudio(r.id);
-  const stopAll = () => { audio.pause(); try { if (player && ready) player.pauseVideo(); } catch (er) {} };
+  // la page yout-ube n'est pas pilotable : pour l'arrêter, on la vide
+  const stopAll = () => { audio.pause(); try { if (player && ready) player.pauseVideo(); } catch (er) {} if (fbShown) { box.innerHTML = '<div class="ytp"></div>'; fbShown = null; } sh.querySelector('.ytnav').classList.add('hidden'); };
   function play(i, k, vid) {
     const es = entries();
     if (i < 0 || i >= es.length) { stopAll(); cur = -1; curKind = null; draw(); return; }
@@ -4508,6 +4509,7 @@ function listenSheet(set) {
     draw();
   }
   const next = () => play(cur + 1, null);
+  sh.querySelector('.ytnext').onclick = () => { haptic(); next(); };
   audio.addEventListener('ended', next);
   audio.addEventListener('play', () => drawAp()); audio.addEventListener('pause', () => drawAp());
   audio.addEventListener('timeupdate', () => drawAp());
@@ -4526,25 +4528,14 @@ function listenSheet(set) {
   }));
   // Lecteur YouTube piloté par l'app (interface officielle) ; lecteur simple si elle ne se charge pas
   function ytPlay(id) {
-    if (player && ready) { player.loadVideoById(id); return; }
-    if (fallback) {
-      if (fbShown !== id) { fbShown = id; box.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1&autoplay=1" title="Vidéo YouTube" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"></iframe>`; }
-      return;
-    }
-    pendingYt = id;
-    if (player) return; // en cours de création : la vidéo sera lancée quand il sera prêt
-    loadYtApi().then(YT => {
-      if (!sh.isConnected || player) return;
-      player = new YT.Player(sh.querySelector('.ytp'), {
-        host: 'https://www.youtube-nocookie.com', videoId: pendingYt, width: '100%', height: '100%',
-        playerVars: { playsinline: 1, rel: 0, autoplay: 1 },
-        events: {
-          onReady: () => { ready = true; if (pendingYt) { try { player.loadVideoById(pendingYt); } catch (er) {} } },
-          onStateChange: e => { if (e.data === YT.PlayerState.ENDED) next(); },
-          onError: () => { const e = entries()[cur]; if (e && e.yt) bad.add(e.yt); setTimeout(() => play(cur, null), 500); },
-        },
-      });
-    }).catch(() => { fallback = true; if (curKind === 'yt') ytPlay(pendingYt); });
+    // Vidéo affichée par yout-ube.com dans l'app. L'app ne peut pas savoir quand elle se termine :
+    // on passe au chant suivant avec le bouton « Chant suivant ».
+    box.classList.add('web');
+    if (fbShown !== id) { fbShown = id; box.innerHTML = `<iframe src="${ytView(id)}" title="Vidéo (yout-ube)" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="no-referrer"></iframe>`; }
+    const es = entries(), nx = cur + 1 < es.length;
+    sh.querySelector('.ytnav').classList.remove('hidden');
+    sh.querySelector('.ytt').textContent = (cur + 1) + '. ' + itemTitle(es[cur].it);
+    sh.querySelector('.ytnext').classList.toggle('hidden', !nx);
   }
   const draw = () => {
     sh.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x.dataset.m === mode));
