@@ -2425,8 +2425,10 @@ $('#cp-batchfile').addEventListener('change', async () => {
   for (const f of picked) {
     if (/\.zip$/i.test(f.name) || f.type === 'application/zip') {
       try {
-        const tag = ((f.name.replace(/^[0-9a-f]{6,}[-_]/i, '').match(/^[a-z]{2,}/i) || [''])[0]).toUpperCase();
-        for (const x of await unzipTexts(f)) if (/\.(cho|chopro|chordpro|crd|pro|txt)$/i.test(x.name)) files.push(Object.assign(x, { tag }));
+        // thème = nom du recueil : on ignore un préfixe technique et les mots génériques (chordpro, songs…)
+        const words = f.name.replace(/\.zip$/i, '').replace(/^[0-9a-f]{6,}[-_]/i, '').split(/[^a-zA-ZÀ-ÿ]+/).filter(w => w.length > 1 && !/^(chordpro|chopro|cho|onsong|songs?|chants?|export|files?|fichiers?|zip|archive|lyrics|chords?|accords?)$/i.test(w));
+        const tag = (words[0] || '').toUpperCase();
+        for (const x of await unzipTexts(f)) if (/\.(cho|chopro|chordpro|crd|pro|txt|onsong)$/i.test(x.name)) files.push(Object.assign(x, { tag }));
       } catch (e) { rep.push(['ignoré', f.name, 'archive illisible']); }
     } else files.push(f);
   }
@@ -4415,7 +4417,40 @@ function addGrids(text, sig) {
 // Texte « accords au-dessus des paroles » → ChordPro (pour les fichiers qui ne sont pas en ChordPro)
 const isChordToken = w => /^[(|]*$/.test(w) || (parseChord(w.replace(/[()|]/g, '')) && /^[A-GDRMFSL][^\s]*$/.test(w) && w.replace(/[()|]/g, '').length <= 12 && !/^(La|Le|Les|Si|Sa|Mi|Do|Fa|Re|De|Des|Du|Sol)[a-zàâäéèêëïîôöùûüç]{2,}$/.test(w));
 function isChordLine(l) { const w = l.trim().split(/\s+/).filter(Boolean); return w.length > 0 && w.every(isChordToken) && w.some(x => parseChord(x.replace(/[()|]/g, ''))); }
+// En-tête OnSong (« Title: … », « Artist: … », « Key: [G] », « Tempo: 73 »…) → directives ChordPro
+function onsongHeader(text) {
+  const L = String(text).replace(/\r/g, '').split('\n'), dir = [];
+  let i = 0, artist = false, key = '';
+  // Convention OnSong : 1re ligne = titre, 2e = artiste (sans étiquette), puis « Key: … »…
+  const lab = l => /^\s*[A-Za-z][A-Za-z ()'’]{0,30}?\s*:\s*\S/.test(l || '');
+  const plain = l => l && l.trim() && !/[\[\]{}]/.test(l) && !lab(l) && !isHeading(l) && !isChordLine(l) && l.trim().length < 90;
+  if (plain(L[0]) && (lab(L[1]) || (plain(L[1]) && lab(L[2])))) {
+    dir.push('{t: ' + L[0].trim() + '}'); i = 1;
+    if (plain(L[1])) { dir.push('{artist: ' + L[1].trim() + '}'); artist = true; i = 2; }
+  }
+  for (; i < L.length; i++) {
+    const m = L[i].match(/^\s*([A-Za-z][A-Za-z ()'’]{0,30}?)\s*:\s*(.*?)\s*$/);
+    if (!m || isHeading(L[i]) || /^(verse|chorus|bridge|intro|outro|tag|pre-?chorus|interlude|instrumental|ending|refrain|couplet|pont)\b/i.test(m[1])) break;
+    const k = m[1].toLowerCase(), v = m[2].replace(/^\[|\]$/g, '').trim();
+    if (!v) continue;
+    if (k === 'title') dir.push('{t: ' + v + '}');
+    else if (/^(artist|writer|writers|writer\(s\)|words and music by|author)$/.test(k)) { if (!artist) { dir.push('{artist: ' + v + '}'); artist = true; } }
+    else if (k === 'key') key = v;
+    else if (k === 'original key') { if (!key) key = v; }
+    else if (k === 'tempo' || k === 'bpm') { const n = parseInt(v, 10); if (n) dir.push('{tempo: ' + n + '}'); }
+    else if (k === 'time') dir.push('{time: ' + v + '}');
+    else if (k === 'capo' || k === 'original capo') dir.push('{capo: ' + v + '}');
+    else if (k === 'copyright') dir.push('{c: © ' + v.replace(/^©\s*/, '') + '}');
+    else if (k === 'ccli') dir.push('{c: CCLI ' + v + '}');
+    else if (k !== 'book') dir.push('{c: ' + m[1] + ' : ' + v + '}');
+  }
+  if (!dir.length && !key) return { head: '', rest: text };
+  if (key) dir.splice(dir.findIndex(d => !/^\{(t|artist):/.test(d)) < 0 ? dir.length : dir.findIndex(d => !/^\{(t|artist):/.test(d)), 0, '{key: ' + key + '}');
+  return { head: dir.join('\n') + '\n', rest: L.slice(i).join('\n') };
+}
 function toChordPro(text) {
+  const oh = onsongHeader(text);
+  if (oh.head) return oh.head + toChordPro(oh.rest);
   if (/\[[^\]\s]{1,12}\]/.test(text) || /^\s*\{/m.test(text)) return text; // déjà du ChordPro
   const L = String(text).replace(/\r/g, '').split('\n'), out = [];
   for (let i = 0; i < L.length; i++) {
