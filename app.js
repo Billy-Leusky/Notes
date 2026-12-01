@@ -2381,16 +2381,21 @@ function arrRows(song, a) {
   for (const r of ARR_DEFAULT) if (base.length < 6 && !base.includes(r)) base.push(r);
   return base;
 }
-// Courbe d'intensité (SVG) : un point par partie, niveaux 1 à 5
+// Courbe d'intensité : un point par partie, niveaux 1 à 5. Le dessin (SVG étiré à la largeur)
+// ne porte pas de texte ; les noms des parties sont de vraies pastilles placées sous chaque point,
+// pour rester nets et lisibles à toutes les tailles.
 function lvlCurve(st, lvl, opts = {}) {
   const ks = secKeys(st); if (!ks.length || !ks.some(k => lvl[k.key])) return '';
-  const W = opts.w || 300, H = opts.h || 70, pad = 10, dx = ks.length > 1 ? (W - 2 * pad) / (ks.length - 1) : 0;
-  let last = 3; const pts = ks.map((k, i) => { const v = lvl[k.key] || last; last = v; return [pad + i * dx, H - 16 - (v - 1) / 4 * (H - 30)]; });
+  const W = 300, H = opts.h || 56, pad = 12, dx = ks.length > 1 ? (W - 2 * pad) / (ks.length - 1) : 0;
+  let last = 3; const vals = ks.map(k => { const v = lvl[k.key] || last; last = v; return v; });
+  const pts = vals.map((v, i) => [ks.length > 1 ? pad + i * dx : W / 2, H - 6 - (v - 1) / 4 * (H - 14)]);
   let d = `M${pts[0][0]} ${pts[0][1]}`;
   for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], cx = (x0 + x1) / 2; d += ` C${cx} ${y0} ${cx} ${y1} ${x1} ${y1}`; }
-  const area = d + ` L${pts[pts.length - 1][0]} ${H - 14} L${pts[0][0]} ${H - 14} Z`;
-  const id = 'lgc'; // identifiant fixe : un tableau inchangé n'est pas redessiné (le toucher n'est pas perdu)
-  return `<svg class="lvlc" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Courbe d'intensité"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path d="${area}" fill="url(#${id})"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" vector-effect="non-scaling-stroke"/>${pts.map(([x, y], i) => `<text x="${x}" y="${H - 2}" text-anchor="middle" font-size="9" fill="currentColor" opacity=".7">${esc(ks[i].l)}</text>`).join('')}</svg>`;
+  const area = d + ` L${pts[pts.length - 1][0]} ${H} L${pts[0][0]} ${H} Z`;
+  const pct = x => (x / W * 100).toFixed(2) + '%';
+  return `<div class="lvlw" style="--h:${H}px"><div class="lvlp"><svg class="lvlc" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="lgc" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path d="${area}" fill="url(#lgc)" stroke="none"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.4" vector-effect="non-scaling-stroke"/></svg>`
+    + pts.map(([x, y], i) => `<i class="lvld" style="left:${pct(x)};top:${y}px" title="${esc(ks[i].l)} : ${vals[i]} / 5"></i>`).join('') + '</div>'
+    + `<div class="lvll">${ks.map((k, i) => `<span class="pill" style="left:${pct(pts[i][0])};--c:${secColor(k.s.t)}">${esc(k.l)}</span>`).join('')}</div></div>`;
 }
 // Résumé « ma ligne » : pastilles de parties suivies de ma consigne
 function myLineHTML(st, a, rows) {
@@ -3456,7 +3461,7 @@ function renderStage(t) {
   const sv = itemVer(it);
   $('#st-orig').textContent = [sv && 'version ' + (sv.name || ''), it.key && song && song.key && it.key !== song.key ? 'orig. ' + keyLabel(song.key) : ''].filter(Boolean).join(' · ');
   // arrangement : ma ligne (selon mes rôles) et courbe d'intensité
-  if (song) { const a = arrOf(song, sv), mine = myRows(song.team, arrRows(song, a)), st0 = itemSt(it); html($('#st-arr'), (mine.length ? `<div class="stmy">${myLineHTML(st0, a, mine)}</div>` : '') + (lvlCurve(st0, a.lvl) ? `<div class="stcurve">${lvlCurve(st0, a.lvl, { w: 320, h: 64 })}</div>` : '')); } else html($('#st-arr'), '');
+  if (song) { const a = arrOf(song, sv), mine = myRows(song.team, arrRows(song, a)), st0 = itemSt(it); html($('#st-arr'), (mine.length ? `<div class="stmy">${myLineHTML(st0, a, mine)}</div>` : '') + (lvlCurve(st0, a.lvl) ? `<div class="stcurve">${lvlCurve(st0, a.lvl, { h: 64 })}</div>` : '')); } else html($('#st-arr'), '');
   html($('#st-meta'), [song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join(''));
   html($('#st-prog'), its.map((x, i) => `<button class="${i < t.i ? 'done' : i === t.i ? 'on' : ''}" data-sti="${i}" type="button" aria-label="${esc(itemTitle(x))}"></button>`).join(''));
   html($('#st-pills'), pillsHTML(itemSt(it)) || '');

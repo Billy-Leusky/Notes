@@ -1302,3 +1302,14 @@ h3 .h3n{font-weight:400;text-transform:none;letter-spacing:0;color:var(--mute);f
 .cpout .acc{font-style:normal;font-weight:800;color:#d2453a;margin-left:2px;font-size:.85em}
 .cpout .rhy{font-size:1.15em;letter-spacing:.25em;color:var(--acc);margin:2px 0 6px}
 .cpout .raw{background:var(--fill2);padding:1px 8px;line-height:1.35}
+/* courbe d'intensité : texte en HTML (net), points posés sur la courbe */
+.lvlw{padding:4px 2px 0}
+.lvlp{position:relative}
+.lvlw .lvlc{display:block;width:100%;height:var(--h)}
+.lvld{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:currentColor;box-shadow:0 0 0 2.5px var(--card)}
+.lvll{position:relative;height:26px;margin-top:4px}
+.lvll .pill{position:absolute;top:2px;transform:translateX(-50%);font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:7px;line-height:1.2;white-space:nowrap}
+.stcurve .lvld{box-shadow:0 0 0 2.5px #0e0d0c}
+.stcurve .lvll .pill{font-size:13px;padding:3px 9px}
+.arrcurve{padding:8px 10px 4px}
+.lvlc path[stroke="none"]{stroke:none!important}
