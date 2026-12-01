@@ -1455,4 +1455,3 @@ body:has(.sheet) .recfab{display:none}
 .sheet .inbox .inbitem{gap:4px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .sheet .inbox .inbitem:last-child{border-bottom:0}
 .sheet .inbact button{height:34px;font-size:13px}
-.lrow .ytv{font-size:12.5px;font-weight:600;color:var(--acc);text-decoration:none;padding:4px 8px;border-radius:9px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 35%,transparent);white-space:nowrap}
