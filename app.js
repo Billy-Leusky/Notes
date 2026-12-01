@@ -1961,8 +1961,11 @@ function setOfficial(r, on) {
 }
 const recsOf = parentId => [...recDocs.values()].filter(r => r.parentId === parentId).sort((a, b) => (a.at || 0) - (b.at || 0));
 const itemTitle = it => clean((songs.get(it.songId) || {}).title || it.title || '') || 'Chant supprimé';
-const itemKey = it => it.key || (songs.get(it.songId) || {}).key || '';
-const itemSt = it => it.struct || (songs.get(it.songId) || {}).struct || [];
+// Version choisie pour ce chant du set (« Acoustique », « Noël »…) ; sinon la version d'origine
+const verOf = (song, id) => (song && id && (song.versions || []).find(v => v.id === id)) || null;
+const itemVer = it => verOf(songs.get(it.songId), it.vid); // vid : version choisie (« ver » est réservé à la synchro)
+const itemKey = it => it.key || (itemVer(it) || {}).key || (songs.get(it.songId) || {}).key || '';
+const itemSt = it => { if (it.struct) return it.struct; const v = itemVer(it); return v && (v.struct || []).length ? v.struct : (songs.get(it.songId) || {}).struct || []; };
 const pnoteOf = parentId => user ? pnotes.get('pn-' + user.id + '-' + parentId) : null;
 function setSummary(set) {
   const its = itemsOf(set.id); let tot = 0, miss = 0;
@@ -2340,6 +2343,174 @@ function statsSheet(teamId) {
     if (b.dataset.song) go('song', { id: b.dataset.song }); else go('set', { id: b.dataset.set });
   });
 }
+
+// =====================================================================
+// ===========  Versions d'un chant et feuille d'arrangement  ==========
+// =====================================================================
+// Arrangement (du chant ou de l'une de ses versions) : { rows: ['Lead', 'Chœurs', 'Piano'…],
+// cells: { 'Piano': { 'C1.1': 'doux' } }, lvl: { 'R.2': 5 } }. Les cases sont repérées par la
+// partie et son rang (« R.2 » = 2e refrain), pour distinguer le premier refrain du dernier.
+const VOICE_ROWS = ['Lead', 'Chœurs'];
+const ARR_DEFAULT = ['Lead', 'Chœurs', 'Piano', 'Guitare', 'Basse', 'Batterie'];
+const ARR_CHIPS = ['tacet', 'doux', 'pad', 'arpèges', 'rythmique', 'groove', 'build', 'break', 'fort', 'tous', 'riff', 'nappe'];
+const VOICE_CHIPS = ['tacet', 'unisson', 'harmonie haute', 'harmonie basse', 'questions-réponses', 'a cappella', 'tous', 'assemblée'];
+const LVL_NAMES = ['', 'très doux', 'doux', 'moyen', 'plein', 'à fond'];
+// rôle d'un membre → ligne de la feuille
+const ROLE_ROW = { chant: 'Lead', lead: 'Lead', choriste: 'Chœurs', 'chœurs': 'Chœurs', clavier: 'Piano', 'guitare électrique': 'Guitare' };
+const rowOfRole = r => { const k = clean(r || '').toLowerCase(); return ROLE_ROW[k] || clean(r || ''); };
+function secKeys(st) {
+  const n = {}; return (st || []).map(s => { const l = secLabel(s); n[l] = (n[l] || 0) + 1; return { s, l, key: l + '.' + n[l] }; });
+}
+function arrOf(song, ver) { const a = (ver || song || {}).arr || {}; return { rows: a.rows || [], cells: a.cells || {}, lvl: a.lvl || {} }; }
+function saveArr(song, ver, a) {
+  if (ver) edit('song', song, { versions: (song.versions || []).map(v => v.id === ver.id ? { ...v, arr: a } : v) });
+  else edit('song', song, { arr: a });
+}
+// Mes lignes : celles qui correspondent à mes pastilles de rôle dans l'équipe du chant
+function myRows(team, rows) {
+  if (!user || !team) return [];
+  const m = members.find(x => x.team_id === team && x.user_id === user.id); if (!m) return [];
+  const mine = new Set((m.tags || []).map(rowOfRole).map(x => x.toLowerCase()));
+  return rows.filter(r => mine.has(r.toLowerCase()));
+}
+function arrRows(song, a) {
+  if (a.rows.length) return a.rows;
+  // pas encore de lignes : celles des rôles présents dans l'équipe, sinon une base classique
+  const fromTeam = song && song.team ? [...new Set(members.filter(m => m.team_id === song.team).flatMap(m => (m.tags || []).map(rowOfRole)))] : [];
+  const base = [...VOICE_ROWS, ...fromTeam.filter(r => !VOICE_ROWS.includes(r) && !/^(son|projection|direction musicale)$/i.test(r))];
+  for (const r of ARR_DEFAULT) if (base.length < 6 && !base.includes(r)) base.push(r);
+  return base;
+}
+// Courbe d'intensité (SVG) : un point par partie, niveaux 1 à 5
+function lvlCurve(st, lvl, opts = {}) {
+  const ks = secKeys(st); if (!ks.length || !ks.some(k => lvl[k.key])) return '';
+  const W = opts.w || 300, H = opts.h || 70, pad = 10, dx = ks.length > 1 ? (W - 2 * pad) / (ks.length - 1) : 0;
+  let last = 3; const pts = ks.map((k, i) => { const v = lvl[k.key] || last; last = v; return [pad + i * dx, H - 16 - (v - 1) / 4 * (H - 30)]; });
+  let d = `M${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], cx = (x0 + x1) / 2; d += ` C${cx} ${y0} ${cx} ${y1} ${x1} ${y1}`; }
+  const area = d + ` L${pts[pts.length - 1][0]} ${H - 14} L${pts[0][0]} ${H - 14} Z`;
+  const id = 'lgc'; // identifiant fixe : un tableau inchangé n'est pas redessiné (le toucher n'est pas perdu)
+  return `<svg class="lvlc" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Courbe d'intensité"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path d="${area}" fill="url(#${id})"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" vector-effect="non-scaling-stroke"/>${pts.map(([x, y], i) => `<text x="${x}" y="${H - 2}" text-anchor="middle" font-size="9" fill="currentColor" opacity=".7">${esc(ks[i].l)}</text>`).join('')}</svg>`;
+}
+// Résumé « ma ligne » : pastilles de parties suivies de ma consigne
+function myLineHTML(st, a, rows) {
+  const ks = secKeys(st);
+  return rows.map(r => `<div class="arrmy"><span class="lbl">${esc(r)}</span><span class="arrmyl">${ks.map(k => { const v = (a.cells[r] || {})[k.key]; return `<span class="pill" style="--c:${secColor(k.s.t)}">${esc(k.l)}</span>${v ? `<em class="${v === 'tacet' ? 'off' : ''}">${esc(v)}</em>` : '<em class="none">·</em>'}`; }).join('')}</span></div>`).join('');
+}
+// Feuille d'arrangement (tableau parties × lignes). ctx() → { song, ver, st, ed }
+function arrEditor(host, ctx) {
+  host.classList.add('arrbox');
+  const draw = () => {
+    const { song, ver, st, ed } = ctx(); if (!song) { host.innerHTML = ''; return; }
+    const a = arrOf(song, ver), rows = arrRows(song, a), ks = secKeys(st), mine = myRows(song.team, rows);
+    if (!ks.length) { html(host, '<p class="empty-st">Ajoute une structure au chant pour noter l\'arrangement partie par partie.</p>'); return; }
+    const ordered = [...mine, ...rows.filter(r => !mine.includes(r))];
+    const cell = (r, k) => { const v = (a.cells[r] || {})[k.key] || ''; return `<td><button type="button" class="arc${v === 'tacet' ? ' t' : ''}${/build|fort|tous|à fond/.test(v) ? ' b' : ''}" data-r="${esc(r)}" data-k="${k.key}"${ed ? '' : ' disabled'}>${esc(v)}</button></td>`; };
+    html(host, (mine.length ? `<div class="arrmine">${myLineHTML(st, a, mine)}</div>` : '')
+      + (lvlCurve(st, a.lvl) ? `<div class="arrcurve">${lvlCurve(st, a.lvl)}</div>` : '')
+      + `<div class="arrscroll"><table class="arrt"><thead><tr><th></th>${ks.map(k => `<th><span class="pill" style="--c:${secColor(k.s.t)}">${esc(k.l)}</span></th>`).join('')}</tr></thead><tbody>`
+      + `<tr class="lvlrow"><th>Intensité</th>${ks.map(k => { const v = a.lvl[k.key] || 0; return `<td><button type="button" class="arl" data-lk="${k.key}"${ed ? '' : ' disabled'} aria-label="Intensité ${v || 'non réglée'}">${v ? '<i>' + '●'.repeat(v) + '</i>' : '·'}</button></td>`; }).join('')}</tr>`
+      + ordered.map(r => `<tr class="${mine.includes(r) ? 'me' : ''}${VOICE_ROWS.includes(r) ? ' voice' : ''}"><th><button type="button" class="arrow" data-row="${esc(r)}"${ed ? '' : ' disabled'}>${esc(r)}</button></th>${ks.map(k => cell(r, k)).join('')}</tr>`).join('')
+      + `</tbody></table></div>` + (ed ? '<button type="button" class="link small arradd">+ Ajouter une ligne (instrument, voix…)</button>' : ''));
+  };
+  host.addEventListener('click', e => {
+    const { song, ver, st, ed } = ctx(); if (!song || !ed) return;
+    const a = arrOf(song, ver), rows = arrRows(song, a);
+    const { save } = ctx();
+    const commit = na => { if (save) save(na); else saveArr(song, ver, na); draw(); };
+    const lb = e.target.closest('.arl');
+    if (lb) { const lvl = { ...a.lvl }, v = ((lvl[lb.dataset.lk] || 0) + 1) % 6; if (v) lvl[lb.dataset.lk] = v; else delete lvl[lb.dataset.lk]; haptic(); commit({ rows, cells: a.cells, lvl }); toast('Intensité ' + lb.dataset.lk.split('.')[0] + ' : ' + (v ? v + ' / 5 · ' + LVL_NAMES[v] : 'effacée')); return; }
+    const c = e.target.closest('.arc');
+    if (c) { arrCellSheet(c.dataset.r, c.dataset.k, (a.cells[c.dataset.r] || {})[c.dataset.k] || '', v => { const cells = { ...a.cells, [c.dataset.r]: { ...(a.cells[c.dataset.r] || {}) } }; if (v) cells[c.dataset.r][c.dataset.k] = v; else delete cells[c.dataset.r][c.dataset.k]; commit({ rows, cells, lvl: a.lvl }); }, (v) => {
+      // même consigne pour toutes les parties du même type (tous les refrains…)
+      const lab = c.dataset.k.split('.')[0], cells = { ...a.cells, [c.dataset.r]: { ...(a.cells[c.dataset.r] || {}) } };
+      for (const k of secKeys(st)) if (k.l === lab) { if (v) cells[c.dataset.r][k.key] = v; else delete cells[c.dataset.r][k.key]; }
+      commit({ rows, cells, lvl: a.lvl });
+    }, song.team); return; }
+    const rb = e.target.closest('.arrow');
+    if (rb) { arrRowSheet(rb.dataset.row, rows, nr => commit({ rows: nr.rows, cells: nr.cells || a.cells, lvl: a.lvl }), a.cells); return; }
+    if (e.target.closest('.arradd')) arrAddRow(rows, r => commit({ rows: [...rows, r], cells: a.cells, lvl: a.lvl }));
+  });
+  draw();
+  return { draw };
+}
+function arrCellSheet(row, key, cur, onSet, onSetAll, team) {
+  const voice = VOICE_ROWS.includes(row);
+  const names = row === 'Lead' && team ? members.filter(m => m.team_id === team && m.name).map(m => m.name) : [];
+  const chips = row === 'Lead' ? [...names, 'tous', 'tacet'] : voice ? VOICE_CHIPS : ARR_CHIPS;
+  const sh = sheet(`<p></p><small>Consigne pour cette partie</small><div class="chips">${[...new Set(chips)].map(c => `<button type="button" class="chip${c === cur ? ' on' : ''}">${esc(c)}</button>`).join('')}</div><input class="fld arv" maxlength="40" placeholder="Ou écris : ex. slap, solo 8 mesures…" autocomplete="off" enterkeyhint="done"><button class="ok arok">OK</button><button class="alt arall">Appliquer à toutes les parties ${esc(key.split('.')[0])}</button><button class="danger arclr">Effacer</button><button class="cancel">Annuler</button>`);
+  sh.querySelector('p').textContent = row + ' · ' + key.replace('.', ' (') + ')';
+  const inp = sh.querySelector('.arv'); inp.value = cur;
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.classList.contains('cancel')) return;
+    if (b.classList.contains('chip')) { sh.remove(); onSet(b.textContent); }
+    else if (b.classList.contains('arok')) { sh.remove(); onSet(clean(inp.value)); }
+    else if (b.classList.contains('arall')) { sh.remove(); onSetAll(clean(inp.value)); }
+    else if (b.classList.contains('arclr')) { sh.remove(); onSet(''); }
+  });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sh.remove(); onSet(clean(inp.value)); } });
+}
+function arrRowSheet(row, rows, onChange, cells) {
+  const i = rows.indexOf(row);
+  const sh = sheet('<p></p><small>Nom de la ligne</small><input class="fld arn" maxlength="30" autocomplete="off"><div class="row2"><button class="alt up">↑ Monter</button><button class="alt dn">↓ Descendre</button></div><button class="ok okr">OK</button><button class="danger rmr">Retirer la ligne</button><button class="cancel">Annuler</button>');
+  sh.querySelector('p').textContent = row; const inp = sh.querySelector('.arn'); inp.value = row;
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.classList.contains('cancel')) return;
+    const r = [...rows]; let c = { ...cells };
+    if (b.classList.contains('up') && i > 0) [r[i - 1], r[i]] = [r[i], r[i - 1]];
+    else if (b.classList.contains('dn') && i < r.length - 1) [r[i + 1], r[i]] = [r[i], r[i + 1]];
+    else if (b.classList.contains('rmr')) { r.splice(i, 1); delete c[row]; }
+    else if (b.classList.contains('okr')) { const nn = clean(inp.value); if (nn && nn !== row && !r.includes(nn)) { r[i] = nn; c[nn] = c[row]; delete c[row]; } }
+    else return;
+    sh.remove(); onChange({ rows: r, cells: c });
+  });
+}
+function arrAddRow(rows, onAdd) {
+  const sugg = [...new Set([...ARR_DEFAULT, 'Clavier', 'Guitare électrique', 'Percussions', 'Violon', 'Saxophone', 'Trompette', 'Soprano', 'Alto', 'Ténor', 'Pads / séquences'])].filter(r => !rows.includes(r));
+  const sh = sheet(`<p>Ajouter une ligne</p><div class="chips">${sugg.map(r => `<button type="button" class="chip">${esc(r)}</button>`).join('')}</div><input class="fld arn" maxlength="30" placeholder="Autre : ex. Orgue, Flûte…" autocomplete="off" enterkeyhint="done"><button class="ok okr">Ajouter</button><button class="cancel">Annuler</button>`);
+  const add = v => { v = clean(v); if (!v || rows.includes(v)) return; sh.remove(); onAdd(v); };
+  sh.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('chip')) add(b.textContent); else if (b.classList.contains('okr')) add(sh.querySelector('.arn').value); });
+  sh.querySelector('.arn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(e.target.value); } });
+}
+// ---------- Versions (fiche du chant) ----------
+function drawVersions(s) {
+  const vs = s.versions || [], ed = canEdit(s.team);
+  html($('#s-vers'), `<div class="verlist"><span class="verc orig"><b>Originale</b><small>${esc([s.key && keyLabel(s.key), (s.struct || []).length && (s.struct || []).length + ' parties'].filter(Boolean).join(' · ') || '—')}</small></span>`
+    + vs.map(v => `<button type="button" class="verc" data-ver="${esc(v.id)}"><b>${esc(v.name || 'Version')}</b><small>${esc([v.key && keyLabel(v.key), (v.struct || []).length && v.struct.length + ' parties', v.note].filter(Boolean).join(' · ') || 'à compléter')}</small></button>`).join('')
+    + (ed ? '<button type="button" class="verc add" data-vadd="1">＋ Version</button>' : '') + '</div>');
+}
+function versionSheet(s, id) {
+  let v = verOf(s, id);
+  if (!v) { v = { id: uid(), name: '', key: s.key || '', struct: (s.struct || []).map(x => ({ ...x })), note: '', arr: s.arr ? JSON.parse(JSON.stringify(s.arr)) : undefined }; }
+  const isNew = !verOf(s, id), ed = canEdit(s.team);
+  const sh = sheet(`<p></p><small>Nom de la version</small><input class="fld vn" maxlength="30" placeholder="Ex. Acoustique, Noël, Version courte" autocomplete="off"><div class="chips vsug">${['Complète', 'Acoustique', 'Version courte', 'Noël', 'Piano-voix', 'Live'].map(x => `<button type="button" class="chip">${x}</button>`).join('')}</div>
+    <small>Tonalité</small><button type="button" class="fld vk"></button><small>Note</small><input class="fld vnote" maxlength="80" placeholder="Ex. piano + voix, sans batterie" autocomplete="off">
+    <small>Structure de cette version</small><div class="vst"></div><small>Arrangement de cette version</small><div class="varr"></div>
+    <button class="ok vok">${isNew ? 'Créer la version' : 'OK'}</button>${isNew ? '' : '<button class="danger vrm">Supprimer la version</button>'}<button class="cancel">Annuler</button>`);
+  const cur = { ...v };
+  sh.querySelector('p').textContent = isNew ? 'Nouvelle version' : (v.name || 'Version');
+  sh.querySelector('.vn').value = cur.name; sh.querySelector('.vnote').value = cur.note || '';
+  const drawK = () => { sh.querySelector('.vk').textContent = cur.key ? keyLabel(cur.key) : 'Comme l\'originale'; };
+  drawK();
+  const tmp = { ...s, versions: [...(s.versions || []).filter(x => x.id !== cur.id), cur] }; // aperçu local pour l'éditeur
+  structEditor(sh.querySelector('.vst'), () => cur.struct || [], st => { cur.struct = st; arrE.draw(); });
+  // l'arrangement se modifie sur la copie locale ; tout est enregistré avec « OK »
+  const arrE = arrEditor(sh.querySelector('.varr'), () => ({ song: tmp, ver: cur, st: cur.struct && cur.struct.length ? cur.struct : s.struct || [], ed, save: a => { cur.arr = a; } }));
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.parentElement && b.parentElement.classList.contains('vsug')) { sh.querySelector('.vn').value = b.textContent; return; }
+    if (b.classList.contains('vk')) { keySheet(cur.key, k => { cur.key = k || ''; drawK(); }, 'Comme l\'originale'); return; }
+    if (b.classList.contains('vrm')) { ask('Supprimer la version « ' + (v.name || 'Version') + ' » ?', () => { sh.remove(); edit('song', s, { versions: (s.versions || []).filter(x => x.id !== v.id) }); for (const it of items.values()) if (it.vid === v.id && canEdit(it.team)) edit('item', it, { vid: null }); drawVersions(s); }); return; }
+    if (b.classList.contains('vok')) {
+      cur.name = clean(sh.querySelector('.vn').value) || 'Version ' + ((s.versions || []).length + (isNew ? 1 : 0));
+      cur.note = clean(sh.querySelector('.vnote').value);
+      const nv = (s.versions || []).filter(x => x.id !== cur.id); const idx = (s.versions || []).findIndex(x => x.id === cur.id);
+      if (idx >= 0) nv.splice(idx, 0, cur); else nv.push(cur);
+      edit('song', s, { versions: nv }); sh.remove(); drawVersions(s); toast(isNew ? 'Version « ' + cur.name + ' » créée' : 'Version enregistrée');
+    }
+  });
+}
+
 // Rôles proposés (pastilles) ; on peut aussi en écrire un autre
 const ROLES = ['Lead', 'Chant', 'Choriste', 'Direction musicale', 'Piano', 'Clavier', 'Guitare', 'Guitare électrique', 'Basse', 'Batterie', 'Percussions', 'Violon', 'Saxophone', 'Trompette', 'Son', 'Projection'];
 const ROLE_C = { lead: '#a8742f', chant: '#a33b5c', choriste: '#c0577a', 'direction musicale': '#4a3b2e', piano: '#3b5f9a', clavier: '#4f6fb0', guitare: '#2f7d78', 'guitare électrique': '#23656f', basse: '#7a4a86', batterie: '#7d7266', percussions: '#8a6a3a', violon: '#6f7d2e', saxophone: '#b0852a', trompette: '#c08a1e', son: '#4f7a3a', projection: '#5a6470' };
@@ -2684,10 +2855,11 @@ function recOp(c, op, title) {
   else remove('rec', r);
   refreshUI(true);
 }
-function newRec(parentId, team, title, part) {
+function newRec(parentId, team, title, part, voice) {
   return (id, d, t) => {
     const r = { id, parentId, title: t, d, owner: user ? user.id : null, at: now() };
     if (part) r.part = part; // partie de la structure (I, C1, R…) ; absente = chant complet
+    if (voice) r.voice = voice; // voix guide (Soprano, Alto…)
     const o = { ...r, team: team || null, _ts: {}, ver: 0, dirty: true, seq: 1 };
     const ts = now(); for (const k in r) if (k !== 'id') o._ts[k] = ts;
     if (o.team && user) { o._by = user.id; o._ts._by = ts; }
@@ -2709,7 +2881,10 @@ function partSheet(st, title, onPick, current) {
   const parts = partsOf(st);
   const sel = new Set(current && current !== 'full' ? partList(current) : []);
   for (const p of sel) if (!parts.includes(p)) parts.push(p);
-  const sh = sheet('<p></p><button class="ok full">Chant complet</button><small>' + (parts.length ? 'Ou choisis une ou plusieurs parties, puis valide :' : 'Ajoute une structure au chant pour enregistrer par partie.') + '</small><div class="partgrid"></div><button class="ok okp">Valider</button><button class="cancel">Annuler</button>');
+  const sh = sheet('<p></p><small>Voix guide (facultatif)</small><div class="chips vguide">' + VOICES.map(v => `<button type="button" class="chip" data-voice="${v}">${v}</button>`).join('') + '</div><button class="ok full">Chant complet</button><small>' + (parts.length ? 'Ou choisis une ou plusieurs parties, puis valide :' : 'Ajoute une structure au chant pour enregistrer par partie.') + '</small><div class="partgrid"></div><button class="ok okp">Valider</button><button class="cancel">Annuler</button>');
+  let voice = arguments[4] || '';
+  const drawV = () => sh.querySelectorAll('[data-voice]').forEach(x => x.classList.toggle('on', x.dataset.voice === voice));
+  drawV();
   sh.querySelector('p').textContent = title;
   sh.querySelector('.full').classList.toggle('cur', current === 'full');
   sh.querySelector('.partgrid').innerHTML = parts.map(p => `<button data-part="${esc(p)}" style="--c:${partColor(p)}"><b>${esc(p)}</b><em>${esc(partName(p))}</em></button>`).join('');
@@ -2724,11 +2899,15 @@ function partSheet(st, title, onPick, current) {
   upd();
   sh.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.classList.contains('full')) { sh.remove(); onPick(''); }
+    if (b.dataset.voice) { voice = voice === b.dataset.voice ? '' : b.dataset.voice; drawV(); return; }
+    if (b.classList.contains('full')) { sh.remove(); onPick('', voice); }
     else if (b.dataset.part) { sel.has(b.dataset.part) ? sel.delete(b.dataset.part) : sel.add(b.dataset.part); upd(); }
-    else if (b.classList.contains('okp') && sel.size) { sh.remove(); onPick(parts.filter(p => sel.has(p)).join('+')); }
+    else if (b.classList.contains('okp') && sel.size) { sh.remove(); onPick(parts.filter(p => sel.has(p)).join('+'), voice); }
   });
 }
+// Voix guides : un enregistrement peut être la ligne d'une voix (Soprano, Alto…)
+const VOICES = ['Lead', 'Soprano', 'Alto', 'Ténor', 'Basse (voix)'];
+const withVoice = (title, voice) => voice ? title.replace(/^([^–]+?)\s*( – |$)/, (m, a, sep) => a + ' – ' + voice + (sep ? ' – ' : '')) : title;
 const withPart = (title, part) => part ? title.replace(/^([^–]+)( – |$)/, (m, a, sep) => a.trim() + ' – ' + partLabel(part) + (sep ? ' – ' : '')) : title;
 // Le bon enregistrement « complet » de répétition pour un chant d'un set : celui choisi (🎧),
 // sinon le dernier enregistré.
@@ -2784,6 +2963,12 @@ function drawPnote(wrap, sel, parent) {
   if (show && mp) html(mp, myPartsHTML(parent.kind === 'song' || !parent.setId ? parent.struct || [] : itemSt(parent), parent));
 }
 
+// Fiche du chant : versions et arrangement (de la version d'origine)
+let songArr = { draw() {} };
+setTimeout(() => {
+  songArr = arrEditor($('#s-arr'), () => { const s = curSong(); return { song: s, ver: null, st: s ? s.struct || [] : [], ed: !!s && canEdit(s.team) }; });
+  $('#s-vers').addEventListener('click', e => { const s = curSong(); if (!s) return; const b = e.target.closest('[data-ver],[data-vadd]'); if (!b) return; if (b.dataset.vadd) { if (canEdit(s.team)) versionSheet(s, null); } else versionSheet(s, b.dataset.ver); });
+});
 // ---------- Statistiques d'un chant ----------
 // Nombre de passages (sets passés), dernière et prochaine fois, tonalités et leads, place dans le
 // set, rythme sur 12 mois et rang parmi les chants de l'espace.
@@ -2852,7 +3037,7 @@ function renderSong(t) {
   drawCpInfo(s);
   drawVideos(s);
   drawPnote('#s-mine', '#s-pnote', s);
-  drawSongStats(s);
+  drawSongStats(s); drawVersions(s); songArr.draw();
   const used = [...sets.values()].filter(x => !x.template && itemsOf(x.id).some(i => i.songId === s.id)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   html($('#s-used'), used.length ? used.map(x => `<button data-goset="${esc(x.id)}">${esc((dShort(x.date) ? dShort(x.date) + ' · ' : '') + (clean(x.name || '') || 'Set sans nom'))} ›</button>`).join('') : '<span>Dans aucun set pour l\'instant.</span>');
   if (t.focus) { t.focus = false; setTimeout(() => $('#s-title').focus(), 60); }
@@ -2878,12 +3063,12 @@ $('#s-key').onclick = () => {
   const s = curSong(); if (!s || !canEdit(s.team)) return;
   keySheet(s.key, k => { edit('song', s, { key: k || '' }); $('#s-key').textContent = k ? keyLabel(k) : '—'; });
 };
-const songSt = structEditor($('#s-struct'), () => (curSong() || {}).struct || [], st => { const s = curSong(); if (s) edit('song', s, { struct: st }); });
+const songSt = structEditor($('#s-struct'), () => (curSong() || {}).struct || [], st => { const s = curSong(); if (s) { edit('song', s, { struct: st }); songArr.draw(); drawVersions(s); } });
 $('#s-rec').onclick = () => {
   if (rec) return stopRec();
   const s = curSong(); if (!s) return;
   const base = clean(s.title || '') ? clean(s.title) + (s.key ? ' – ' + keyLabel(s.key) : '') : 'Enregistrement';
-  partSheet(s.struct, 'Que vas-tu enregistrer ?', part => recToggle(withPart(base, part), newRec(s.id, s.team, '', part)));
+  partSheet(s.struct, 'Que vas-tu enregistrer ?', (part, v) => recToggle(withVoice(withPart(base, part), v), newRec(s.id, s.team, '', part, v)));
 };
 $('#s-used').addEventListener('click', e => { const b = e.target.closest('[data-goset]'); if (b) go('set', { id: b.dataset.goset }); });
 $('#s-del').onclick = () => {
@@ -3113,20 +3298,32 @@ function renderItem() {
   setV('#it-lead', it.lead || ''); setV('#it-note', it.note || '');
   $('#it-reset').classList.toggle('hidden', !it.struct);
   itSt.draw(); drawDegs(c);
+  // version du chant (si le chant en a plusieurs) et arrangement de cette version
+  const vs = (song && song.versions) || [];
+  $('#it-verrow').classList.toggle('hidden', !vs.length);
+  if (vs.length) { html($('#it-ver'), '<option value="">Originale</option>' + vs.map(v => `<option value="${esc(v.id)}">${esc(v.name || 'Version')}${v.key ? ' · ' + esc(keyLabel(v.key)) : ''}</option>`).join('')); setV('#it-ver', itemVer(it) ? it.vid : ''); $('#it-ver').disabled = !canEdit(it.team); }
+  $('#it-arrn').textContent = song ? 'commun à tous les sets' + (itemVer(it) ? ' · version ' + (itemVer(it).name || '') : '') : '';
+  itArr.draw();
   renderRecs($('#it-recs'), it.id, () => itemRecTitles(c), [], { st: itemSt(it), pick: it });
   $('#it-bulk').classList.toggle('hidden', $('#it-recs').querySelectorAll('.rec').length < 2);
   drawItemListen(c);
   drawPnote('#it-mine', '#it-pnote', it);
 }
 function drawItemKey({ it, song }) {
-  $('#it-key').textContent = it.key ? keyLabel(it.key) + (song && song.key && song.key !== it.key ? ' (orig. ' + keyLabel(song.key) + ')' : '') : song && song.key ? keyLabel(song.key) : '—';
+  const base = (itemVer(it) || {}).key || (song && song.key) || '';
+  $('#it-key').textContent = it.key ? keyLabel(it.key) + (base && base !== it.key ? ' (orig. ' + keyLabel(base) + ')' : '') : base ? keyLabel(base) : '—';
 }
+let itArr = { draw() {} };
+setTimeout(() => {
+  itArr = arrEditor($('#it-arr'), () => { const c = curItem(); if (!c || !c.song) return {}; return { song: c.song, ver: itemVer(c.it), st: itemSt(c.it), ed: canEdit(c.song.team) }; });
+  $('#it-ver').addEventListener('change', () => { const c = curItem(); if (!c) return; edit('item', c.it, { vid: $('#it-ver').value || null }); renderItem(); toast('Version : ' + ($('#it-ver').selectedOptions[0] || {}).textContent); });
+});
 function itemRecTitles({ set, it }) {
   const t = itemTitle(it), k = itemKey(it) ? keyLabel(itemKey(it)) : '', d = dShort(set.date);
   return [[t, k, d].filter(Boolean).join(' – '), t, [t, k].filter(Boolean).join(' – '), [t, d].filter(Boolean).join(' – '), clean(set.name || '') && t + ' – ' + clean(set.name)];
 }
 const itSt = structEditor($('#it-struct'), () => { const c = curItem(); return c ? itemSt(c.it) : []; },
-  st => { const c = curItem(); if (!c) return; edit('item', c.it, { struct: st }); $('#it-reset').classList.remove('hidden'); drawDegs(c); });
+  st => { const c = curItem(); if (!c) return; edit('item', c.it, { struct: st }); $('#it-reset').classList.remove('hidden'); drawDegs(c); itArr.draw(); });
 // ---------- Degrés par partie (notes rapides : « I V VIm IV » pour l'intro, etc.) ----------
 // Gardés sur le chant du set (champ degs = { I: 'I V VIm IV', C1: '…' }) ; traduits en accords
 // dans la tonalité du jour.
@@ -3210,7 +3407,7 @@ $('#it-del').onclick = () => {
 $('#it-rec').onclick = () => {
   if (rec) return stopRec();
   const c = curItem(); if (!c) return;
-  partSheet(itemSt(c.it), 'Que vas-tu enregistrer ?', part => recToggle(withPart(itemRecTitles(c)[0], part), newRec(c.it.id, c.it.team, '', part)));
+  partSheet(itemSt(c.it), 'Que vas-tu enregistrer ?', (part, v) => recToggle(withVoice(withPart(itemRecTitles(c)[0], part), v), newRec(c.it.id, c.it.team, '', part, v)));
 };
 
 
@@ -3256,7 +3453,10 @@ function renderStage(t) {
   $('#st-pos').textContent = 'Chant ' + (t.i + 1) + ' / ' + its.length;
   $('#st-title').textContent = itemTitle(it);
   $('#st-key').textContent = k ? keyLabel(k) : '';
-  $('#st-orig').textContent = it.key && song && song.key && it.key !== song.key ? 'orig. ' + keyLabel(song.key) : '';
+  const sv = itemVer(it);
+  $('#st-orig').textContent = [sv && 'version ' + (sv.name || ''), it.key && song && song.key && it.key !== song.key ? 'orig. ' + keyLabel(song.key) : ''].filter(Boolean).join(' · ');
+  // arrangement : ma ligne (selon mes rôles) et courbe d'intensité
+  if (song) { const a = arrOf(song, sv), mine = myRows(song.team, arrRows(song, a)), st0 = itemSt(it); html($('#st-arr'), (mine.length ? `<div class="stmy">${myLineHTML(st0, a, mine)}</div>` : '') + (lvlCurve(st0, a.lvl) ? `<div class="stcurve">${lvlCurve(st0, a.lvl, { w: 320, h: 64 })}</div>` : '')); } else html($('#st-arr'), '');
   html($('#st-meta'), [song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join(''));
   html($('#st-prog'), its.map((x, i) => `<button class="${i < t.i ? 'done' : i === t.i ? 'on' : ''}" data-sti="${i}" type="button" aria-label="${esc(itemTitle(x))}"></button>`).join(''));
   html($('#st-pills'), pillsHTML(itemSt(it)) || '');
@@ -3274,6 +3474,7 @@ function renderStage(t) {
   const team = !!(set.team && user && stageCh);
   $('#st-lead').classList.toggle('hidden', !(team && canEdit(set.team)));
   $('#st-lead').classList.toggle('on', stageLead);
+  drawCues();
   $('#st-lead').textContent = stageLead ? 'Je dirige ✓' : 'Diriger';
   const leading = leaderSeen && Date.now() - leaderSeen.at < 12000 && !stageLead;
   $('#st-follow').classList.toggle('hidden', !(team && leading));
@@ -3368,6 +3569,13 @@ function stageJoin(set) {
   if (!sb || !user || !set.team) return;
   try {
     stageCh = sb.channel('stage-' + set.id, { config: { broadcast: { self: false } } })
+      // repère du leader : affiché tout de suite (sans recalculer l'écran), puis accusé de réception
+      .on('broadcast', { event: 'cue' }, ({ payload }) => {
+        if (!payload || !payload.c) return;
+        showCue(payload);
+        try { stageCh.send({ type: 'broadcast', event: 'ack', payload: { id: payload.id, by: user.id } }); } catch (e) {}
+      })
+      .on('broadcast', { event: 'ack' }, ({ payload }) => { if (payload) cueAck(payload); })
       .on('broadcast', { event: 'pos' }, ({ payload }) => {
         const t = topNav(); if (!t || t.v !== 'stage' || t.id !== set.id || !payload) return;
         leaderSeen = { by: payload.by, at: Date.now() };
@@ -3386,6 +3594,45 @@ function stageLeave() {
   clearInterval(stageLeadT); stageLeadT = null; stageLead = false;
   if (stageCh) { try { sb.removeChannel(stageCh); } catch (e) {} stageCh = null; }
 }
+// ---------- Repères du leader (en direct) ----------
+const CUES = [['again', '↺', 'Encore le refrain'], ['repeat', '×2', 'Encore une fois'], ['bridge', '⤴', 'Au pont'], ['verse', '↩', 'Au couplet'], ['up', '▲', 'On monte'], ['down', '▼', 'On redescend'], ['voices', '🎤', 'Que les voix'], ['slow', '🐢', 'On ralentit'], ['tag', '🏷', 'Tag'], ['end', '■', 'On finit']];
+const cueSent = new Map(); let cueT = 0;
+function drawCues() {
+  const t = topNav(), set = t && sets.get(t.id);
+  const on = !!(stageLead && stageCh && set && set.team);
+  $('#st-cues').classList.toggle('hidden', !on);
+  if (on && !$('#st-cues').children.length) $('#st-cues').innerHTML = CUES.map(([k, i, l]) => `<button type="button" data-cue="${k}"><b>${i}</b><span>${l}</span></button>`).join('') + '<small class="cuest"></small>';
+}
+function sendCue(k) {
+  const c = CUES.find(x => x[0] === k); if (!c || !stageCh) return;
+  const id = uid(), t = topNav();
+  cueSent.clear(); cueSent.set(id, { at: performance.now(), acks: new Map(), label: c[2] });
+  const m = members.find(x => user && x.user_id === user.id && t && sets.get(t.id) && x.team_id === sets.get(t.id).team);
+  try { const r = stageCh.send({ type: 'broadcast', event: 'cue', payload: { id, c: k, by: user.id, name: (m && m.name) || '' } }); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate(15); } catch (e) {}
+  const b = $('#st-cues').querySelector(`[data-cue="${k}"]`); if (b) { b.classList.add('sent'); setTimeout(() => b.classList.remove('sent'), 900); }
+  $('#st-cues .cuest').textContent = '« ' + c[2] + ' » envoyé…';
+  clearTimeout(cueT); cueT = setTimeout(() => { const s0 = cueSent.get(id); if (s0 && !s0.acks.size) $('#st-cues .cuest').textContent = '« ' + c[2] + ' » : personne n\'a encore reçu (en mode scène ?)'; }, 2500);
+}
+function cueAck(p) {
+  const s0 = cueSent.get(p.id); if (!s0 || s0.acks.has(p.by)) return;
+  s0.acks.set(p.by, performance.now() - s0.at);
+  // aller-retour mesuré ; le repère met environ la moitié pour arriver
+  const ms = [...s0.acks.values()].sort((a, b) => a - b), med = ms[Math.floor(ms.length / 2)];
+  $('#st-cues .cuest').textContent = '« ' + s0.label + ' » reçu par ' + s0.acks.size + ' · ' + (med / 2000).toFixed(2).replace('.', ',') + ' s';
+}
+let cueHideT = 0;
+function showCue(p) {
+  const c = CUES.find(x => x[0] === p.c); if (!c) return;
+  const el = $('#st-cue');
+  el.innerHTML = `<b>${c[1]}</b><span>${esc(c[2])}</span><small>${esc(p.name || 'Le leader')} · à l'instant</small>`;
+  el.classList.remove('hidden', 'pop'); void el.offsetWidth; el.classList.add('pop');
+  try { navigator.vibrate && navigator.vibrate([60, 40, 60]); } catch (e) {}
+  clearTimeout(cueHideT); cueHideT = setTimeout(() => el.classList.add('hidden'), 4500);
+}
+$('#st-cue').addEventListener('click', () => $('#st-cue').classList.add('hidden'));
+// le repère part dès que le doigt touche le bouton (plus rapide que d'attendre le relâchement)
+$('#st-cues').addEventListener('pointerdown', e => { const b = e.target.closest('[data-cue]'); if (!b) return; e.preventDefault(); sendCue(b.dataset.cue); });
 function stageSend() {
   const t = topNav(); if (!stageCh || !t || t.v !== 'stage') return;
   const it = itemsOf(t.id)[t.i];
@@ -3913,10 +4160,13 @@ $('#set-rep').onclick = () => { const s = curSet(); if (s) rehearsal(s); };
 function rehearsal(set) {
   const its = itemsOf(set.id); if (!its.length) { toast('Ajoute des chants au set pour répéter.'); return; }
   const fullOf = it => listenRecOf(it) || officialOf(it.songId) || fullRecs(it.songId).slice(-1)[0] || null;
-  const partRecOf = (it, p) => { const all = [...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.part && partList(r.part).includes(p)); return all.filter(r => r.part === p).slice(-1)[0] || all.slice(-1)[0] || null; };
+  let voice = '';
+  const partRecOf = (it, p, v = voice) => { let all = [...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.part && partList(r.part).includes(p)); if (v) all = all.filter(r => r.voice === v); return all.filter(r => r.part === p).slice(-1)[0] || all.slice(-1)[0] || null; };
+  const voicesOf = (it, p) => [...new Set([...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.voice && (!p || (r.part && partList(r.part).includes(p)))).map(r => r.voice))];
   const sh = sheet('<p class="rhtitle"></p><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div>'
     + '<div class="rhparts"></div><div class="rhinfo"></div>'
     + '<details class="rhst" open><summary>Structure et notes</summary><div class="seg rhwho"><button type="button" data-who="team">Pour l\'équipe</button><button type="button" data-who="me">Pour moi</button></div><div class="rhmine"><small class="rhhelp">Visible par toi seul. Touche une partie pour y ajouter ton commentaire.</small><div class="rhmp"></div></div><div class="rhteam"><small class="rhhelp">Touche une section pour l\'ajouter. Touche une pastille pour un commentaire (doux, fort…), appui long pour la déplacer.</small><div class="rhsted"></div></div><input class="fld rhnote" placeholder="Note pour ce chant (ex. démarrer piano seul)" autocomplete="off" enterkeyhint="done"></details>'
+    + '<details class="rhst rharr"><summary>Arrangement</summary><div class="rharrb"></div></details>'
     + '<div class="rhplayer"><div class="wkbar rhbar"><span class="wkab"></span><span class="wkfill"></span><span class="wkm wka">A</span><span class="wkm wkb">B</span></div><div class="wktime"><span class="cur">0:00</span><span class="st"></span><span class="dur"></span></div>'
     + '<div class="rhctl"><button class="m5" type="button">−5 s</button><button class="rpl" type="button" aria-label="Lecture / pause"></button><button class="p5" type="button">+5 s</button></div>'
     + '<div class="rhopts"><button class="lp" type="button">↻ Boucle</button><button class="sa" type="button">A</button><button class="sb" type="button">B</button><button class="clr" type="button">Effacer A-B</button></div>'
@@ -3942,7 +4192,7 @@ function rehearsal(set) {
     sh.querySelector('.rprev').disabled = i === 0; sh.querySelector('.rnext').disabled = i === its.length - 1;
     drawParts();
     sh.querySelector('.rhst').classList.toggle('ro', !canEdit(it.team));
-    stEd.draw(); drawWho();
+    stEd.draw(); drawWho(); rhArr.draw();
     if (!cur) { a.removeAttribute('src'); sh.querySelector('.st').textContent = part ? 'Pas encore d\'enregistrement pour ' + part + ' : touche Enregistrer' : 'Pas d\'enregistrement pour ce chant'; draw(); return; }
     const go = () => { a.src = urls[cur.id]; a.playbackRate = speed; sh.querySelector('.st').textContent = (cur.part ? partLabel(cur.part) + ' · ' : '') + (clean(cur.title || '') || ''); if (autoplay) a.play().catch(() => {}); draw(); };
     if (urls[cur.id]) go();
@@ -3959,12 +4209,15 @@ function rehearsal(set) {
     if (part && !parts.includes(part)) part = '';
     html(sh.querySelector('.rhparts'), `<button data-part="" class="${part ? '' : 'on'}">Chant complet</button>` + parts.map(p => `<button data-part="${esc(p)}" style="--c:${partColor(p)}" class="pp${part === p ? ' on' : ''}${partRecOf(it, p) ? ' has' : ''}">${esc(p)}</button>`).join(''));
     const dg = it.degs || {}, dp = parts.filter(p => clean(dg[p] || ''));
-    html(sh.querySelector('.rhinfo'), dp.length ? '<p class="rhdg">' + dp.map(p => `<b>${esc(p)}</b> ${esc(dg[p])}`).join(' · ') + '</p>' : '');
+    // voix guides disponibles pour la partie choisie
+    const vs = voicesOf(it, part); if (voice && !vs.includes(voice)) voice = '';
+    html(sh.querySelector('.rhinfo'), (vs.length ? `<div class="rhvoices"><button type="button" data-rv="" class="${voice ? '' : 'on'}">Toutes les voix</button>${vs.map(v => `<button type="button" data-rv="${esc(v)}" class="${voice === v ? 'on' : ''}">${esc(v)}</button>`).join('')}</div>` : '') + (dp.length ? '<p class="rhdg">' + dp.map(p => `<b>${esc(p)}</b> ${esc(dg[p])}`).join(' · ') + '</p>' : ''));
   }
   const stEd = structEditor(sh.querySelector('.rhsted'), () => itemSt(its[i]), st => {
     const it = its[i]; if (!canEdit(it.team)) return;
-    edit('item', it, { struct: st }); drawParts(); draw();
+    edit('item', it, { struct: st }); drawParts(); draw(); rhArr.draw();
   });
+  const rhArr = arrEditor(sh.querySelector('.rharrb'), () => { const it = its[i], song = songs.get(it.songId); return song ? { song, ver: itemVer(it), st: itemSt(it), ed: canEdit(song.team) } : {}; });
   // « Pour l'équipe » : structure et note partagées ; « Pour moi » : notes perso (moi seul)
   let who = pref('repWho', 'team');
   const canMine = it => !!(user && it.team);
@@ -4008,10 +4261,10 @@ function rehearsal(set) {
   function recordHere() {
     if (rec) { stopRec(); return; }
     const it = its[i], c = { set, it };
-    const start = p => {
+    const start = (p, v = voice) => {
       a.pause();
-      recToggle(withPart(itemRecTitles(c)[0], p), (id, d, t) => {
-        newRec(it.id, it.team, '', p)(id, d, t);
+      recToggle(withVoice(withPart(itemRecTitles(c)[0], p), v), (id, d, t) => {
+        newRec(it.id, it.team, '', p, v)(id, d, t);
         if (!sh.isConnected) return;
         part = p || ''; load(false); // le nouvel enregistrement devient la référence affichée
         toast('Enregistré : prêt à réécouter.');
@@ -4019,7 +4272,7 @@ function rehearsal(set) {
       setTimeout(draw, 300);
     };
     if (part) start(part);
-    else partSheet(itemSt(it), 'Que vas-tu enregistrer ?', p => start(p));
+    else partSheet(itemSt(it), 'Que vas-tu enregistrer ?', (p, v) => start(p, v), undefined, voice);
   }
   const watch = () => {
     if (loop) { const end = B != null ? B : dur(), st = A != null ? A : 0; if (end && a.currentTime >= end - 0.04) a.currentTime = st; }
@@ -4035,6 +4288,7 @@ function rehearsal(set) {
   sh.querySelector('.rhbar').addEventListener('pointerdown', e => { if (e.target.closest('.wkm')) return; scrub(e, sh.querySelector('.rhbar'), f => { if (dur()) seek(f * dur()); }); });
   sh.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.rv != null) { voice = b.dataset.rv; load(true); return; }
     if (b.dataset.part != null && !b.disabled && b.closest('.rhparts')) { part = b.dataset.part; loop = !!part || loop; load(true); return; }
     if (b.dataset.sp) { speed = +b.dataset.sp; a.playbackRate = speed; setPref('repSpeed', String(speed)); draw(); return; }
     const c = b.classList;
@@ -4339,6 +4593,7 @@ function parseChordPro(text) {
       else if (/^(end_of_|eo)/.test(k)) sec = null;
       else if (['comment', 'c', 'comment_italic', 'ci', 'comment_box', 'cb', 'highlight'].includes(k)) { if (isHeading(v) || sectionOf(v)) open(v.replace(/:\s*$/, '')); else push({ type: 'cm', text: v }); }
       else if (k === 'chorus') push({ type: 'cm', text: '(Refrain)' });
+      else if (k === 'rhythm' || k === 'rythme') push({ type: 'rh', text: v });
       continue;
     }
     if (raw === 'grid') { if (line.trim()) push({ type: 'grid', text: line }); continue; }
@@ -4349,6 +4604,8 @@ function parseChordPro(text) {
     const segs = []; const re = /\[([^\]]*)\]/g; let last = 0, m, chord = null;
     while ((m = re.exec(line))) { segs.push({ chord, text: line.slice(last, m.index) }); chord = m[1]; last = re.lastIndex; }
     segs.push({ chord, text: line.slice(last) });
+    // [D>] = accent : tout le monde ensemble sur ce temps
+    for (const x of segs) if (x.chord && /\s*>+$/.test(x.chord)) { x.chord = x.chord.replace(/\s*>+$/, ''); x.acc = true; }
     push({ type: 'ly', segs: segs.filter((x, i) => i > 0 || x.text) });
   }
   // lignes vides en trop au début / à la fin de chaque section
@@ -4472,6 +4729,7 @@ function renderChordPro(text, opts) {
   degRef = degRefOf((opts && opts.key) || parseChordPro(text).meta.key);
   try { return renderChordPro0(text, opts); } finally { degRef = null; }
 }
+const ACC = '<i class="acc" title="Accent : tous ensemble">&gt;</i>';
 function renderChordPro0(text, opts) {
   const { semis = 0, flats = false, mode = 'lyrics' } = opts || {};
   const doc = parseChordPro(text);
@@ -4496,21 +4754,22 @@ function renderChordPro0(text, opts) {
       if (l.type === 'blank') return '<div class="ln"></div>';
       if (l.type === 'cm') return `<div class="cm">${esc(l.text)}</div>`;
       if (l.type === 'raw') return `<div class="raw">${esc(l.text)}</div>`;
+      if (l.type === 'rh') return `<div class="rhy" title="Motif rythmique">${esc(l.text)}</div>`;
       if (!l.segs.some(x => x.chord)) return `<div class="ln">${esc(l.segs.map(x => x.text).join(''))}</div>`;
       // ligne d'accords seuls (intro, pont instrumental…) : sur une seule ligne
-      if (l.segs.every(x => !x.text.trim())) return `<div class="ln co">${l.segs.filter(x => x.chord).map(x => `<span class="c">${C(x.chord)}</span>`).join('')}</div>`;
+      if (l.segs.every(x => !x.text.trim())) return `<div class="ln co">${l.segs.filter(x => x.chord).map(x => `<span class="c">${C(x.chord)}${x.acc ? ACC : ''}</span>`).join('')}</div>`;
       // Découpage en mots : le retour à la ligne se fait entre les mots, jamais au milieu d'un
       // mot qui porte un accord (« bouj[Bm]é » reste entier)
       const pieces = [];
       for (const x of l.segs) {
         const toks = (x.text || '').match(/\S*\s*/g).filter(Boolean);
         if (!toks.length) toks.push(x.chord ? ' ' : '');
-        toks.forEach((tk, i) => pieces.push({ chord: i ? null : x.chord, text: tk }));
+        toks.forEach((tk, i) => pieces.push({ chord: i ? null : x.chord, acc: !i && x.acc, text: tk }));
       }
       const words = []; let w = [];
       pieces.forEach((pc, i) => { w.push(pc); if (/\s$/.test(pc.text) || i === pieces.length - 1) { words.push(w); w = []; } });
       if (w.length) words.push(w);
-      const sg = pc => `<span class="sg"><span class="c">${pc.chord ? C(pc.chord) : ''}</span><span class="l">${esc(pc.text)}</span></span>`;
+      const sg = pc => `<span class="sg"><span class="c">${pc.chord ? C(pc.chord) + (pc.acc ? ACC : '') : ''}</span><span class="l">${esc(pc.text)}</span></span>`;
       return `<div class="ln">${words.map(ws => ws.length > 1 ? `<span class="wd">${ws.map(sg).join('')}</span>` : sg(ws[0])).join('')}</div>`;
     }).join('');
   }).join('');
