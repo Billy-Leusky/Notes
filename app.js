@@ -4558,7 +4558,9 @@ function listenSheet(set) {
       const isCur = i === cur, title = itemTitle(e.it), q = encodeURIComponent([title, e.song && e.song.artist].filter(Boolean).join(' '));
       const btn = (k, ok, off) => ok ? `<button class="src${isCur && curKind === k ? ' on' : ''}${off ? ' off' : ''}" data-k="${k}" type="button">${isCur && curKind === k ? '▶ ' : ''}${SRC_NAME[k]}</button>` : '';
       const srcs = btn('off', e.off, e.off && missing.has(e.off.id)) + btn('rep', e.rep, e.rep && missing.has(e.rep.id)) + btn('ref', e.ref, e.ref && missing.has(e.ref.id)) + btn('yt', e.yt, e.yt && bad.has(e.yt))
-        + (e.vids.length > 1 ? '<button class="src vsel" data-v="1" type="button" aria-label="Choisir la version YouTube">▾</button>' : '');
+        + (e.vids.length > 1 ? '<button class="src vsel" data-v="1" type="button" aria-label="Choisir la version YouTube">▾</button>' : '')
+        // la vidéo de ce chant sur yout-ube.com (la playlist automatique, elle, reste sur YouTube)
+        + (e.yt ? `<a class="ytv" href="${ytView(e.yt)}" target="_blank" rel="noopener" title="Ouvrir cette vidéo sur yout-ube.com">yout-ube ↗</a>` : '');
       const editable = e.song && canEdit(e.song.team);
       return `<div class="lrow${isCur ? ' cur' : ''}" data-i="${i}" data-song="${esc(e.song ? e.song.id : '')}"><b>${i + 1}. ${esc(title)}</b><span class="srcs">${srcs || '<span class="none">rien à écouter</span>'}`
         + (!e.yt ? `<a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">Chercher sur YouTube</a>${editable ? '<button class="add" type="button">Coller un lien</button>' : ''}` : '')
@@ -4584,6 +4586,7 @@ function listenSheet(set) {
     if (b && b.dataset.m) { mode = b.dataset.m; setPref('listenMode', mode); draw(); return; }
     if (b && b.dataset.k && row) { play(+row.dataset.i, b.dataset.k); return; }
     if (b && b.dataset.v && row) { versionPicker(+row.dataset.i); return; }
+    if (e.target.closest('a.ytv')) { stopAll(); return; } // le lien s'ouvre ; le lecteur de l'app se met en pause
     if (row && !b && !e.target.closest('a,input')) { play(+row.dataset.i, null); return; }
     if (!b) return;
     const ids = setYtIds(set);
