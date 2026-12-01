@@ -1447,3 +1447,11 @@ body:has(.sheet) .recfab{display:none}
 .sheet .inbact .ibdel{flex:0 0 46px;color:#c0392b}
 .inbox .rec .x{display:none}
 .sheet .rwild{margin-top:8px}
+/* liste d'enregistrements sauvages : les éléments ne rétrécissent pas, la liste défile */
+.sheet .inbox .inbitem{flex:none}
+.sheet .inbox{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:2px}
+.rec.loading .pl{opacity:.5;animation:pulse 1s infinite}
+.sheet .inbox{gap:10px}
+.sheet .inbox .inbitem{gap:4px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.sheet .inbox .inbitem:last-child{border-bottom:0}
+.sheet .inbact button{height:34px;font-size:13px}

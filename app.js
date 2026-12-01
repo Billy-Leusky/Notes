@@ -864,7 +864,13 @@ function togglePlay(c) {
   if (playing && playing.chip === c) { playing.a.paused ? playing.a.play() : playing.a.pause(); return; }
   stopPlay();
   const url = urls[c.dataset.id];
-  if (!url) { toast('Audio introuvable'); return; }
+  // son pas encore chargé : on le charge à la demande (depuis l'appareil, sinon le cloud), puis on lit
+  if (!url) {
+    if (c.__loading) return; c.__loading = true; c.classList.add('loading');
+    loadAudio(c.dataset.id).then(() => urls[c.dataset.id] || !user ? null : fetchAudioFile(c.dataset.id, (recDocs.get(c.dataset.id) || {}).owner || user.id).then(() => loadAudio(c.dataset.id)).catch(() => {}))
+      .then(() => { c.__loading = false; c.classList.remove('loading'); if (urls[c.dataset.id]) togglePlay(c); else toast('Audio introuvable sur cet appareil'); });
+    return;
+  }
   const a = new Audio(url), d = +c.dataset.d || 1;
   playing = { a, chip: c };
   a.onplay = () => c.querySelector('.pl').innerHTML = I.pause;
@@ -4710,7 +4716,7 @@ function rehearsal(set) {
     const it = its[i], c = { set, it }, ws = inboxRecs(); if (!ws.length) return;
     const s2 = sheet(`<p>Enregistrements sauvages</p><small>Choisis celui à mettre dans « ${esc(itemTitle(it))} ».</small><div class="recs inbox wild"></div><button class="cancel">Fermer</button>`);
     const box = s2.querySelector('.wild');
-    for (const r of ws) { const ch = chip(r.id, r.d || 0, r.title); loadAudio(r.id); const w = document.createElement('div'); w.className = 'inbitem'; w.append(ch); w.insertAdjacentHTML('beforeend', `<div class="inbact"><button type="button" class="ok wput" data-id="${esc(r.id)}">Mettre dans « ${esc(itemTitle(it))} »</button></div>`); box.append(w); }
+    for (const [k, r] of ws.entries()) { const ch = chip(r.id, r.d || 0, r.title); if (k < 6) loadAudio(r.id); const w = document.createElement('div'); w.className = 'inbitem'; w.append(ch); w.insertAdjacentHTML('beforeend', `<div class="inbact"><button type="button" class="ok wput" data-id="${esc(r.id)}">Mettre dans « ${esc(itemTitle(it))} »</button></div>`); box.append(w); }
     box.addEventListener('click', e => {
       const b = e.target.closest('.wput'); if (!b) return;
       const r = recDocs.get(b.dataset.id); if (!r) return;
@@ -5795,12 +5801,15 @@ function drawInbox() {
   const list = inboxRecs();
   if (!list.length) { box.innerHTML = '<p class="empty-st">Plus rien ici 👍</p>'; return; }
   box.innerHTML = '';
-  for (const r of list) {
-    const c = chip(r.id, r.d || 0, r.title); loadAudio(r.id);
+  // seuls les premiers sons sont préchargés ; les autres se chargent quand on les écoute
+  list.forEach((r, k) => {
+    const c = chip(r.id, r.d || 0, r.title); if (k < 6) loadAudio(r.id);
     const w = document.createElement('div'); w.className = 'inbitem'; w.append(c);
     w.insertAdjacentHTML('beforeend', `<div class="inbact"><button type="button" data-ib="song" data-id="${esc(r.id)}">♪ Lier à un chant</button><button type="button" data-ib="note" data-id="${esc(r.id)}">📝 En note</button><button type="button" class="ibdel" data-ib="del" data-id="${esc(r.id)}" aria-label="Supprimer">🗑</button></div>`);
     box.append(w);
-  }
+  });
+  const sub = document.querySelector('.sheet .inbox') && document.querySelector('.sheet .inbox').previousElementSibling;
+  if (sub && sub.tagName === 'SMALL') sub.textContent = list.length + ' à ranger : écoute-les, puis lie-les à un chant ou transforme-les en note.';
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('.inbox [data-ib]'); if (!b) return;
