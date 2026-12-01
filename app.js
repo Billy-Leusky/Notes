@@ -1173,7 +1173,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-undo]'); if (!b) return;
   if (b.closest('#editor')) noteUndoLast(); else undoLast();
 });
+let dataGen = 0; // augmente à chaque modification des données (sert à savoir si une liste a changé)
 function storeLocal(kind, o) {
+  dataGen++;
   pend.set(kind + ':' + o.id, [kind, o]);
   if (!pendSince) pendSince = Date.now();
   clearTimeout(pendT);
@@ -1334,6 +1336,7 @@ const changedKinds = new Set(); let refreshT;
 const sending = new Map();
 async function applyRow(row) {
   const kind = row.kind, st = KIND_STORE[kind]; if (!st || !row.id) return false;
+  dataGen++;
   if (sending.has(row.id)) { sending.get(row.id).push(row); return false; }
   // Mot en cours de composition (clavier de téléphone) : on applique après sa validation
   if (composing) { deferred.push(row); return false; }
@@ -2015,16 +2018,41 @@ function sheet(html) {
   document.body.append(s); return s;
 }
 // Remplace le contenu d'un élément seulement s'il a changé (pas de clignotement)
-function html(el, s) { if (el.__h !== s) { el.__tok = null; el.innerHTML = s; el.__h = s; } }
-// Longue liste (ex. 1 000 chants) : les 100 premières lignes tout de suite, le reste juste après
-// par paquets, pour que l'écran s'affiche sans attendre.
+function html(el, s) { if (el.__h !== s) { el.__tok = null; if (el.__io) { el.__io.disconnect(); el.__io = null; } el.innerHTML = s; el.__h = s; } }
+// Longue liste (ex. 2 000 chants) : seules les 60 premières lignes sont créées ; les suivantes
+// s'ajoutent quand on approche du bas en défilant. Le navigateur n'a ainsi jamais des milliers
+// d'éléments à mettre en page (ouverture, retour et recherche restent rapides).
+// Variante paresseuse : n lignes, rowAt(i) fabrique le HTML d'une ligne ; sig = repère léger qui
+// change quand la liste change (évite de fabriquer le HTML de milliers de lignes jamais affichées).
+function htmlRowsLazy(el, n, rowAt, empty, sig) {
+  if (n <= 120) return html(el, n ? Array.from({ length: n }, (_, i) => rowAt(i)).join('') : empty);
+  if (el.__h === sig) return;
+  if (el.__io) { el.__io.disconnect(); el.__io = null; }
+  const take = (a, b) => { let h = ''; for (let k = a; k < Math.min(b, n); k++) h += rowAt(k); return h; };
+  el.innerHTML = take(0, 60) + '<div class="morerows" aria-hidden="true"></div>'; el.__h = sig;
+  const tok = el.__tok = {}; let i = 60;
+  const io = el.__io = new IntersectionObserver(ents => {
+    if (el.__tok !== tok || !ents.some(e => e.isIntersecting)) return;
+    const sent = el.querySelector(':scope > .morerows'); if (!sent) return;
+    sent.insertAdjacentHTML('beforebegin', take(i, i + 80)); i += 80;
+    if (i >= n) { sent.remove(); io.disconnect(); el.__io = null; }
+  }, { root: getComputedStyle(el).overflowY !== 'visible' ? el : null, rootMargin: '0px 0px 900px 0px' });
+  io.observe(el.querySelector(':scope > .morerows'));
+}
 function htmlRows(el, rows, empty) {
   const full = rows.length ? rows.join('') : empty;
-  if (rows.length <= 150 || el.__h === full) return html(el, full);
-  el.innerHTML = rows.slice(0, 100).join(''); el.__h = full;
-  const tok = el.__tok = {}; let i = 100;
-  const step = () => { if (el.__tok !== tok) return; el.insertAdjacentHTML('beforeend', rows.slice(i, i + 250).join('')); i += 250; if (i < rows.length) setTimeout(step, 16); };
-  setTimeout(step, 16);
+  if (rows.length <= 120) return html(el, full);
+  if (el.__h === full) return;
+  if (el.__io) { el.__io.disconnect(); el.__io = null; }
+  el.innerHTML = rows.slice(0, 60).join('') + '<div class="morerows" aria-hidden="true"></div>'; el.__h = full;
+  const tok = el.__tok = {}; let i = 60;
+  const io = el.__io = new IntersectionObserver(ents => {
+    if (el.__tok !== tok || !ents.some(e => e.isIntersecting)) return;
+    const sent = el.querySelector(':scope > .morerows'); if (!sent) return;
+    sent.insertAdjacentHTML('beforebegin', rows.slice(i, i + 80).join('')); i += 80;
+    if (i >= rows.length) { sent.remove(); io.disconnect(); el.__io = null; }
+  }, { root: el.scrollHeight > el.clientHeight || getComputedStyle(el).overflowY !== 'visible' ? el : null, rootMargin: '0px 0px 900px 0px' });
+  io.observe(el.querySelector(':scope > .morerows'));
 }
 // Écrit une valeur dans un champ seulement si elle a changé (le curseur ne saute pas pendant la saisie)
 function setV(sel, v) {
@@ -2998,7 +3026,7 @@ $('#s-dup').onclick = () => {
   nav.pop(); go('song', { id: c.id }); toast('Copie créée' + (team !== s.team ? ' dans Mon espace' : '') + ' : renomme-la si besoin.');
 };
 // ---------- Sélection multiple (onglet Chants) ----------
-const selSet = new Set();
+const selSet = new Set(); let songListIds = [];
 function selMode(on) {
   document.body.classList.toggle('selmode', on);
   if (!on) selSet.clear();
@@ -3030,7 +3058,7 @@ const selSongs = () => [...selSet].map(id => songs.get(id)).filter(Boolean);
 $('#selbar').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.classList.contains('seldone')) { selMode(false); return; }
-  if (b.classList.contains('selall')) { const all = [...$('#grid').querySelectorAll('.songc')].map(c => c.dataset.song); const every = all.every(id => selSet.has(id)); all.forEach(id => every ? selSet.delete(id) : selSet.add(id)); renderTab(); selBar(); return; }
+  if (b.classList.contains('selall')) { const all = songListIds.slice(); const every = all.every(id => selSet.has(id)); all.forEach(id => every ? selSet.delete(id) : selSet.add(id)); renderTab(); selBar(); return; }
   const list = selSongs(), ed = list.filter(s => canEdit(s.team)); if (!list.length) return;
   const skip = list.length - ed.length, note = skip ? ' (' + skip + ' non modifiable' + (skip > 1 ? 's' : '') + ')' : '';
   const a = b.dataset.sa;
@@ -3158,11 +3186,22 @@ $('#grid').addEventListener('click', async e => {
   const so = e.target.closest('[data-song]'); if (so) return go('song', { id: so.dataset.song });
   const se = e.target.closest('[data-set]'); if (se) return go('set', { id: se.dataset.set });
 });
-const cmpTitle = (a, b) => clean(a.title || '').localeCompare(clean(b.title || ''), 'fr', { sensitivity: 'base' });
+// comparateur préparé une seule fois (bien plus rapide que localeCompare à chaque comparaison)
+const titleColl = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+const cmpTitle = (a, b) => titleColl.compare(a.title || '', b.title || '');
 // ---------- Recherche dans les paroles ----------
 // Sans tenir compte des accents ni des majuscules (« seche tout rivie » trouve « Séché tout riviè »).
 const fold = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'").replace(/\s+/g, ' ');
 const lyrIdx = new Map();
+const metaIdx = new Map();
+// Prépare les paroles de tous les chants en arrière-plan (petits morceaux quand l'app est au
+// repos), pour que la première recherche dans les paroles soit immédiate.
+function warmLyrics() {
+  const all = [...songs.values()]; let i = 0;
+  const idle = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 8 }), 60));
+  const step = dl => { const end = performance.now() + Math.min(10, Math.max(4, dl.timeRemaining())); while (i < all.length && performance.now() < end) lyricsOf(all[i++]); if (i < all.length) idle(step); };
+  setTimeout(() => idle(step), 2500);
+}
 function lyricsOf(s) {
   const src = s.chordpro || '';
   let e = lyrIdx.get(s.id); if (e && e.src === src) return e;
@@ -3173,7 +3212,9 @@ function lyricsOf(s) {
 function songMatch(s, q) {
   if (!q) return true;
   const words = q.split(' ').filter(Boolean);
-  const meta = fold([s.title, s.artist, s.style, ...(s.tags || [])].join(' '));
+  const raw = [s.title, s.artist, s.style, ...(s.tags || [])].join(' ');
+  let mc = metaIdx.get(s.id); if (!mc || mc.raw !== raw) { mc = { raw, f: fold(raw) }; metaIdx.set(s.id, mc); }
+  const meta = mc.f;
   if (words.every(w => meta.includes(w))) return true;
   const L = lyricsOf(s);
   if (!L.lines.length) return null;
@@ -3207,8 +3248,10 @@ function renderSongs() {
   const cmp = sort === 'recent' ? (a, b) => tsOf(b) - tsOf(a) : sort === 'played' ? (a, b) => (plays.get(b.id) || 0) - (plays.get(a.id) || 0) || cmpTitle(a, b) : sort === 'key' ? (a, b) => keyIdx(a.key) - keyIdx(b.key) || cmpTitle(a, b) : cmpTitle;
   const list = mine.sort(cmp).filter(s => { if (tf === '★' ? !s.fav : tf && !(s.tags || []).includes(tf)) return false; const m = songMatch(s, q); if (m === null) return false; if (m !== true) hits.set(s.id, m); return true; });
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
-  htmlRows($('#grid'), list.map(s => `<button class="songc${selSet.has(s.id) ? ' sel' : ''}" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${s.fav ? '<em class="favs">★</em>' : ''}${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${plays.get(s.id) ? `<em class="plays">▶ ${plays.get(s.id)}×</em>` : ''}${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || (plays.get(s.id) ? '' : '—'))}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`),
-    `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'}</div>`);
+  songListIds = list.map(s => s.id);
+  const sig = 'songs|' + dataGen + '|' + space + '|' + q + '|' + tf + '|' + sort + '|' + notation + '|' + document.body.classList.contains('selmode') + '|' + [...selSet].join(',') + '|' + list.length;
+  htmlRowsLazy($('#grid'), list.length, k => { const s = list[k]; return `<button class="songc${selSet.has(s.id) ? ' sel' : ''}" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${s.fav ? '<em class="favs">★</em>' : ''}${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${plays.get(s.id) ? `<em class="plays">▶ ${plays.get(s.id)}×</em>` : ''}${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || (plays.get(s.id) ? '' : '—'))}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`; },
+    `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'}</div>`, sig);
 }
 function renderSets() {
   const q = $('#q').value.trim().toLowerCase(), today = todayISO();
@@ -4429,24 +4472,6 @@ function saveVideos(song, list) {
   if (curSong() === song) { setV('#s-links', song.links); drawLinks(song); }
 }
 const ytWatch = ids => 'https://www.youtube.com/watch_videos?video_ids=' + ids.join(',');
-// Lecteur YouTube piloté par l'app (interface officielle « IFrame Player API ») : c'est l'app qui
-// lance chaque vidéo et passe au chant suivant à la fin, donc la liste et la vidéo correspondent
-// toujours. Si l'interface ne se charge pas, on revient au lecteur simple.
-let ytApi = null;
-function loadYtApi() {
-  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
-  if (ytApi) return ytApi;
-  ytApi = new Promise((res, rej) => {
-    const prev = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => { if (prev) prev(); res(window.YT); };
-    const sc = document.createElement('script');
-    sc.src = 'https://www.youtube.com/iframe_api';
-    sc.onerror = () => { ytApi = null; rej(new Error('YouTube injoignable')); };
-    document.head.append(sc);
-    setTimeout(() => { if (!(window.YT && window.YT.Player)) { ytApi = null; rej(new Error('délai')); } }, 8000);
-  });
-  return ytApi;
-}
 // =====================================================================
 // =====================  Écouter le set  ==============================
 // =====================================================================
@@ -6107,7 +6132,7 @@ await migrateLocal();
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
 applyTheme(); applyTextSize();
-render(); recFabSync();
+render(); recFabSync(); warmLyrics();
 if (!pref('toured', '') && !songs.size && !sets.size && !(await all('notes')).length && !roToken) setTimeout(tourSheet, 600);
 openRecLink(); // ouverte par le raccourci « Note vocale »
 if (sb) {
