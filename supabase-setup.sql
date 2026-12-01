@@ -321,3 +321,6 @@ create index if not exists docs_trash_idx on public.docs (deleted_at) where dele
 -- Pastilles de rôle des membres (Chant, Piano, Basse…) : colonne tags + public.set_member_tags
 -- (le membre lui-même ou un responsable de l'équipe ; 12 max, 24 caractères chacune).
 alter table public.team_members add column if not exists tags text[] not null default '{}';
+
+-- Supprimer son propre compte : public.delete_my_account() (voir migration « supprimer_mon_compte ») ;
+-- les fichiers audio perso sont notés dans private.files_to_purge et effacés par la purge quotidienne.

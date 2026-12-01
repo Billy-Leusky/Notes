@@ -1705,12 +1705,13 @@ function cloudSheet() {
     s.querySelector('.who').textContent = 'Connecté : ' + user.email;
     s.querySelector('.st').textContent = (syncErr ? 'Erreur : ' + syncErr : lastSync ? 'Dernière synchro : ' + new Date(lastSync).toLocaleString('fr-FR') : '') + (audioErr ? ' — Audio non transféré (réessai automatique) : ' + audioErr : '');
   } else {
-    s.innerHTML = '<div><p>Synchroniser mes notes</p><small>Connecte-toi avec le même compte sur chaque appareil (téléphone, tablette…). Il faut aussi un compte pour travailler en équipe.</small><input class="em" type="email" placeholder="E-mail" autocomplete="email"><input class="pw" type="password" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password"><button class="ok in">Se connecter</button><button class="alt up">Créer un compte</button><button class="cancel">Annuler</button></div>';
+    s.innerHTML = '<div><p>Synchroniser mes notes</p><small>Connecte-toi avec le même compte sur chaque appareil (téléphone, tablette…). Il faut aussi un compte pour travailler en équipe.</small><input class="em" type="email" placeholder="E-mail" autocomplete="email"><input class="pw" type="password" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password"><button type="button" class="link small forgot">Mot de passe oublié ?</button><button class="ok in">Se connecter</button><button class="alt up">Créer un compte</button><button class="cancel">Annuler</button></div>';
   }
   s.firstChild.insertAdjacentHTML('afterbegin', '<p>Paramètres</p><small>Icône de l\'app</small><div class="icopick"><button data-ico="noir"><img src="icon-noir-180.png" alt=""><span>Noire</span></button><button data-ico="blanc"><img src="icon-blanc-180.png" alt=""><span>Blanche</span></button></div><small class="icohelp"></small><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>'
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole.</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
-    + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>');
+    + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
+    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
   if (user && isAdmin && s.querySelector('.adminbtn')) { const ab = s.querySelector('.adminbtn'); ab.classList.remove('hidden'); ab.onclick = () => { s.remove(); adminSheet(); }; }
@@ -1740,6 +1741,8 @@ function cloudSheet() {
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
+    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet })[b.dataset.nav](); return; }
+    if (b.classList.contains('forgot')) { forgotPassword(s.querySelector('.em').value.trim()); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
     if (b.dataset.n) { notation = b.dataset.n; setPref('notation', notation); markN(); render(); return; }
@@ -2501,6 +2504,7 @@ function renderTab() {
   $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null));
   if (tab !== 'songs' && tab !== 'notes') $('#tagbar').classList.add('hidden');
   $('#grid').classList.toggle('rows', tab !== 'notes');
+  setTimeout(drawOtherHits);
   return tab === 'notes' ? renderNotes() : tab === 'songs' ? renderSongs() : tab === 'members' ? renderMembers() : renderSets();
 }
 // ---------- Onglet Membres (espace partagé) ----------
@@ -2883,7 +2887,7 @@ $('.tabs').addEventListener('click', e => {
   tab = b.dataset.tab; setPref('tab', tab); $('#q').value = ''; renderTab(); $('#grid').scrollTop = 0;
 });
 $('#space').onclick = spaceSheet;
-$('#tagbar').addEventListener('click', e => { const nfb = e.target.closest('[data-nf]'); if (nfb) { setPref('noteFilter', nfb.dataset.nf); haptic(); renderTab(); $('#grid').scrollTop = 0; return; } const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
+$('#tagbar').addEventListener('click', e => { if (e.target.closest('[data-sort]')) { sortSheet(); return; } if (e.target.closest('[data-selm]')) { selMode(true); return; } const nfb = e.target.closest('[data-nf]'); if (nfb) { setPref('noteFilter', nfb.dataset.nf); haptic(); renderTab(); $('#grid').scrollTop = 0; return; } const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
 // Import en lot de fichiers ChordPro : une fiche par chant (ou complète un chant du même nom sans accords)
 $('#cp-batch').onclick = () => $('#cp-batchfile').click();
 // Lecture d'une archive .zip (fichiers stockés ou compressés « deflate ») sans bibliothèque :
@@ -2964,6 +2968,114 @@ $('#new').onclick = () => {
   if (!tpls.length) { const s = create('set', { name: '', date: todayISO(), notes: '' }, team); return go('set', { id: s.id, focus: true }); }
   newSetSheet(team, tpls);
 };
+
+// =====================================================================
+// =========  Chants : tri, favoris, sélection multiple, copie  ========
+// =====================================================================
+const SORTS = { az: 'A → Z', recent: 'Récemment modifiés', played: 'Plus joués', key: 'Par tonalité' };
+function sortSheet() {
+  const cur0 = pref('songSort', 'az');
+  const sh = sheet(`<p>Trier les chants</p>${Object.entries(SORTS).map(([k, l]) => `<button class="${k === cur0 ? 'ok' : 'alt'}" data-so="${k}">${l}</button>`).join('')}<button class="cancel">Annuler</button>`);
+  sh.addEventListener('click', e => { const b = e.target.closest('[data-so]'); if (!b) return; setPref('songSort', b.dataset.so); sh.remove(); haptic(); renderTab(); $('#grid').scrollTop = 0; });
+}
+// Favori (étoile) sur la fiche
+function drawFav(s) { const b = $('#s-fav'); if (!b) return; b.classList.toggle('on', !!s.fav); b.setAttribute('aria-label', s.fav ? 'Retirer des favoris' : 'Ajouter aux favoris'); b.disabled = !canEdit(s.team); }
+$('#s-fav').onclick = () => { const s = curSong(); if (!s || !canEdit(s.team)) return; edit('song', s, { fav: !s.fav }); drawFav(s); haptic(); toast(s.fav ? '★ Ajouté aux favoris' : 'Retiré des favoris'); };
+// Dupliquer un chant (sans ses enregistrements)
+$('#s-dup').onclick = () => {
+  const s = curSong(); if (!s) return;
+  const f = {}; for (const k of ['title', 'artist', 'key', 'bpm', 'sig', 'dur', 'style', 'struct', 'links', 'notes', 'chordpro', 'tags', 'arr', 'versions']) if (s[k] != null) f[k] = JSON.parse(JSON.stringify(s[k]));
+  f.title = clean(s.title || 'Chant') + ' (copie)';
+  const team = canEdit(s.team) ? s.team : null;
+  const c = create('song', f, team);
+  nav.pop(); go('song', { id: c.id }); toast('Copie créée' + (team !== s.team ? ' dans Mon espace' : '') + ' : renomme-la si besoin.');
+};
+// ---------- Sélection multiple (onglet Chants) ----------
+const selSet = new Set();
+function selMode(on) {
+  document.body.classList.toggle('selmode', on);
+  if (!on) selSet.clear();
+  selBar(); renderTab();
+}
+function selBar() {
+  const on = document.body.classList.contains('selmode');
+  $('#selbar').classList.toggle('hidden', !on);
+  if (!on) return;
+  const n = selSet.size;
+  $('#selbar .seln').textContent = n ? n + ' chant' + (n > 1 ? 's' : '') + ' sélectionné' + (n > 1 ? 's' : '') : 'Touche les chants à sélectionner';
+  $('#selbar').querySelectorAll('[data-sa]').forEach(b => { b.disabled = !n; });
+}
+// en mode sélection, toucher un chant le coche au lieu de l'ouvrir ; appui long = entrer dans ce mode
+$('#grid').addEventListener('click', e => {
+  if (!document.body.classList.contains('selmode') || tab !== 'songs') return;
+  const c = e.target.closest('.songc'); if (!c) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  const id = c.dataset.song; selSet.has(id) ? selSet.delete(id) : selSet.add(id);
+  c.classList.toggle('sel', selSet.has(id)); haptic(); selBar();
+}, true);
+{
+  let t = 0, long = false;
+  $('#grid').addEventListener('pointerdown', e => { const c = e.target.closest('.songc'); if (!c || tab !== 'songs' || document.body.classList.contains('selmode')) return; long = false; clearTimeout(t); t = setTimeout(() => { long = true; selSet.add(c.dataset.song); selMode(true); try { navigator.vibrate && navigator.vibrate(20); } catch (er) {} }, 550); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave', 'pointermove']) $('#grid').addEventListener(ev, e => { if (ev !== 'pointermove' || Math.abs(e.movementY) + Math.abs(e.movementX) > 4) clearTimeout(t); });
+  $('#grid').addEventListener('click', e => { if (long) { long = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+}
+const selSongs = () => [...selSet].map(id => songs.get(id)).filter(Boolean);
+$('#selbar').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.classList.contains('seldone')) { selMode(false); return; }
+  if (b.classList.contains('selall')) { const all = [...$('#grid').querySelectorAll('.songc')].map(c => c.dataset.song); const every = all.every(id => selSet.has(id)); all.forEach(id => every ? selSet.delete(id) : selSet.add(id)); renderTab(); selBar(); return; }
+  const list = selSongs(), ed = list.filter(s => canEdit(s.team)); if (!list.length) return;
+  const skip = list.length - ed.length, note = skip ? ' (' + skip + ' non modifiable' + (skip > 1 ? 's' : '') + ')' : '';
+  const a = b.dataset.sa;
+  if (a === 'fav') { const on = !ed.every(s => s.fav); ed.forEach(s => edit('song', s, { fav: on })); toast((on ? '★ ' : '') + ed.length + ' chant' + (ed.length > 1 ? 's' : '') + (on ? ' en favoris' : ' retirés des favoris') + note); renderTab(); }
+  else if (a === 'tag') {
+    const known = [...new Set([...TAG_SUGG, ...[...songs.values()].flatMap(x => x.tags || [])])];
+    const sh = sheet(`<p>Ajouter un thème</p><small>${ed.length} chant${ed.length > 1 ? 's' : ''}</small><div class="chips">${known.map(g => `<button type="button" class="chip" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div><input class="fld tg" placeholder="Autre thème…" maxlength="30" autocomplete="off"><button class="ok go">Ajouter</button><button class="alt rm">Retirer ce thème</button><button class="cancel">Annuler</button>`);
+    let g0 = ''; const pickG = g => { g0 = g; sh.querySelectorAll('[data-g]').forEach(x => x.classList.toggle('on', x.dataset.g === g)); };
+    sh.addEventListener('click', ev => { const c = ev.target.closest('[data-g]'); if (c) pickG(c.dataset.g); });
+    const apply = add => { const g = clean(sh.querySelector('.tg').value) || g0; if (!g) { toast('Choisis un thème.'); return; } ed.forEach(s => { const t = new Set(s.tags || []); add ? t.add(g) : t.delete(g); edit('song', s, { tags: [...t] }); }); sh.remove(); toast('« ' + g + ' » ' + (add ? 'ajouté à ' : 'retiré de ') + ed.length + ' chant' + (ed.length > 1 ? 's' : '') + note); renderTab(); };
+    sh.querySelector('.go').onclick = () => apply(true); sh.querySelector('.rm').onclick = () => apply(false);
+  }
+  else if (a === 'set') {
+    const up = [...sets.values()].filter(x => !x.template && inSpace(x) && canEdit(x.team) && (x.date || '9999') >= todayISO()).sort((p, q) => (p.date || '9999').localeCompare(q.date || '9999'));
+    const sh = sheet(`<p>Ajouter à un set</p><small>${list.length} chant${list.length > 1 ? 's' : ''}</small>${up.map(x => `<button class="alt" data-set="${esc(x.id)}">${esc((dShort(x.date) ? dShort(x.date) + ' · ' : '') + (clean(x.name || '') || 'Set'))}</button>`).join('')}<button class="ok newset">＋ Nouveau set avec ces chants</button><button class="cancel">Annuler</button>`);
+    const addTo = set => { let pos = Math.max(-1, ...itemsOf(set.id).map(i => i.pos)) + 1; for (const s of list) create('item', { setId: set.id, songId: s.id, title: clean(s.title), key: null, struct: null, lead: '', note: '', pos: pos++ }, set.team); sh.remove(); selMode(false); toast(list.length + ' chant' + (list.length > 1 ? 's' : '') + ' ajouté' + (list.length > 1 ? 's' : '') + ' à « ' + (clean(set.name) || 'Set') + ' »'); };
+    sh.addEventListener('click', ev => { const x = ev.target.closest('[data-set]'); if (x) addTo(sets.get(x.dataset.set)); });
+    sh.querySelector('.newset').onclick = () => { const set = create('set', { name: 'Nouveau set', date: todayISO(), notes: '' }, space || null); addTo(set); go('set', { id: set.id, focus: true }); };
+  }
+  else if (a === 'move') {
+    const perso = ed.filter(s => !s.team), dest = teams.filter(t => t.role === 'admin');
+    if (!perso.length) { toast('Seuls les chants de « Mon espace » peuvent être déplacés vers une équipe.'); return; }
+    if (!dest.length) { toast('Tu n\'es responsable d\'aucune équipe.'); return; }
+    const sh = sheet(`<p>Déplacer vers une équipe</p><small>${perso.length} chant${perso.length > 1 ? 's' : ''} de Mon espace (avec leurs enregistrements). Toute l'équipe pourra les voir.</small>${dest.map(t => `<button class="alt" data-team="${esc(t.id)}">${esc(t.name)}</button>`).join('')}<button class="cancel">Annuler</button>`);
+    sh.addEventListener('click', ev => { const x = ev.target.closest('[data-team]'); if (!x) return; const id = x.dataset.team; for (const s of perso) { s.team = id; edit('song', s, {}); for (const r of recsOf(s.id)) if (!r.team) { r.team = id; edit('rec', r, {}); } } sh.remove(); selMode(false); toast(perso.length + ' chant' + (perso.length > 1 ? 's' : '') + ' déplacé' + (perso.length > 1 ? 's' : '') + ' vers « ' + teamOf(id).name + ' »'); });
+  }
+  else if (a === 'del') {
+    if (!ed.length) { toast('Tu ne peux pas supprimer ces chants.'); return; }
+    ask('Supprimer ' + ed.length + ' chant' + (ed.length > 1 ? 's' : '') + ' ? Ils restent 20 jours dans la corbeille.', () => { for (const s of ed) { for (const r of recsOf(s.id)) remove('rec', r); remove('song', s); } selMode(false); toast(ed.length + ' chant' + (ed.length > 1 ? 's' : '') + ' dans la corbeille' + note); }, 'Supprimer');
+  }
+});
+// quitter le mode sélection en changeant d'onglet
+document.querySelector('.tabs').addEventListener('click', () => { if (document.body.classList.contains('selmode')) selMode(false); }, true);
+// ---------- Recherche globale : résultats dans les autres onglets ----------
+async function otherHits(q) {
+  if (!q) return '';
+  const f = fold(q), out = [];
+  if (tab !== 'songs') { const n = [...songs.values()].filter(s => inSpace(s) && songMatch(s, f) !== null).length; if (n) out.push(['songs', '♪', n + ' chant' + (n > 1 ? 's' : '')]); }
+  if (tab !== 'sets') { const n = [...sets.values()].filter(x => inSpace(x) && !x.template && fold([x.name, ...itemsOf(x.id).map(itemTitle)].join(' ')).includes(f)).length; if (n) out.push(['sets', '📅', n + ' set' + (n > 1 ? 's' : '')]); }
+  if (tab !== 'notes') { const n = (await allNotes()).filter(x => !x.deleted && fold((x.title || '') + ' ' + (x.text || '')).includes(f)).length; if (n) out.push(['notes', '📝', n + ' note' + (n > 1 ? 's' : '')]); }
+  return out.length ? `<div class="xsearch"><small>Aussi :</small>${out.map(([t, i, l]) => `<button type="button" data-xt="${t}">${i} ${l}</button>`).join('')}</div>` : '';
+}
+async function drawOtherHits() {
+  const q = $('#q').value.trim(), box = $('#xsearch'); if (!box) return;
+  const h = await otherHits(q); if ($('#q').value.trim() !== q) return;
+  html(box, h); box.classList.toggle('hidden', !h);
+}
+$('#xsearch').addEventListener('click', e => {
+  const b = e.target.closest('[data-xt]'); if (!b) return;
+  const q = $('#q').value; document.querySelector(`.tabs [data-tab="${b.dataset.xt}"]`).click(); $('#q').value = q; renderTab(); drawOtherHits();
+});
+
 // ---------- Thèmes des chants ----------
 const TAG_SUGG = ['Louange', 'Adoration', 'Célébration', 'Prière', 'Consécration', 'Sainte-Cène', 'Offrande', 'Bienvenue', 'Envoi', 'Noël', 'Pâques', 'Mariage', 'Baptême', 'Enfants', 'Créole', 'Anglais'];
 function drawTags(s) {
@@ -3074,13 +3186,21 @@ function renderSongs() {
   const mine = [...songs.values()].filter(inSpace);
   // Thèmes présents dans cet espace : barre de filtres
   const used = new Map(); for (const x of mine) for (const g of x.tags || []) used.set(g, (used.get(g) || 0) + 1);
-  let tf = pref('tagFilter', ''); if (tf && !used.has(tf)) tf = '';
-  html($('#tagbar'), used.size ? `<button data-tf="" class="${tf ? '' : 'on'}">Tous</button>` + [...used].sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([g, n]) => `<button data-tf="${esc(g)}" class="${g === tf ? 'on' : ''}">${esc(g)} <i>${n}</i></button>`).join('') : '');
-  $('#tagbar').classList.toggle('hidden', !used.size);
+  const nfav = mine.filter(x => x.fav).length;
+  let tf = pref('tagFilter', ''); if (tf && tf !== '★' && !used.has(tf)) tf = ''; if (tf === '★' && !nfav) tf = '';
+  const sort = pref('songSort', 'az');
+  // barre : tri, sélection, favoris, thèmes
+  html($('#tagbar'), (mine.length > 1 ? `<button data-sort="1" class="sortb">↕ ${SORTS[sort] || SORTS.az}</button><button data-selm="1" class="selb">☑ Sélectionner</button>` : '')
+    + (used.size || nfav ? `<button data-tf="" class="${tf ? '' : 'on'}">Tous</button>` : '') + (nfav ? `<button data-tf="★" class="${tf === '★' ? 'on' : ''}">★ Favoris <i>${nfav}</i></button>` : '')
+    + [...used].sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([g, n]) => `<button data-tf="${esc(g)}" class="${g === tf ? 'on' : ''}">${esc(g)} <i>${n}</i></button>`).join(''));
+  $('#tagbar').classList.toggle('hidden', mine.length < 2 && !used.size);
   const hits = new Map(), plays = playCounts(space || null);
-  const list = mine.sort(cmpTitle).filter(s => { if (tf && !(s.tags || []).includes(tf)) return false; const m = songMatch(s, q); if (m === null) return false; if (m !== true) hits.set(s.id, m); return true; });
+  const tsOf = x => Math.max(0, ...Object.values(x._ts || {}).filter(v => typeof v === 'number'));
+  const keyIdx = k => { const r = /m$/.test(k || '') ? k.slice(0, -1) : k; const i = ROOTS.indexOf(r); return i < 0 ? 99 : i * 2 + (/m$/.test(k || '') ? 1 : 0); };
+  const cmp = sort === 'recent' ? (a, b) => tsOf(b) - tsOf(a) : sort === 'played' ? (a, b) => (plays.get(b.id) || 0) - (plays.get(a.id) || 0) || cmpTitle(a, b) : sort === 'key' ? (a, b) => keyIdx(a.key) - keyIdx(b.key) || cmpTitle(a, b) : cmpTitle;
+  const list = mine.sort(cmp).filter(s => { if (tf === '★' ? !s.fav : tf && !(s.tags || []).includes(tf)) return false; const m = songMatch(s, q); if (m === null) return false; if (m !== true) hits.set(s.id, m); return true; });
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
-  htmlRows($('#grid'), list.map(s => `<button class="songc" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${plays.get(s.id) ? `<em class="plays">▶ ${plays.get(s.id)}×</em>` : ''}${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || (plays.get(s.id) ? '' : '—'))}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`),
+  htmlRows($('#grid'), list.map(s => `<button class="songc${selSet.has(s.id) ? ' sel' : ''}" data-song="${esc(s.id)}"><span class="art${s.key ? '' : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${s.fav ? '<em class="favs">★</em>' : ''}${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${plays.get(s.id) ? `<em class="plays">▶ ${plays.get(s.id)}×</em>` : ''}${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || (plays.get(s.id) ? '' : '—'))}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`),
     `<div class="empty">${q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'}</div>`);
 }
 function renderSets() {
@@ -3353,7 +3473,7 @@ function renderSong(t) {
   setV('#s-bpm', s.bpm || ''); setV('#s-sig', s.sig || ''); setV('#s-dur', s.dur ? fmt(s.dur) : '');
   setV('#s-style', s.style || ''); setV('#s-links', s.links || ''); setV('#s-notes', s.notes || '');
   $('#s-mod').textContent = modLine(s);
-  stReadMode($('#s-struct'), s.id); drawLinks(s); songSt.draw(); drawMetroBtns(); drawTags(s);
+  stReadMode($('#s-struct'), s.id); drawFav(s); drawLinks(s); songSt.draw(); drawMetroBtns(); drawTags(s);
   renderRecs($('#s-recs'), s.id, songSuggest(s), [officialOf(s.id)], { st: s.struct });
   $('#s-bulk').classList.toggle('hidden', $('#s-recs').querySelectorAll('.rec').length < 2);
   drawCpInfo(s);
@@ -5637,6 +5757,178 @@ function quickVoiceNote() {
 document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.code === 'KeyE' || e.key.toLowerCase() === 'e')) { e.preventDefault(); quickVoiceNote(); }
 });
+
+// =====================================================================
+// =====================  Réglages : sous-pages  ======================
+// =====================================================================
+// ---------- Affichage : thème, taille du texte, écran allumé ----------
+// Thème forcé : on bascule les règles « mode sombre » de la feuille de style (clair = jamais,
+// sombre = toujours, auto = selon le téléphone), sans dupliquer le CSS.
+let darkRules = null;
+function applyTheme() {
+  const t = pref('theme', '');
+  if (!darkRules) { darkRules = []; for (const sh of document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } for (const r of rules || []) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) darkRules.push([r, r.media.mediaText]); } }
+  for (const [r, orig] of darkRules) { try { r.media.mediaText = t === 'dark' ? 'all' : t === 'light' ? 'not all' : orig; } catch (e) {} }
+  document.documentElement.style.colorScheme = t || '';
+  const m = document.querySelector('meta[name=theme-color]'); if (m && t) m.content = t === 'dark' ? '#0b0b0c' : '#f4f2ee';
+}
+function applyTextSize() { const z = +pref('textSize', '1'); document.body.style.zoom = z === 1 ? '' : String(z); }
+// Écran allumé : « scène » (par défaut) | « travail » (répétition et notes aussi) | « toujours »
+function awakeWanted() {
+  const m = pref('awake', 'stage'), v = curView();
+  if (m === 'always') return true;
+  if (m === 'work') return v === 'stage' || v === 'editor' || !!document.querySelector('.sheet .rhplayer');
+  return v === 'stage';
+}
+setInterval(() => { if (document.hidden) return; const w = awakeWanted(); if (w !== !!wakeLock) keepAwake(w); }, 2000);
+function displaySheet() {
+  const sh = sheet(`<p>Affichage</p><small>Thème</small><div class="seg dth"><button data-th="">Auto</button><button data-th="light">Clair</button><button data-th="dark">Sombre</button></div><small class="rqh">Auto suit le réglage du téléphone.</small>
+    <small>Taille du texte</small><div class="seg dts">${[[0.9, 'Petite'], [1, 'Normale'], [1.12, 'Grande'], [1.25, 'Très grande']].map(([v, l]) => `<button data-ts="${v}">${l}</button>`).join('')}</div>
+    <small>Garder l'écran allumé</small><div class="seg daw"><button data-aw="stage">Mode scène</button><button data-aw="work">+ répétition et notes</button><button data-aw="always">Toujours</button></div><small class="rqh">L'écran ne se met pas en veille pendant que tu joues.</small><button class="cancel">OK</button>`);
+  const mark = () => { sh.querySelectorAll('[data-th]').forEach(b => b.classList.toggle('on', b.dataset.th === pref('theme', ''))); sh.querySelectorAll('[data-ts]').forEach(b => b.classList.toggle('on', +b.dataset.ts === +pref('textSize', '1'))); sh.querySelectorAll('[data-aw]').forEach(b => b.classList.toggle('on', b.dataset.aw === pref('awake', 'stage'))); };
+  mark();
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.th != null) { setPref('theme', b.dataset.th); applyTheme(); }
+    else if (b.dataset.ts) { setPref('textSize', b.dataset.ts); applyTextSize(); }
+    else if (b.dataset.aw) setPref('awake', b.dataset.aw);
+    else return;
+    haptic(); mark();
+  });
+}
+// ---------- Données : sauvegarde, import, place sur l'appareil ----------
+async function audioUsage() {
+  let n = 0, bytes = 0, up = 0, upBytes = 0;
+  for (const a of await all('audio')) { const sz = (a.blob && a.blob.size) || 0; n++; bytes += sz; if (a.up) { up++; upBytes += sz; } }
+  return { n, bytes, up, upBytes };
+}
+const moFmt = b => (b / 1048576).toFixed(1).replace('.', ',') + ' Mo';
+async function dataSheet() {
+  const sh = sheet(`<p>Données et sauvegarde</p><small>Sauvegarde</small><button class="alt dexp">Télécharger une sauvegarde (chants, sets, notes)</button><button class="alt dimp">Restaurer depuis une sauvegarde…</button><input type="file" class="dfile" accept=".json,application/json" hidden><small class="rqh">La sauvegarde est un fichier que tu gardes où tu veux (Fichiers, Drive…). Elle contient le texte, les structures, les accords et la liste des enregistrements, mais pas le son lui-même (il reste dans le cloud).</small>
+    <small>Place sur cet appareil</small><div class="dusage"><em>Calcul…</em></div><button class="alt dfree">Libérer la place (garder dans le cloud)</button><small class="rqh">Efface de ce téléphone les audios déjà envoyés dans le cloud. Ils se retéléchargent quand tu les écoutes.</small>
+    <button class="alt dtrash">Corbeille</button><button class="cancel">OK</button>`);
+  const drawU = async () => { const u = await audioUsage(); let est = null; try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch (e) {} html(sh.querySelector('.dusage'), `<b>${u.n}</b> audio${u.n > 1 ? 's' : ''} · <b>${moFmt(u.bytes)}</b> sur l'appareil, dont ${moFmt(u.upBytes)} déjà dans le cloud${est && est.usage ? ` · l'app occupe ${moFmt(est.usage)} au total` : ''}`); sh.querySelector('.dfree').disabled = !u.up || !user; };
+  drawU();
+  sh.querySelector('.dexp').onclick = () => exportBackup();
+  sh.querySelector('.dimp').onclick = () => sh.querySelector('.dfile').click();
+  sh.querySelector('.dfile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) { sh.remove(); importBackup(f); } };
+  sh.querySelector('.dtrash').onclick = () => { sh.remove(); trashSheet(); };
+  sh.querySelector('.dfree').onclick = () => ask('Effacer de cet appareil les audios déjà dans le cloud ? Ils se retéléchargeront quand tu les écouteras.', async () => {
+    let n = 0; for (const a of await all('audio')) if (a.up) { await delAudio(a.id); n++; }
+    for (const id in urls) { try { URL.revokeObjectURL(urls[id]); } catch (e) {} delete urls[id]; }
+    toast(n + ' audio' + (n > 1 ? 's' : '') + ' effacé' + (n > 1 ? 's' : '') + ' de l\'appareil'); drawU();
+  }, 'Libérer la place');
+}
+function exportBackup() {
+  const pick = o => { const d = { ...o }; for (const k of ['dirty', 'seq', 'base', 'uid']) delete d[k]; return d; };
+  const data = { app: 'Sets & Notes', version: 1, at: new Date().toISOString(), songs: [...songs.values()].map(pick), sets: [...sets.values()].map(pick), items: [...items.values()].map(pick), recs: [...recDocs.values()].map(pick), notes: [] };
+  all('notes').then(ns => {
+    data.notes = ns.filter(n => !n.deleted).map(pick);
+    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'sets-notes-sauvegarde-' + todayISO() + '.json';
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('Sauvegarde téléchargée : ' + data.songs.length + ' chants, ' + data.sets.length + ' sets, ' + data.notes.length + ' notes');
+  });
+}
+// Restaurer : tout revient dans « Mon espace », en copie (rien n'est écrasé). Les chants déjà
+// présents (même titre et mêmes accords) ne sont pas recopiés.
+async function importBackup(f) {
+  let d; try { d = JSON.parse(await f.text()); } catch (e) { toast('Ce fichier n\'est pas une sauvegarde lisible.'); return; }
+  if (!d || !Array.isArray(d.songs)) { toast('Ce fichier n\'est pas une sauvegarde Sets & Notes.'); return; }
+  const key = s => fold(s.title || '') + '|' + fold(s.chordpro || '').slice(0, 200);
+  const have = new Map([...songs.values()].filter(s => !s.team).map(s => [key(s), s]));
+  const ask2 = sheet(`<p>Restaurer la sauvegarde</p><small>Du ${esc(new Date(d.at || Date.now()).toLocaleString('fr-FR'))} : ${d.songs.length} chants, ${(d.sets || []).length} sets, ${(d.notes || []).length} notes.</small><small class="rqh">Tout est ajouté dans « Mon espace », en copie. Rien n'est remplacé ; les chants déjà présents ne sont pas dupliqués.</small><button class="ok go">Restaurer</button><button class="cancel">Annuler</button>`);
+  ask2.querySelector('.go').onclick = async () => {
+    ask2.remove(); const map = {}; let ns = 0, nset = 0, nn = 0;
+    const strip = o => { const x = { ...o }; for (const k of ['id', 'team', '_ts', 'ver', 'dirty', 'seq', 'base', 'uid', '_by', 'deleted', 'shareToken']) delete x[k]; return x; };
+    for (const s of d.songs) { if (s.deleted) continue; const h = have.get(key(s)); if (h) { map[s.id] = h.id; continue; } const c = create('song', strip(s), null); map[s.id] = c.id; ns++; }
+    for (const st of d.sets || []) { if (st.deleted) continue; const c = create('set', strip(st), null); map[st.id] = c.id; nset++; }
+    for (const it of d.items || []) { if (it.deleted || !map[it.setId] || !map[it.songId]) continue; create('item', { ...strip(it), setId: map[it.setId], songId: map[it.songId] }, null); }
+    for (const n of d.notes || []) { const id = uid(); await put('notes', { ...strip(n), id, team: null, _ts: {}, ver: 0, dirty: true, seq: 1, edited: n.edited || Date.now() }); nn++; }
+    await flush(); refreshUI(true); pushSoon(300);
+    toast('Restauré : ' + ns + ' chant' + (ns > 1 ? 's' : '') + ', ' + nset + ' set' + (nset > 1 ? 's' : '') + ', ' + nn + ' note' + (nn > 1 ? 's' : ''));
+  };
+}
+// ---------- Compte ----------
+async function forgotPassword(email) {
+  if (!sb) return;
+  if (!/^\S+@\S+\.\S+$/.test(email || '')) { toast('Écris d\'abord ton e-mail, puis touche « Mot de passe oublié ? ».'); return; }
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  toast(error ? 'Envoi impossible : ' + errText(error) : 'E-mail envoyé : ouvre le lien reçu pour choisir un nouveau mot de passe.');
+}
+function newPasswordSheet(title = 'Nouveau mot de passe') {
+  const sh = sheet(`<p>${title}</p><input class="fld np1" type="password" placeholder="Nouveau mot de passe (6 caractères min.)" autocomplete="new-password"><input class="fld np2" type="password" placeholder="Confirme le mot de passe" autocomplete="new-password"><button class="ok npok">Enregistrer</button><button class="cancel">Annuler</button>`);
+  sh.querySelector('.npok').onclick = async () => {
+    const a = sh.querySelector('.np1').value, b = sh.querySelector('.np2').value;
+    if (a.length < 6) { toast('6 caractères minimum.'); return; }
+    if (a !== b) { toast('Les deux mots de passe ne sont pas identiques.'); return; }
+    const { error } = await sb.auth.updateUser({ password: a });
+    if (error) { toast('Erreur : ' + errText(error)); return; }
+    sh.remove(); toast('Mot de passe changé ✓');
+  };
+}
+function accountSheet() {
+  if (!user) return;
+  const sh = sheet(`<p>Mon compte</p><small class="who"></small><button class="alt apw">Changer de mot de passe</button><button class="alt aem">Changer d'e-mail</button><button class="danger adel">Supprimer mon compte</button><small class="rqh">La suppression efface tes chants, sets et notes perso. Ce que tu as créé dans une équipe reste à l'équipe.</small><button class="cancel">Fermer</button>`);
+  sh.querySelector('.who').textContent = 'Connecté : ' + user.email;
+  sh.querySelector('.apw').onclick = () => newPasswordSheet('Changer de mot de passe');
+  sh.querySelector('.aem').onclick = () => {
+    const s2 = sheet('<p>Changer d\'e-mail</p><input class="fld ne" type="email" placeholder="Nouvel e-mail" autocomplete="email"><button class="ok neok">Changer</button><button class="cancel">Annuler</button>');
+    s2.querySelector('.neok').onclick = async () => {
+      const em = s2.querySelector('.ne').value.trim(); if (!/^\S+@\S+\.\S+$/.test(em)) { toast('E-mail invalide.'); return; }
+      const { error } = await sb.auth.updateUser({ email: em });
+      if (error) { toast('Erreur : ' + errText(error)); return; }
+      s2.remove(); toast('Vérifie ta boîte mail : un lien de confirmation a été envoyé.');
+    };
+  };
+  sh.querySelector('.adel').onclick = () => {
+    const s3 = sheet('<p>Supprimer mon compte ?</p><small>C\'est définitif : tes chants, sets, notes et enregistrements perso seront effacés. Ce que tu as créé dans une équipe reste à l\'équipe. Écris SUPPRIMER pour confirmer.</small><input class="fld dc" autocomplete="off" placeholder="SUPPRIMER"><button class="danger dgo">Supprimer définitivement</button><button class="cancel">Annuler</button>');
+    s3.querySelector('.dgo').onclick = async () => {
+      if (s3.querySelector('.dc').value.trim().toUpperCase() !== 'SUPPRIMER') { toast('Écris SUPPRIMER pour confirmer.'); return; }
+      const { error } = await sb.rpc('delete_my_account');
+      if (error) { toast(/dernier_responsable/.test(errText(error)) ? 'Tu es le dernier responsable d\'une équipe : nomme d\'abord un autre responsable (onglet Membres).' : /compte_administrateur/.test(errText(error)) ? 'Le compte administrateur de l\'app ne peut pas être supprimé ici.' : 'Erreur : ' + errText(error)); return; }
+      document.querySelectorAll('.sheet').forEach(x => x.remove());
+      await sb.auth.signOut();
+      for (const st of ['songs', 'sets', 'items', 'recs', 'pnotes', 'notes', 'audio']) { try { for (const o of await all(st)) await del(st, o.id); } catch (e) {} }
+      location.reload();
+    };
+  };
+}
+// ---------- Aide, premiers pas, à propos ----------
+const TOUR = [
+  ['🎵', 'Bienvenue', 'Sets & Notes réunit tes chants, tes sets de culte et tes enregistrements, pour toi et ton équipe.'],
+  ['♪', 'Les chants', 'Onglet Chants : touche + pour créer une fiche (tonalité, structure, paroles et accords). Importe aussi des fichiers ChordPro ou une photo de grille.'],
+  ['📅', 'Les sets', 'Onglet Sets : prépare la liste du culte, puis lance le mode scène (gros affichage) ou la répétition (boucle, vitesse, enregistrement par partie).'],
+  ['🎙', 'Enregistrer vite', 'Onglet Notes : appui long sur + pour une note vocale. Choisis aussi un raccourci (bouton micro, deux doigts, secouer) dans les Réglages.'],
+  ['👥', 'En équipe', 'Crée une équipe depuis le sélecteur d\'espace, puis invite les musiciens avec le lien ou le code (onglet Membres).']
+];
+function tourSheet() {
+  let k = 0;
+  const sh = sheet('<div class="tour"><b class="ti"></b><p class="tt"></p><small class="tx"></small><div class="tdots"></div></div><button class="ok tnext">Suivant</button><button class="cancel">Passer</button>');
+  const draw = () => { const [i, t, x] = TOUR[k]; sh.querySelector('.ti').textContent = i; sh.querySelector('.tt').textContent = t; sh.querySelector('.tx').textContent = x; html(sh.querySelector('.tdots'), TOUR.map((_, j) => `<i class="${j === k ? 'on' : ''}"></i>`).join('')); sh.querySelector('.tnext').textContent = k === TOUR.length - 1 ? 'C\'est parti' : 'Suivant'; };
+  draw();
+  sh.querySelector('.tnext').onclick = () => { if (k < TOUR.length - 1) { k++; draw(); haptic(); } else sh.remove(); };
+  setPref('toured', '1');
+}
+function helpSheet() {
+  const sh = sheet(`<p>Aide et à propos</p><button class="alt htour">Revoir les premiers pas</button>
+    <details class="hdet"><summary>Astuces</summary><ul>
+      <li><b>Balayer</b> vers la droite pour revenir ; entre onglets et entre chants d'un set.</li>
+      <li><b>Appui long</b> sur une pastille ou un chant pour le déplacer.</li>
+      <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
+      <li><b>Note vocale</b> : appui long sur +, ou le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E.</li>
+      <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe.</li>
+      <li><b>Hors ligne</b> : bouton « Hors ligne » d'un set pour tout télécharger avant le culte.</li></ul></details>
+    <details class="hdet"><summary>Confidentialité</summary><ul>
+      <li>Tes chants, sets et notes perso ne sont visibles que par toi.</li>
+      <li>Ce qui est dans une équipe est visible par ses membres ; seuls les responsables le modifient.</li>
+      <li>Tes « notes perso » sur un chant d'équipe restent visibles par toi seul.</li>
+      <li>Les données sont stockées chez Supabase (base) et Cloudflare (enregistrements), et sur ton appareil pour marcher sans Internet.</li>
+      <li>Tu peux télécharger une sauvegarde ou supprimer ton compte à tout moment (Réglages).</li></ul></details>
+    <small class="rqh">Sets & Notes · ${esc(((document.querySelector('.ver') || {}).textContent || '').replace(/[·\s]/g, ''))} · une question ? Demande au responsable de ton équipe.</small><button class="cancel">Fermer</button>`);
+  sh.querySelector('.htour').onclick = () => { sh.remove(); tourSheet(); };
+}
+
 // ---------- Raccourci d'enregistrement choisi dans les Réglages ----------
 // Depuis n'importe quel écran de l'app : bouton micro flottant, double tape à deux doigts, ou
 // secouer le téléphone. Lance une note vocale ; le même geste l'arrête.
@@ -5699,10 +5991,13 @@ if (roToken && sb) { openShared(roToken); return; }
 await migrateLocal();
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
+applyTheme(); applyTextSize();
 render(); recFabSync();
+if (!pref('toured', '') && !songs.size && !sets.size && !(await all('notes')).length && !roToken) setTimeout(tourSheet, 600);
 openRecLink(); // ouverte par le raccourci « Note vocale »
 if (sb) {
   sb.auth.onAuthStateChange((ev, session) => {
+    if (ev === 'PASSWORD_RECOVERY') setTimeout(() => newPasswordSheet('Choisis ton nouveau mot de passe'), 300);
     const was = user && user.id; user = session ? session.user : null;
     // Lien d'invitation ouvert sans être connecté : on explique et on ouvre la connexion
     if (!user && pref('pendingJoin', '') && !document.querySelector('.sheet')) {
