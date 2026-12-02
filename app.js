@@ -6384,7 +6384,7 @@ function frField(inp) {
   const show = () => {
     const v = VALUE_DESC.get.call(inp), date = inp.type === 'date';
     lab.textContent = v ? (date ? v.split('-').reverse().join('/') : v.slice(0, 5)) : (date ? 'jj/mm/aaaa' : '--:--');
-    wrap.classList.toggle('empty', !v);
+    wrap.classList.toggle('frnone', !v);
   };
   try { Object.defineProperty(inp, 'value', { configurable: true, get() { return VALUE_DESC.get.call(this); }, set(x) { VALUE_DESC.set.call(this, x); show(); } }); } catch (e) {}
   inp.addEventListener('input', show); inp.addEventListener('change', show); show();

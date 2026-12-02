@@ -1592,10 +1592,15 @@ body:has(.sheet) .recfab{display:none}
 .calsheet .cshare{display:flex;flex-direction:column;align-items:flex-start;height:auto;min-height:56px;padding:9px 16px;text-align:left;width:100%;margin:0 0 4px}
 .calsheet .cshare small{font-size:12.5px;font-weight:500;color:rgba(255,255,255,.88);margin-top:1px}
 .calsheet .calsub{display:block;margin:12px 0 8px;color:var(--mute)}
-/* Champs date / heure affichés à la française */
-.frdt{position:relative;display:block}
-.frdt>input{width:100%;color:transparent}
-.frdt>input::-webkit-datetime-edit{color:transparent}
-.frdt>.frv{position:absolute;left:12px;right:34px;top:50%;transform:translateY(-50%);pointer-events:none;font-size:16px;color:var(--ink);white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
-.frdt.empty>.frv{color:var(--mute)}
-@media(hover:hover) and (pointer:fine){.frdt>input:focus{color:inherit}.frdt>input:focus::-webkit-datetime-edit{color:inherit}.frdt>input:focus+.frv{visibility:hidden}}
+/* Champs date / heure affichés à la française : le champ du téléphone reste en place mais invisible
+   (le toucher ouvre toujours son calendrier ou sa roue) ; la case visible est dessinée par l'app. */
+.frdt{position:relative;display:block;border-radius:11px;background:var(--fill2)}
+.frdt>input{display:block;width:100%;opacity:0;position:relative;z-index:1}
+.frdt>.frv{position:absolute;inset:0;display:flex;align-items:center;padding:0 38px 0 12px;pointer-events:none;font-size:16px;color:var(--ink);white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums;
+  background:no-repeat right 12px center/18px 18px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8075' stroke-width='2' stroke-linecap='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='3'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E")}
+.frdt>input[type=time]+.frv{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8075' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E")}
+.frdt.frnone>.frv{color:var(--mute)}
+.frdt:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 28%,transparent)}
+.frdt>input:focus{box-shadow:none}
+@media(hover:hover) and (pointer:fine){.frdt>input:focus{opacity:1}.frdt>input:focus+.frv{visibility:hidden}}
+.fields .frdt>input{height:44px;min-height:44px}
