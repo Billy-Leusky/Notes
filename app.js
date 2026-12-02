@@ -3751,28 +3751,11 @@ function icsDate(date, time, addMin = 0) {
 function calText(set) {
   return itemsOf(set.id).map((it, i) => (i + 1) + '. ' + itemTitle(it) + (itemKey(it) ? ' (' + keyLabel(itemKey(it)) + ')' : '')).join('\n') + (clean(set.notes || '') ? '\n\n' + set.notes : '');
 }
-// Un ou plusieurs évènements → agenda : Apple Calendrier (fichier .ics, iPhone/iPad/Mac),
-// Google Agenda (Android), Outlook, Samsung et autres (fichier .ics partagé), ou message aux musiciens.
+// Un ou plusieurs évènements → agenda : Google Agenda et Outlook (liens directs), Apple et Samsung,
+// Proton… (fichier agenda servi en ligne par la fonction « agenda »), ou message à partager.
 // ev = { uid, title, date, time, dur (min), place, desc }
-const icsEsc = v => String(v || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const isoDay = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const nextDay = iso => { const d = dParse(iso); d.setDate(d.getDate() + 1); return isoDay(d); };
-function buildIcs(evs) {
-  const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sets & Notes//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
-  for (const e of evs) {
-    const t = e.time || '';
-    out.push('BEGIN:VEVENT', 'UID:' + e.uid + '@sets-notes', 'DTSTAMP:' + now,
-      t ? 'DTSTART:' + icsDate(e.date, t) : 'DTSTART;VALUE=DATE:' + icsDate(e.date, ''),
-      t ? 'DTEND:' + icsDate(e.date, t, e.dur || 120) : 'DTEND;VALUE=DATE:' + icsDate(nextDay(e.date), ''),
-      'SUMMARY:' + icsEsc(e.title));
-    if (e.place) out.push('LOCATION:' + icsEsc(e.place));
-    if (e.desc) out.push('DESCRIPTION:' + icsEsc(e.desc));
-    out.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEsc(e.title), 'TRIGGER:-PT2H', 'END:VALARM', 'END:VEVENT');
-  }
-  out.push('END:VCALENDAR');
-  return out.join('\r\n');
-}
 const gcalUrl = e => { const t = e.time || ''; return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(e.title)
   + '&dates=' + (t ? icsDate(e.date, t) + '/' + icsDate(e.date, t, e.dur || 120) : icsDate(e.date, '') + '/' + icsDate(nextDay(e.date), ''))
   + (e.desc ? '&details=' + encodeURIComponent(e.desc) : '') + (e.place ? '&location=' + encodeURIComponent(e.place) : ''); };
@@ -3782,57 +3765,58 @@ const outlookUrl = e => { const t = e.time || '', iso = (d, tm, add) => { const 
     + (e.place ? '&location=' + encodeURIComponent(e.place) : '') + (e.desc ? '&body=' + encodeURIComponent(e.desc) : ''); };
 const evLine = e => [dLong(e.date), e.time ? e.time.replace(':', 'h') : '', e.place].filter(Boolean).join(' · ');
 const evText = evs => evs.map(e => '• ' + e.title + '\n  ' + evLine(e) + (e.desc ? '\n  ' + e.desc.replace(/\n/g, '\n  ') : '')).join('\n\n');
-// Message à partager : infos de chaque évènement + liens pour l'ajouter à son agenda
-// (Google et Outlook en un clic ; iPhone : le fichier .ics joint)
+// Lien « Ajouter à mon agenda » valable pour tous les agendas : une petite page de l'app (agenda.html)
+// qui propose Google, Apple, Outlook, Samsung… Les infos sont dans le lien lui-même (après #).
+const evShort = e => ({ ...e, desc: [(e.with || []).length ? 'Avec : ' + e.with.join(', ') : '', e.note || ''].filter(Boolean).join('\n') });
+function evPayload(evs) {
+  const j = new TextEncoder().encode(JSON.stringify(evs.map(e => { const x = evShort(e); return [x.title, x.date, x.time || '', x.dur || 120, x.place || '', x.desc || '']; })));
+  let b = ''; for (const c of j) b += String.fromCharCode(c);
+  return btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+const AGENDA_FN = 'https://hblqrpppbtljrncpjrsy.supabase.co/functions/v1/agenda?e=';
+const agendaPage = evs => new URL('agenda.html', location.href).href.replace(/[?#].*$/, '') + '#' + evPayload(evs);
+const agendaFile = evs => AGENDA_FN + evPayload(evs);
 function evShareText(evs) {
-  const short = e => ({ ...e, desc: [(e.with || []).length ? 'Avec : ' + e.with.join(', ') : '', e.note || ''].filter(Boolean).join('\n') });
   const blocks = evs.map(e => {
     const L = ['📅 ' + e.title, evLine(e).replace(/^./, c => c.toUpperCase())];
     if ((e.with || []).length) L.push('👥 Avec : ' + e.with.join(', '));
     if (e.note) L.push('📝 ' + e.note);
     if ((e.songs || []).length) L.push('🎵 ' + e.songs.map((t, i) => (i + 1) + '. ' + t).join('\n    '));
-    L.push('➕ Google Agenda : ' + gcalUrl(short(e)), '➕ Outlook : ' + outlookUrl(short(e)));
+    if (evs.length > 1) L.push('Google Agenda : ' + gcalUrl(evShort(e)));
     return L.join('\n');
   });
-  return blocks.join('\n\n') + '\n\n📲 iPhone / autres agendas : ouvre le fichier « .ics » joint (s\'il y en a un).';
+  return blocks.join('\n\n') + '\n\n➕ Ajouter à mon agenda (iPhone, Android, Samsung, Outlook…) :\n' + agendaPage(evs)
+    + (evs.length === 1 ? '\n\nGoogle Agenda directement :\n' + gcalUrl(evShort(evs[0])) : '');
 }
 function calendarEvents(evs, heading) {
   evs = evs.filter(e => e.date);
   if (!evs.length) { toast('Choisis d\'abord une date.'); return; }
-  const many = evs.length > 1, base = (many ? 'repetitions' : evs[0].title).replace(/[\\/:*?"<>|]+/g, '').slice(0, 60) || 'agenda';
-  const file = () => new File([buildIcs(evs)], base + '.ics', { type: 'text/calendar' });
-  const ios = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document, android = /Android/i.test(navigator.userAgent);
+  const many = evs.length > 1;
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document), android = /Android/i.test(navigator.userAgent);
   const one = (cls, label) => many ? `<details class="calmany"><summary>${label.replace('</small>', ' · un à la fois</small>')}</summary>${evs.map((e, i) => `<button type="button" class="alt ${cls}" data-i="${i}">${esc(e.title)}<small>${esc(evLine(e))}</small></button>`).join('')}</details>` : `<button type="button" class="alt ${cls}" data-i="0">${label}</button>`;
   const apple = `<button type="button" class="${ios ? 'ok' : 'alt'} capple">Apple Calendrier<small>iPhone, iPad, Mac${many ? ' · tout d\'un coup' : ''}</small></button>`;
   const google = one('cgoogle', 'Google Agenda<small>Android, ordinateur</small>');
   const sh = sheet(`<p>${esc(heading || (many ? evs.length + ' répétitions' : 'Ajouter à l\'agenda'))}</p><small class="calsum"></small>
+    <button type="button" class="ok cshare">Partager (WhatsApp, SMS…)<small>message avec un lien « ajouter à mon agenda » qui marche sur tous les téléphones</small></button>
+    <small class="calsub">Ou l'ajouter à mon agenda :</small>
     <div class="calbtns">${android ? google + apple : apple + google}
     ${one('coutlook', 'Outlook<small>Microsoft, Hotmail</small>')}
-    <button type="button" class="alt cfile">Samsung, Proton et autres<small>fichier agenda (.ics)${many ? ' · tout d\'un coup' : ''}</small></button>
-    <button type="button" class="alt cshare">Message + fichier agenda<small>WhatsApp, SMS, mail… avec les liens « ajouter à l'agenda »</small></button>
-    <button type="button" class="alt ctext">Message seul avec les liens<small>si le fichier ne passe pas</small></button></div>
+    <button type="button" class="alt cfile">Samsung, Proton et autres<small>${many ? 'tout d\'un coup' : 'ouvre avec ton agenda'}</small></button></div>
     <button class="cancel">Fermer</button>`);
   sh.classList.add('calsheet');
   sh.querySelector('.calsum').textContent = many ? evs.map(e => (dParse(e.date) || new Date()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })).join(' · ') + ' — rappel 2 h avant.'
     : evLine(evs[0]) + (evs[0].time ? ' (durée prévue ' + Math.round((evs[0].dur || 120) / 60 * 10) / 10 + ' h)' : ' (journée entière)') + ' — rappel 2 h avant.';
-  const dl = () => { const f = file(), u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
   sh.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     const ev = evs[+b.dataset.i || 0];
-    if (b.classList.contains('capple')) { dl(); sh.remove(); return; }
-    if (b.classList.contains('cgoogle')) { window.open(gcalUrl(ev), '_blank', 'noopener'); if (many) b.classList.add('done'); else sh.remove(); return; }
-    if (b.classList.contains('coutlook')) { window.open(outlookUrl(ev), '_blank', 'noopener'); if (many) b.classList.add('done'); else sh.remove(); return; }
-    if (b.classList.contains('cfile')) {
-      const f = file();
-      if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (x) {} } else dl();
-      return;
-    }
-    if (b.classList.contains('cshare') || b.classList.contains('ctext')) {
-      const text = evShareText(evs), withFile = b.classList.contains('cshare'), f = file();
+    if (b.classList.contains('capple') || b.classList.contains('cfile')) { const u = agendaFile(evs); if (!window.open(u, '_blank', 'noopener')) location.href = u; sh.remove(); return; }
+    if (b.classList.contains('cgoogle')) { window.open(gcalUrl(evShort(ev)), '_blank', 'noopener'); if (many) b.classList.add('done'); else sh.remove(); return; }
+    if (b.classList.contains('coutlook')) { window.open(outlookUrl(evShort(ev)), '_blank', 'noopener'); if (many) b.classList.add('done'); else sh.remove(); return; }
+    if (b.classList.contains('cshare')) {
+      const text = evShareText(evs);
       try {
-        if (withFile && navigator.canShare && navigator.canShare({ files: [f], text })) await navigator.share({ text, files: [f] });
-        else if (navigator.share) await navigator.share({ text });
-        else { await navigator.clipboard.writeText(text); toast('Copié : colle-le dans WhatsApp ou un message'); if (withFile) dl(); }
+        if (navigator.share) await navigator.share({ text });
+        else { await navigator.clipboard.writeText(text); toast('Copié : colle-le dans WhatsApp ou un message'); }
       } catch (x) {}
     }
   });
