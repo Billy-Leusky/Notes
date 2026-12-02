@@ -6155,9 +6155,10 @@ function accountSheet() {
 }
 // ---------- Aide, premiers pas, à propos ----------
 const TOUR = [
-  ['🎵', 'Bienvenue', 'Sets & Notes réunit tes chants, tes sets de culte et tes enregistrements, pour toi et ton équipe.'],
-  ['♪', 'Les chants', 'Onglet Chants : touche + pour créer une fiche (tonalité, structure, paroles et accords). Importe aussi des fichiers ChordPro ou une photo de grille.'],
-  ['📅', 'Les sets', 'Onglet Sets : prépare la liste du culte, puis lance le mode scène (gros affichage) ou la répétition (boucle, vitesse, enregistrement par partie).'],
+  ['🎵', 'Bienvenue', 'Sets & Notes réunit tes chants, tes sets de culte, tes répétitions et tes enregistrements, pour toi et ton équipe.'],
+  ['♪', 'Les chants', 'Onglet Chants : touche + pour créer une fiche (tonalité, structure, paroles et accords). Importe des fichiers ChordPro, OnSong, des partitions NoteWorthy (.nwc) ou une photo de grille. La recherche trouve les titres en premier, puis les paroles.'],
+  ['📅', 'Les sets', 'Onglet Sets : prépare la liste du culte (le prochain est mis en avant en haut), puis lance le mode scène (gros affichage) ou la répétition (boucle, vitesse, enregistrement par partie).'],
+  ['✅', 'Mes répétitions', 'Bouton calendrier en haut à droite : note tes répétitions (date, heure, lieu, avec qui), liées à un set ou à une note. Partage-les sur WhatsApp avec un lien « Ajouter à Google Agenda ».'],
   ['🎙', 'Enregistrer vite', 'Appui long sur +, ou le raccourci choisi dans les Réglages (bouton micro, deux doigts, secouer) : ça enregistre sans quitter l\'écran. Tu ranges ensuite dans « Enregistrements sauvages » (onglet Notes).'],
   ['👥', 'En équipe', 'Crée une équipe depuis le sélecteur d\'espace, puis invite les musiciens avec le lien ou le code (onglet Membres).']
 ];
@@ -6173,11 +6174,17 @@ function helpSheet() {
   const sh = sheet(`<p>Aide et à propos</p><button class="alt htour">Revoir les premiers pas</button>
     <details class="hdet"><summary>Astuces</summary><ul>
       <li><b>Balayer</b> vers la droite pour revenir ; entre onglets et entre chants d'un set.</li>
+      <li><b>Bouton retour</b> du téléphone : il ferme la fenêtre ou revient en arrière ; sur l'accueil, appuie deux fois pour quitter l'app.</li>
       <li><b>Appui long</b> sur une pastille ou un chant pour le déplacer.</li>
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
-      <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (onglet Notes) : lie-le à un chant ou fais-en une note.</li>
-      <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe.</li>
-      <li><b>Hors ligne</b> : bouton « Hors ligne » d'un set pour tout télécharger avant le culte.</li></ul></details>
+      <li><b>Recherche</b> : les chants dont le titre correspond passent avant ceux trouvés dans les paroles.</li>
+      <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li>
+      <li><b>Mes répétitions</b> (calendrier en haut à droite) : la pastille dorée compte celles des 7 prochains jours. « 📅 Agenda / partager » envoie une ou plusieurs répétitions (cochées) sur WhatsApp, SMS… avec un lien Google Agenda pour chacune.</li>
+      <li><b>Importer</b> : fichiers ChordPro, OnSong, partitions NoteWorthy (.nwc, .nwctxt) ou archives .zip, depuis l'onglet Chants ou la fiche d'un chant.</li>
+      <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (onglet Notes) : lie-le à un chant, à un chant de set en répétition, ou fais-en une note.</li>
+      <li><b>Écouter un set</b> : bouton « Écouter » d'un set pour lire les vidéos YouTube des chants dans l'app.</li>
+      <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe ; un minuteur affiche la durée.</li>
+      <li><b>Hors ligne</b> : bouton « Hors ligne » d'un set pour tout télécharger avant le culte.</ul></details>
     <details class="hdet"><summary>Confidentialité</summary><ul>
       <li>Tes chants, sets et notes perso ne sont visibles que par toi.</li>
       <li>Ce qui est dans une équipe est visible par ses membres ; seuls les responsables le modifient.</li>
