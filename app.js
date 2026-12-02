@@ -2506,14 +2506,21 @@ swipeNav(document.body, (dx, edge) => {
   const pv = (nav[nav.length - 2] || {}).v || 'list';
   return { run: () => goBack(), peek: pv !== v ? $('#' + pv) : null };
 }, () => { const v = curView(); return v ? $('#' + v) : null; }, () => !document.querySelector('.sheet'));
-// Bouton retour du téléphone (Android, navigateur) : une entrée « garde » dans l'historique
-// intercepte le retour ; on ferme alors la fenêtre ouverte ou on revient à l'écran précédent.
-// Sur l'accueil (onglet Sets), deux appuis rapprochés quittent l'app.
-let exitArmed = 0;
-const guard = () => { if (!history.state || history.state.app !== 'in') history.pushState({ app: 'in' }, ''); };
-try { history.replaceState({ app: 'root' }, ''); guard(); } catch (e) {}
+// Bouton retour du téléphone (Android, navigateur) : des entrées « garde » dans l'historique
+// interceptent le retour ; on ferme alors la fenêtre ouverte ou on revient à l'écran précédent.
+// Sur l'accueil (onglet Sets), il faut appuyer deux fois pour quitter.
+// Chrome ignore les entrées ajoutées sans geste de l'utilisateur (l'app se fermerait au 1er appui) :
+// les gardes sont donc posées au toucher, avec une réserve de 2 pour enchaîner plusieurs retours.
+let exitArmed = 0, popIgnore = false;
+const guardDepth = () => (history.state && history.state.app === 'in' && history.state.d) || 0;
+function guardFill(force) {
+  try { for (let d = guardDepth(); d < 2; d++) history.pushState({ app: 'in', d: d + 1 }, ''); } catch (e) {}
+}
+try { if (!history.state || !history.state.app) history.replaceState({ app: 'root' }, ''); } catch (e) {}
+for (const ev of ['pointerup', 'keydown', 'touchend', 'click']) addEventListener(ev, () => { if (guardDepth() < 2 && (!navigator.userActivation || navigator.userActivation.isActive)) guardFill(); }, { capture: true, passive: true });
 addEventListener('popstate', async () => {
-  if (history.state && history.state.app === 'in') return;
+  if (popIgnore) { popIgnore = false; return; }
+  const depth = guardDepth();
   const shs = document.querySelectorAll('.sheet');
   let done = true;
   if (shs.length) { const sh = shs[shs.length - 1], c = sh.querySelector('.cancel'); if (c) c.click(); else sh.remove(); }
@@ -2521,11 +2528,12 @@ addEventListener('popstate', async () => {
   else if (nav.length) await goBack();
   else if (tab !== 'sets') { tab = 'sets'; setPref('tab', tab); $('#q').value = ''; renderTab(); }
   else done = false;
-  if (done) { haptic(); exitArmed = 0; guard(); return; }
-  if (Date.now() - exitArmed < 2500) { history.back(); return; } // 2e appui : on quitte
+  if (done) { haptic(); exitArmed = 0; if (!depth) guardFill(); return; }
+  // Accueil : 1er appui → message ; on se place sur la toute première entrée pour que le 2e appui
+  // (dans les 2,5 s) ferme l'app. Sinon, la garde revient au prochain toucher.
   exitArmed = Date.now();
   toast('Appuie encore sur retour pour quitter');
-  setTimeout(() => { if (Date.now() - exitArmed >= 2400) guard(); }, 2500);
+  if (depth) { popIgnore = true; history.go(-depth); }
 });
 // Thème : l'identité Maranatha (logo, brun et or, titres élégants) seulement dans l'espace
 // de l'équipe Maranatha ; ailleurs, le thème général de l'app (graphite et or champagne).
