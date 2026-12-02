@@ -2964,6 +2964,19 @@ $('#space').onclick = spaceSheet;
 $('#tagbar').addEventListener('click', e => { if (e.target.closest('[data-sort]')) { sortSheet(); return; } if (e.target.closest('[data-selm]')) { selMode(true); return; } const nfb = e.target.closest('[data-nf]'); if (nfb) { setPref('noteFilter', nfb.dataset.nf); haptic(); renderTab(); $('#grid').scrollTop = 0; return; } const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
 // Import en lot de fichiers ChordPro : une fiche par chant (ou complète un chant du même nom sans accords)
 $('#cp-batch').onclick = () => $('#cp-batchfile').click();
+// Partitions NoteWorthy Composer (.nwc, .nwctxt) : le convertisseur (nwc.js) n'est chargé qu'au besoin
+const isNwc = name => /\.nwc(txt)?$/i.test(name || '');
+let nwcLib = null;
+function loadNwc() {
+  if (window.NWC) return Promise.resolve(window.NWC);
+  if (!nwcLib) nwcLib = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'nwc.js?v=1'; sc.onload = () => res(window.NWC); sc.onerror = () => { nwcLib = null; rej(new Error('convertisseur NWC injoignable')); }; document.head.append(sc); });
+  return nwcLib;
+}
+async function nwcToCp(f) {
+  const lib = await loadNwc();
+  const bytes = f.raw || new Uint8Array(await f.arrayBuffer());
+  return lib.toChordPro(bytes, f.name);
+}
 // Lecture d'une archive .zip (fichiers stockés ou compressés « deflate ») sans bibliothèque :
 // on lit le répertoire central puis on décompresse avec le décompresseur intégré du navigateur.
 async function unzipTexts(file) {
@@ -2982,7 +2995,7 @@ async function unzipTexts(file) {
     if (method === 0) data = raw;
     else if (method === 8 && window.DecompressionStream) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
     else continue;
-    out.push({ name: name.split('/').pop(), size: data.length, text: () => Promise.resolve(dec.decode(data)) });
+    out.push({ name: name.split('/').pop(), size: data.length, text: () => Promise.resolve(dec.decode(data)), raw: data });
   }
   return out;
 }
@@ -2999,7 +3012,7 @@ $('#cp-batchfile').addEventListener('change', async () => {
         // thème = nom du recueil : on ignore un préfixe technique et les mots génériques (chordpro, songs…)
         const words = f.name.replace(/\.zip$/i, '').replace(/^[0-9a-f]{6,}[-_]/i, '').split(/[^a-zA-ZÀ-ÿ]+/).filter(w => w.length > 1 && !/^(chordpro|chopro|cho|onsong|songs?|chants?|export|files?|fichiers?|zip|archive|lyrics|chords?|accords?)$/i.test(w));
         const tag = (words[0] || '').toUpperCase();
-        for (const x of await unzipTexts(f)) if (/\.(cho|chopro|chordpro|crd|pro|txt|onsong)$/i.test(x.name)) files.push(Object.assign(x, { tag }));
+        for (const x of await unzipTexts(f)) if (/\.(cho|chopro|chordpro|crd|pro|txt|onsong|nwc|nwctxt)$/i.test(x.name)) files.push(Object.assign(x, { tag }));
       } catch (e) { rep.push(['ignoré', f.name, 'archive illisible']); }
     } else files.push(f);
   }
@@ -3012,8 +3025,13 @@ $('#cp-batchfile').addEventListener('change', async () => {
     if (prog && i++ % 20 === 0) { prog.querySelector('.offbar span').style.width = (i / files.length * 100) + '%'; prog.querySelector('.ipn').textContent = i + ' / ' + files.length; await new Promise(r => setTimeout(r, 0)); }
     const name = clean(f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '));
     try {
-      if (f.size > 1024 * 1024) { rep.push(['ignoré', name, 'fichier trop lourd']); continue; }
-      const text = toChordPro((await f.text()).replace(/\r/g, ''));
+      if (f.size > (isNwc(f.name) ? 4 : 1) * 1024 * 1024) { rep.push(['ignoré', name, 'fichier trop lourd']); continue; }
+      let text;
+      if (isNwc(f.name)) {
+        let r; try { r = await nwcToCp(f); } catch (e) { rep.push(['ignoré', name, 'partition NWC illisible']); continue; }
+        if (!r.lyrics && !r.chords) { rep.push(['ignoré', r.title || name, 'partition NWC sans paroles ni accords']); continue; }
+        text = r.text;
+      } else text = toChordPro((await f.text()).replace(/\r/g, ''));
       if (!clean(text)) { rep.push(['ignoré', name, 'fichier vide']); continue; }
       const title = clean(parseChordPro(text).meta.title || '') || name;
       // même grille déjà présente : on n'importe pas deux fois
@@ -5453,6 +5471,12 @@ function applyCpText(s, raw, how) {
 $('#s-cpfile').addEventListener('change', async () => {
   const f = $('#s-cpfile').files && $('#s-cpfile').files[0]; $('#s-cpfile').value = '';
   const s = curSong(); if (!f || !s) return;
+  if (isNwc(f.name)) {
+    if (f.size > 4 * 1024 * 1024) { toast('Partition trop lourde.'); return; }
+    let r; try { r = await nwcToCp(f); } catch (e) { toast('Partition NWC illisible.'); return; }
+    if (!r.lyrics && !r.chords) { toast('Cette partition ne contient ni paroles ni accords.'); return; }
+    applyCpText(s, r.text, 'Partition NWC convertie en ChordPro'); return;
+  }
   if (f.size > 1024 * 1024) { toast('Fichier trop lourd pour une grille d\'accords.'); return; }
   applyCpText(s, await f.text(), 'Paroles et accords importés');
 });
