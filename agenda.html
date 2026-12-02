@@ -39,11 +39,9 @@ a.b i{font-style:normal;font-size:20px;width:26px;text-align:center}
 <body>
 <main id="m"></main>
 <script>
-// Page « Ajouter à mon agenda » : les infos sont dans le lien lui-même (après #), rien n'est envoyé au
-// serveur de cette page. Boutons : Google Agenda et Outlook (liens directs), Apple/iPhone et Samsung,
-// Proton… (fichier agenda servi par une vraie adresse web, ce qui marche là où une pièce jointe échoue).
+// Page « Ajouter à mon agenda » (liens déjà envoyés) : les infos sont dans le lien lui-même (après #),
+// rien n'est envoyé au serveur. Seul Google Agenda est proposé pour l'instant.
 (function () {
-  var ICS = 'https://hblqrpppbtljrncpjrsy.supabase.co/functions/v1/agenda?e=';
   var m = document.getElementById('m');
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var raw = location.hash.slice(1), evs = [];
@@ -59,26 +57,17 @@ a.b i{font-style:normal;font-size:20px;width:26px;text-align:center}
   var isoT = function (date, time, add) { var d = new Date(date + 'T' + time + ':00'); d.setMinutes(d.getMinutes() + (add || 0)); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':00'; };
   var nextIso = function (date) { var d = day(date, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   var google = function (e) { var t = e[2], dur = e[3] || 120; return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(e[0]) + '&dates=' + (t ? st(e[1], t) + '/' + st(e[1], t, dur) : st(e[1]) + '/' + st(nextIso(e[1]))) + (e[5] ? '&details=' + encodeURIComponent(e[5]) : '') + (e[4] ? '&location=' + encodeURIComponent(e[4]) : ''); };
-  var outlook = function (e) { var t = e[2], dur = e[3] || 120; return 'https://outlook.live.com/calendar/0/deeplink/compose?path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&subject=' + encodeURIComponent(e[0]) + (t ? '&startdt=' + encodeURIComponent(isoT(e[1], t)) + '&enddt=' + encodeURIComponent(isoT(e[1], t, dur)) : '&startdt=' + e[1] + '&enddt=' + nextIso(e[1]) + '&allday=true') + (e[4] ? '&location=' + encodeURIComponent(e[4]) : '') + (e[5] ? '&body=' + encodeURIComponent(e[5]) : ''); };
-  var ua = navigator.userAgent, ios = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && 'ontouchend' in document), android = /Android/i.test(ua), samsung = /SamsungBrowser|SM-|GT-/i.test(ua);
-  var icsAll = ICS + raw;
-  var icsOne = function (e) { var j = new TextEncoder().encode(JSON.stringify([e])), s = ''; for (var i = 0; i < j.length; i++) s += String.fromCharCode(j[i]); return ICS + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   var line = function (e) { var d = day(e[1]); var s = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); s = s.charAt(0).toUpperCase() + s.slice(1); return [s, e[2] ? e[2].replace(':', 'h') : '', e[4]].filter(Boolean).join(' · '); };
   var btn = function (href, icon, label, sub, main, blank) { return '<a class="b' + (main ? ' main' : '') + '" href="' + esc(href) + '"' + (blank ? ' target="_blank" rel="noopener"' : '') + '><i>' + icon + '</i><span>' + label + '<small>' + sub + '</small></span></a>'; };
-  var btnsFor = function (e, many) {
-    var apple = btn(many ? icsOne(e) : icsAll, '', 'Apple Calendrier', 'iPhone, iPad, Mac', ios), g = btn(google(e), 'G', 'Google Agenda', 'Android, ordinateur', android && !samsung, true),
-      sam = btn(many ? icsOne(e) : icsAll, '📅', 'Samsung, Proton et autres', 'ouvre le fichier avec ton agenda', samsung), o = btn(outlook(e), 'O', 'Outlook', 'Microsoft, Hotmail', false, true);
-    return '<div class="btns">' + (ios ? apple + g + o + sam : samsung ? sam + g + o + apple : g + apple + o + sam) + '</div>';
-  };
+  var btnsFor = function (e) { return '<div class="btns">' + btn(google(e), 'G', 'Ajouter à Google Agenda', 'Android, iPhone, ordinateur', true, true) + '</div>'; };
   var many = evs.length > 1;
   var h = '<div class="brand"><img src="icon-noir-180.png" alt="">SETS &amp; NOTES</div><h1>' + (many ? evs.length + ' rendez-vous à ajouter' : 'Ajouter à mon agenda') + '</h1>';
-  if (many && (ios || samsung)) h += '<div class="all">' + btn(icsAll, ios ? '' : '📅', 'Tout ajouter d\'un coup', ios ? 'Apple Calendrier' : 'ton agenda', true) + '</div>';
   evs.forEach(function (e) {
     var d = day(e[1]);
     h += '<section class="ev"><div class="hd"><div class="dt"><small>' + esc(d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '').toUpperCase()) + '</small><b>' + d.getDate() + '</b></div><div class="tx"><b>' + esc(e[0]) + '</b><span>' + esc(line(e)) + '</span></div></div>'
-      + (e[5] ? '<p class="ds">' + esc(e[5]) + '</p>' : '') + btnsFor(e, many) + '</section>';
+      + (e[5] ? '<p class="ds">' + esc(e[5]) + '</p>' : '') + btnsFor(e) + '</section>';
   });
-  h += '<p class="foot">Rappel 2 h avant. Choisis l\'agenda que tu utilises.</p>';
+  h += '<p class="foot">Ajoute chaque rendez-vous à ton agenda Google.</p>';
   m.innerHTML = h;
   document.title = many ? evs.length + ' rendez-vous' : evs[0][0];
 })();

@@ -3751,67 +3751,44 @@ function icsDate(date, time, addMin = 0) {
 function calText(set) {
   return itemsOf(set.id).map((it, i) => (i + 1) + '. ' + itemTitle(it) + (itemKey(it) ? ' (' + keyLabel(itemKey(it)) + ')' : '')).join('\n') + (clean(set.notes || '') ? '\n\n' + set.notes : '');
 }
-// Un ou plusieurs évènements → agenda : Google Agenda et Outlook (liens directs), Apple et Samsung,
-// Proton… (fichier agenda servi en ligne par la fonction « agenda »), ou message à partager.
+// Un ou plusieurs évènements → Google Agenda (lien direct), ou message à partager avec ce lien.
 // ev = { uid, title, date, time, dur (min), place, desc }
 const isoDay = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const nextDay = iso => { const d = dParse(iso); d.setDate(d.getDate() + 1); return isoDay(d); };
 const gcalUrl = e => { const t = e.time || ''; return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(e.title)
   + '&dates=' + (t ? icsDate(e.date, t) + '/' + icsDate(e.date, t, e.dur || 120) : icsDate(e.date, '') + '/' + icsDate(nextDay(e.date), ''))
   + (e.desc ? '&details=' + encodeURIComponent(e.desc) : '') + (e.place ? '&location=' + encodeURIComponent(e.place) : ''); };
-const outlookUrl = e => { const t = e.time || '', iso = (d, tm, add) => { const x = new Date(d + 'T' + tm + ':00'); x.setMinutes(x.getMinutes() + (add || 0)); return isoDay(x) + 'T' + String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0') + ':00'; };
-  return 'https://outlook.live.com/calendar/0/deeplink/compose?path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&subject=' + encodeURIComponent(e.title)
-    + (t ? '&startdt=' + encodeURIComponent(iso(e.date, t)) + '&enddt=' + encodeURIComponent(iso(e.date, t, e.dur || 120)) : '&startdt=' + e.date + '&enddt=' + nextDay(e.date) + '&allday=true')
-    + (e.place ? '&location=' + encodeURIComponent(e.place) : '') + (e.desc ? '&body=' + encodeURIComponent(e.desc) : ''); };
 const evLine = e => [dLong(e.date), e.time ? e.time.replace(':', 'h') : '', e.place].filter(Boolean).join(' · ');
 const evText = evs => evs.map(e => '• ' + e.title + '\n  ' + evLine(e) + (e.desc ? '\n  ' + e.desc.replace(/\n/g, '\n  ') : '')).join('\n\n');
-// Lien « Ajouter à mon agenda » valable pour tous les agendas : une petite page de l'app (agenda.html)
-// qui propose Google, Apple, Outlook, Samsung… Les infos sont dans le lien lui-même (après #).
+// Message à partager : infos de chaque évènement + lien Google Agenda pour l'ajouter
 const evShort = e => ({ ...e, desc: [(e.with || []).length ? 'Avec : ' + e.with.join(', ') : '', e.note || ''].filter(Boolean).join('\n') });
-function evPayload(evs) {
-  const j = new TextEncoder().encode(JSON.stringify(evs.map(e => { const x = evShort(e); return [x.title, x.date, x.time || '', x.dur || 120, x.place || '', x.desc || '']; })));
-  let b = ''; for (const c of j) b += String.fromCharCode(c);
-  return btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-const AGENDA_FN = 'https://hblqrpppbtljrncpjrsy.supabase.co/functions/v1/agenda?e=';
-const agendaPage = evs => new URL('agenda.html', location.href).href.replace(/[?#].*$/, '') + '#' + evPayload(evs);
-const agendaFile = evs => AGENDA_FN + evPayload(evs);
 function evShareText(evs) {
-  const blocks = evs.map(e => {
+  return evs.map(e => {
     const L = ['📅 ' + e.title, evLine(e).replace(/^./, c => c.toUpperCase())];
     if ((e.with || []).length) L.push('👥 Avec : ' + e.with.join(', '));
     if (e.note) L.push('📝 ' + e.note);
     if ((e.songs || []).length) L.push('🎵 ' + e.songs.map((t, i) => (i + 1) + '. ' + t).join('\n    '));
-    if (evs.length > 1) L.push('Google Agenda : ' + gcalUrl(evShort(e)));
+    L.push('➕ Ajouter à Google Agenda :\n' + gcalUrl(evShort(e)));
     return L.join('\n');
-  });
-  return blocks.join('\n\n') + '\n\n➕ Ajouter à mon agenda (iPhone, Android, Samsung, Outlook…) :\n' + agendaPage(evs)
-    + (evs.length === 1 ? '\n\nGoogle Agenda directement :\n' + gcalUrl(evShort(evs[0])) : '');
+  }).join('\n\n');
 }
 function calendarEvents(evs, heading) {
   evs = evs.filter(e => e.date);
   if (!evs.length) { toast('Choisis d\'abord une date.'); return; }
   const many = evs.length > 1;
-  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document), android = /Android/i.test(navigator.userAgent);
-  const one = (cls, label) => many ? `<details class="calmany"><summary>${label.replace('</small>', ' · un à la fois</small>')}</summary>${evs.map((e, i) => `<button type="button" class="alt ${cls}" data-i="${i}">${esc(e.title)}<small>${esc(evLine(e))}</small></button>`).join('')}</details>` : `<button type="button" class="alt ${cls}" data-i="0">${label}</button>`;
-  const apple = `<button type="button" class="${ios ? 'ok' : 'alt'} capple">Apple Calendrier<small>iPhone, iPad, Mac${many ? ' · tout d\'un coup' : ''}</small></button>`;
-  const google = one('cgoogle', 'Google Agenda<small>Android, ordinateur</small>');
+  const google = many ? `<details class="calmany" open><summary>Google Agenda<small>un à la fois</small></summary>${evs.map((e, i) => `<button type="button" class="alt cgoogle" data-i="${i}">${esc(e.title)}<small>${esc(evLine(e))}</small></button>`).join('')}</details>`
+    : '<button type="button" class="alt cgoogle" data-i="0">Google Agenda<small>Android, iPhone, ordinateur</small></button>';
   const sh = sheet(`<p>${esc(heading || (many ? evs.length + ' répétitions' : 'Ajouter à l\'agenda'))}</p><small class="calsum"></small>
-    <button type="button" class="ok cshare">Partager (WhatsApp, SMS…)<small>message avec un lien « ajouter à mon agenda » qui marche sur tous les téléphones</small></button>
+    <button type="button" class="ok cshare">Partager (WhatsApp, SMS…)<small>message avec le lien Google Agenda</small></button>
     <small class="calsub">Ou l'ajouter à mon agenda :</small>
-    <div class="calbtns">${android ? google + apple : apple + google}
-    ${one('coutlook', 'Outlook<small>Microsoft, Hotmail</small>')}
-    <button type="button" class="alt cfile">Samsung, Proton et autres<small>${many ? 'tout d\'un coup' : 'ouvre avec ton agenda'}</small></button></div>
+    <div class="calbtns">${google}</div>
     <button class="cancel">Fermer</button>`);
   sh.classList.add('calsheet');
-  sh.querySelector('.calsum').textContent = many ? evs.map(e => (dParse(e.date) || new Date()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })).join(' · ') + ' — rappel 2 h avant.'
-    : evLine(evs[0]) + (evs[0].time ? ' (durée prévue ' + Math.round((evs[0].dur || 120) / 60 * 10) / 10 + ' h)' : ' (journée entière)') + ' — rappel 2 h avant.';
+  sh.querySelector('.calsum').textContent = many ? evs.map(e => (dParse(e.date) || new Date()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })).join(' · ')
+    : evLine(evs[0]) + (evs[0].time ? ' (durée prévue ' + Math.round((evs[0].dur || 120) / 60 * 10) / 10 + ' h)' : ' (journée entière)');
   sh.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
-    const ev = evs[+b.dataset.i || 0];
-    if (b.classList.contains('capple') || b.classList.contains('cfile')) { const u = agendaFile(evs); if (!window.open(u, '_blank', 'noopener')) location.href = u; sh.remove(); return; }
-    if (b.classList.contains('cgoogle')) { window.open(gcalUrl(evShort(ev)), '_blank', 'noopener'); if (many) b.classList.add('done'); else sh.remove(); return; }
-    if (b.classList.contains('coutlook')) { window.open(outlookUrl(evShort(ev)), '_blank', 'noopener'); if (many) b.classList.add('done'); else sh.remove(); return; }
+    if (b.classList.contains('cgoogle')) { window.open(gcalUrl(evShort(evs[+b.dataset.i || 0])), '_blank', 'noopener'); if (many) b.classList.add('done'); else sh.remove(); return; }
     if (b.classList.contains('cshare')) {
       const text = evShareText(evs);
       try {
