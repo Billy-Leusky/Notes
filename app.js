@@ -3321,7 +3321,7 @@ function renderSets() {
     const when = days == null ? 'Prochain set' : days === 0 ? 'Aujourd\'hui' : days === 1 ? 'Demain' : 'Dans ' + days + ' jours';
     return `<div class="hero" data-set="${esc(s.id)}" role="button" tabindex="0"><div class="hl"><span>${when}</span>${d ? `<em>${esc([d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), s.time && s.time.replace(':', 'h'), s.place].filter(Boolean).join(' · '))}</em>` : ''}</div>`
       + `<h2>${esc(clean(s.name || '') || 'Set sans nom')}</h2>`
-      + `<ol>${its.slice(0, 8).map(it => `<li><span>${esc(itemTitle(it))}</span>${itemKey(it) ? `<b>${esc(keyLabel(itemKey(it)))}</b>` : ''}</li>`).join('')}${its.length > 8 ? `<li class="more">+ ${its.length - 8} autre${its.length > 9 ? 's' : ''}</li>` : ''}${its.length ? '' : '<li class="more">Aucun chant pour l\'instant</li>'}</ol>`
+      + `<ol>${its.slice(0, 4).map(it => `<li><span>${esc(itemTitle(it))}</span>${itemKey(it) ? `<b>${esc(keyLabel(itemKey(it)))}</b>` : ''}</li>`).join('')}${its.length > 4 ? `<li class="more">+ ${its.length - 4} autre${its.length > 5 ? 's' : ''}</li>` : ''}${its.length ? '' : '<li class="more">Aucun chant pour l\'instant</li>'}</ol>`
       + (its.length ? `<button class="hplay" data-play="${esc(s.id)}" type="button"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Mode scène</button>` : '') + '</div>';
   };
   const first = !q && up[0];
