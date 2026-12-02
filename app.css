@@ -1526,3 +1526,14 @@ body:has(.sheet) .recfab{display:none}
 @keyframes splashIn{from{opacity:0;transform:scale(.92)}}
 @keyframes splashOut{to{opacity:0;visibility:hidden}}
 @media(prefers-reduced-motion:reduce){#splash div,.fab.shine::after,.toast .tck *{animation:none;stroke-dashoffset:0}}
+
+/* Premier set (carte « à la une ») : jamais écrasé, plus aéré et plus lisible */
+.grid{grid-auto-rows:max-content}
+.hero{padding:22px 20px 20px;margin-bottom:10px}
+.hero .hl span{font-size:13px}
+.hero .hl em{font-size:14px;color:rgba(255,255,255,.78)}
+.hero h2{font-size:30px;margin:6px 0 14px}
+.hero li{padding:9px 0;font-size:16px}
+.hero li b{font-size:13px;padding:3px 8px}
+.hero ol{margin-bottom:18px}
+.hero .hplay{height:46px;padding:0 22px;font-size:16px;border-radius:23px}
