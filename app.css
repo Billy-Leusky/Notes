@@ -1537,3 +1537,33 @@ body:has(.sheet) .recfab{display:none}
 .hero li b{font-size:13px;padding:3px 8px}
 .hero ol{margin-bottom:18px}
 .hero .hplay{height:46px;padding:0 22px;font-size:16px;border-radius:23px}
+
+/* ---------- Mes répétitions ---------- */
+.top .rehb{margin-right:-4px;color:var(--acc)}
+.top .rehb svg{width:21px;height:21px}
+.rehb .rbadge{position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--gold);color:#fff;font-style:normal;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.rhsheet .rhnew{width:100%;margin:2px 0 12px}
+.rhsheet .rhlist{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.rhsheet .rhc{width:100%;height:auto;margin:0;padding:10px 12px;font-size:15px;font-weight:400;border-radius:14px;background:var(--card);box-shadow:var(--sh1)}
+.rhsheet .rhc .bd{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.rhsheet .rhc .bd b{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rhsheet .rhc .bd span{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rhsheet .rhc .bd span:first-letter{text-transform:uppercase}
+.rhsheet .rhc .rhw{color:var(--ink)!important}
+.rhsheet .rhc .rhl{font-size:11.5px!important;font-weight:600;color:var(--acc)!important}
+.rhsheet .rhc.past{opacity:.62}
+.rhsheet .rhpast{background:none;color:var(--acc);font-size:14px;font-weight:600;height:36px;margin:4px 0 0}
+.rhsheet .rhempty{text-align:center;padding:14px 0}
+.rhedit small{display:block;margin:10px 0 4px;color:var(--mute)}
+.rhedit label{display:block}
+.rhedit .rhdt label{flex:1;min-width:0}
+.rhedit .fld{width:100%}
+.rhedit textarea.fld{resize:vertical;font:inherit;font-size:16px;padding:10px 12px}
+.rhedit .rhk{display:flex;margin-bottom:6px}
+.rhedit .rhk button{flex:1}
+.rhedit .rhsel{height:42px;margin-bottom:2px}
+.rhedit .rhppl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.rhedit .rhppl button{height:34px;padding:0 12px;margin:0;font-size:14px;font-weight:500;border-radius:17px;width:auto}
+.rhedit .rsave{margin-top:14px}
+.rhsheet .rhlist .rhc{display:flex;flex-direction:row;align-items:center;gap:14px;text-align:left}
+.rhsheet .rhc .dt{flex:none;width:52px}

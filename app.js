@@ -1109,10 +1109,12 @@ function pushUndo(entry, t) {
   else { undoStack.push({ t, ops: [entry] }); if (undoStack.length > 60) undoStack.shift(); }
   clearTimeout(undoT); undoT = setTimeout(undoUI, 80);
 }
+const rehIds = new Set();
 function undoLabel(g) {
-  const o = g.ops[0], n = UNDO_KINDS[o.kind];
+  const lab = x => x.kind === 'pnote' && rehIds.has(x.id) ? 'répétition' : UNDO_KINDS[x.kind];
+  const o = g.ops[0], n = lab(o);
   const rm = g.ops.filter(x => x.op === 'remove');
-  if (rm.length) { const top = ['set', 'song', 'item', 'rec', 'pnote'].find(k => rm.some(x => x.kind === k)); return 'Suppression (' + UNDO_KINDS[top] + ')'; }
+  if (rm.length) { const top = ['set', 'song', 'item', 'rec', 'pnote'].find(k => rm.some(x => x.kind === k)); return 'Suppression (' + lab(rm.find(x => x.kind === top)) + ')'; }
   if (o.op === 'create') return o.kind === 'item' ? 'Ajout au set' : o.kind === 'rec' ? 'Nouvel enregistrement' : 'Création (' + n + ')';
   if (o.op === 'edit' && 'pos' in o.prev) return 'Déplacement';
   const F = { title: 'titre', name: 'nom', key: 'tonalité', struct: 'structure', bpm: 'tempo', notes: 'notes', note: 'note', lead: 'lead', chordpro: 'paroles et accords', tags: 'thèmes', degs: 'degrés', date: 'date', time: 'heure', place: 'lieu', artist: 'artiste', video: 'version YouTube', links: 'liens' };
@@ -1153,6 +1155,7 @@ function undoApply() {
   // la vue affichée pointait peut-être vers un élément recréé
   for (const t of nav) if (idMap[t.id]) t.id = idMap[t.id];
   for (const t of nav) if (t.item && idMap[t.item]) t.item = idMap[t.item];
+  if (typeof rehRefresh === 'function') rehRefresh();
   toast('Annulé : ' + undoLabel(g).toLowerCase() + (g.ops.some(x => x.op === 'remove' && (x.kind === 'set' || x.kind === 'rec')) ? ' (les enregistrements supprimés sont dans la corbeille : Réglages › Corbeille)' : ''));
   try { navigator.vibrate && navigator.vibrate(10); } catch (e) {}
   refreshUI(true); undoUI();
@@ -2332,6 +2335,7 @@ async function migrateLocal() {
 function refreshUI(force) {
   const kinds = new Set(changedKinds); changedKinds.clear();
   if (!force && !kinds.size) return;
+  if (force || kinds.has('pnote') || kinds.has('set')) rehRefresh();
   if ([...kinds].some(k => k === 'song')) refreshStyles();
   const t = topNav();
   if (!t) {
@@ -6207,10 +6211,114 @@ addEventListener('hashchange', openRecLink);
 const roToken = (location.hash.match(/lire=([A-Za-z0-9]{20,40})/) || [])[1];
 if (roToken && sb) { openShared(roToken); return; }
 await migrateLocal();
+// =====================================================================
+// ================  Mes répétitions (bouton en haut à droite)  ================
+// =====================================================================
+// Une répétition = date, heure, lieu, avec qui, petite note, et un lien vers un set ou une note.
+// Rangées comme mes notes perso (type « reh ») : synchronisées sur mes appareils, visibles par moi seul.
+const rehs = () => { const l = [...pnotes.values()].filter(o => o.type === 'reh' && !o.deleted); for (const o of l) rehIds.add(o.id); return l; };
+const rehWhen = r => (r.date || '9999-12-31') + ' ' + (r.time || '99:99');
+const rehUpcoming = () => { const t = todayISO(); return rehs().filter(r => (r.date || '9999') >= t).sort((a, b) => rehWhen(a).localeCompare(rehWhen(b))); };
+function rehBadge() {
+  const b = $('#rehb'); if (!b) return;
+  const t = todayISO(), week = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+  const n = rehUpcoming().filter(r => r.date && r.date >= t && r.date <= week).length;
+  const i = b.querySelector('i'); i.textContent = n || ''; i.classList.toggle('hidden', !n);
+}
+const rehDateTxt = r => { const d = dParse(r.date); return [d ? d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : 'Date à fixer', r.time && r.time.replace(':', 'h')].filter(Boolean).join(' · '); };
+let rehNoteTitles = new Map();
+async function rehLoadNotes() { try { rehNoteTitles = new Map((await allNotes()).filter(n => !n.deleted).map(n => [n.id, clean(n.title || '') || 'Note sans titre'])); } catch (e) {} }
+const rehLink = r => r.setId && sets.get(r.setId) ? '🎵 ' + (clean(sets.get(r.setId).name || '') || 'Set sans nom') : r.noteId && rehNoteTitles.has(r.noteId) ? '📝 ' + rehNoteTitles.get(r.noteId) : '';
+function rehRow(r, past) {
+  const d = dParse(r.date), link = rehLink(r);
+  return `<button type="button" class="setc rhc${past ? ' past' : ''}" data-reh="${esc(r.id)}"><span class="dt">${d ? `<small>${d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b>` : '<small>&nbsp;</small><b>?</b>'}</span><span class="bd"><b>${esc(link ? link.slice(3) : clean(r.title || '') || 'Répétition')}</b><span>${esc([rehDateTxt(r).replace(/^\S+ /, m => m), r.place].filter(Boolean).join(' · '))}</span>${(r.with || []).length ? `<span class="rhw">avec ${esc(r.with.join(', '))}</span>` : ''}${link ? `<span class="rhl">${link.slice(0, 2)} lié</span>` : ''}</span></button>`;
+}
+let rehOpen = null;
+async function rehSheet() {
+  await rehLoadNotes();
+  const sh = sheet('<p>Mes répétitions</p><button type="button" class="ok rhnew">+ Nouvelle répétition</button><div class="rhlist"></div><button class="cancel">Fermer</button>');
+  sh.classList.add('rhsheet'); rehOpen = sh;
+  let showPast = false;
+  const draw = () => {
+    const t = todayISO(), up = rehUpcoming(), past = rehs().filter(r => r.date && r.date < t).sort((a, b) => rehWhen(b).localeCompare(rehWhen(a)));
+    html(sh.querySelector('.rhlist'), (up.length ? up.map(r => rehRow(r)).join('') : '<p class="empty-st rhempty">Aucune répétition prévue.</p>')
+      + (past.length ? `<button type="button" class="rhpast">${showPast ? 'Masquer' : 'Voir'} les passées (${past.length})</button>` + (showPast ? past.map(r => rehRow(r, true)).join('') : '') : ''));
+  };
+  sh.__draw = draw; draw();
+  sh.addEventListener('click', e => {
+    if (e.target.closest('.rhnew')) { rehEdit(null); return; }
+    if (e.target.closest('.rhpast')) { showPast = !showPast; draw(); return; }
+    const c = e.target.closest('[data-reh]'); if (c) rehEdit(pnotes.get(c.dataset.reh));
+  });
+}
+function rehRefresh() { rehBadge(); if (rehOpen && rehOpen.isConnected && rehOpen.__draw) rehOpen.__draw(); }
+// Personnes proposées : les membres de mes équipes + les noms déjà utilisés
+function rehPeople() {
+  const names = new Set();
+  for (const m of members || []) if (m.name && (!user || m.user_id !== user.id)) names.add(clean(m.name));
+  for (const r of rehs()) for (const n of r.with || []) names.add(n);
+  return [...names].filter(Boolean).sort((a, b) => a.localeCompare(b, 'fr'));
+}
+function rehEdit(r, preset) {
+  const isNew = !r;
+  const v = r ? { ...r, with: [...(r.with || [])] } : { date: todayISO(), time: '', place: '', with: [], text: '', setId: '', noteId: '', ...(preset || {}) };
+  const places = [...new Set(rehs().map(x => clean(x.place || '')).filter(Boolean))];
+  const setList = [...sets.values()].filter(s => !s.template && !s.deleted).sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 60);
+  const noteList = [...rehNoteTitles.entries()].slice(0, 60);
+  const sh = sheet(`<p>${isNew ? 'Nouvelle répétition' : 'Répétition'}</p>
+    <div class="row2 rhdt"><label><small>Date</small><input type="date" class="fld rd" value="${esc(v.date || '')}"></label><label><small>Heure</small><input type="time" class="fld rt" value="${esc(v.time || '')}"></label></div>
+    <label><small>Lieu</small><input class="fld rp" list="rh-places" placeholder="Ex. Église, salle 2…" value="${esc(v.place || '')}"></label>
+    <datalist id="rh-places">${places.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+    <small>Pour</small><div class="seg small rhk"><button type="button" data-k="">Rien</button><button type="button" data-k="set">Un set</button><button type="button" data-k="note">Une note</button></div>
+    <select class="fld rhsel hidden"></select>
+    <small>Avec qui</small><div class="chips rhppl"></div><input class="fld rho" placeholder="Ajouter une personne…" enterkeyhint="done">
+    <label><small>Note</small><textarea class="fld rx" rows="2" placeholder="Ex. apporter l'ampli, travailler le pont">${esc(v.text || '')}</textarea></label>
+    <div class="rhgo"></div>
+    <button type="button" class="ok rsave">Enregistrer</button>${isNew ? '' : '<button type="button" class="alt rdel">Supprimer</button>'}<button class="cancel">Annuler</button>`);
+  sh.classList.add('rhedit');
+  let kind = v.setId ? 'set' : v.noteId ? 'note' : '';
+  const sel = sh.querySelector('.rhsel');
+  const drawKind = () => {
+    sh.querySelectorAll('.rhk button').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
+    sel.classList.toggle('hidden', !kind);
+    if (kind === 'set') sel.innerHTML = '<option value="">Choisir un set…</option>' + setList.map(s => { const d = dParse(s.date); return `<option value="${esc(s.id)}"${s.id === v.setId ? ' selected' : ''}>${esc((clean(s.name || '') || 'Set sans nom') + (d ? ' – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : ''))}</option>`; }).join('');
+    else if (kind === 'note') sel.innerHTML = '<option value="">Choisir une note…</option>' + noteList.map(([id, t]) => `<option value="${esc(id)}"${id === v.noteId ? ' selected' : ''}>${esc(t)}</option>`).join('');
+    const go = sh.querySelector('.rhgo'), lid = kind === 'set' ? v.setId : kind === 'note' ? v.noteId : '';
+    go.innerHTML = !isNew && lid ? `<button type="button" class="alt ropen">Ouvrir ${kind === 'set' ? 'le set' : 'la note'}</button>` : '';
+  };
+  const drawPpl = () => {
+    const all = [...new Set([...rehPeople(), ...v.with])].sort((a, b) => a.localeCompare(b, 'fr'));
+    sh.querySelector('.rhppl').innerHTML = all.length ? all.map(n => `<button type="button" class="${v.with.includes(n) ? 'on' : ''}" data-p="${esc(n)}">${esc(n)}</button>`).join('') : '<span class="empty-st">Tape un prénom ci-dessous.</span>';
+  };
+  drawKind(); drawPpl();
+  const addOther = () => { const i = sh.querySelector('.rho'), n = clean(i.value); if (n && !v.with.includes(n)) v.with.push(n); i.value = ''; drawPpl(); };
+  sh.querySelector('.rho').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addOther(); } });
+  sh.querySelector('.rho').addEventListener('change', addOther);
+  sel.addEventListener('change', () => { if (kind === 'set') v.setId = sel.value; else v.noteId = sel.value; });
+  sh.addEventListener('click', async e => {
+    const k = e.target.closest('[data-k]'); if (k) { kind = k.dataset.k; drawKind(); return; }
+    const p = e.target.closest('[data-p]'); if (p) { const n = p.dataset.p; v.with = v.with.includes(n) ? v.with.filter(x => x !== n) : [...v.with, n]; drawPpl(); return; }
+    if (e.target.closest('.ropen')) {
+      document.querySelectorAll('.sheet').forEach(x => x.remove());
+      if (kind === 'set' && sets.get(v.setId)) { nav = []; go('set', { id: v.setId }); }
+      else if (kind === 'note') { const n = await get('notes', v.noteId); if (n && !n.deleted) { tab = 'notes'; setPref('tab', tab); nav = []; openNote(n); } }
+      return;
+    }
+    if (e.target.closest('.rdel')) { remove('pnote', r); pushSoon(300); sh.remove(); rehRefresh(); toast('Répétition supprimée'); return; }
+    if (e.target.closest('.rsave')) {
+      addOther();
+      const f = { type: 'reh', date: sh.querySelector('.rd').value, time: sh.querySelector('.rt').value, place: clean(sh.querySelector('.rp').value),
+        with: v.with, text: sh.querySelector('.rx').value.trim(), setId: kind === 'set' ? v.setId || '' : '', noteId: kind === 'note' ? v.noteId || '' : '' };
+      if (isNew) rehIds.add(create('pnote', f, null).id); else edit('pnote', r, f);
+      pushSoon(300); sh.remove(); rehRefresh(); haptic(); toast(isNew ? 'Ajouté : répétition du ' + (dParse(f.date) ? dParse(f.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : '…') : 'Enregistré');
+    }
+  });
+}
+$('#rehb').onclick = () => { haptic(); rehSheet(); };
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
 applyTheme(); applyTextSize();
-render(); recFabSync(); warmLyrics(); syncBarColor();
+render(); recFabSync(); warmLyrics(); syncBarColor(); rehBadge();
 { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
 if (!pref('toured', '') && !songs.size && !sets.size && !(await all('notes')).length && !roToken) setTimeout(tourSheet, 600);
