@@ -3782,67 +3782,19 @@ const outlookUrl = e => { const t = e.time || '', iso = (d, tm, add) => { const 
     + (e.place ? '&location=' + encodeURIComponent(e.place) : '') + (e.desc ? '&body=' + encodeURIComponent(e.desc) : ''); };
 const evLine = e => [dLong(e.date), e.time ? e.time.replace(':', 'h') : '', e.place].filter(Boolean).join(' · ');
 const evText = evs => evs.map(e => '• ' + e.title + '\n  ' + evLine(e) + (e.desc ? '\n  ' + e.desc.replace(/\n/g, '\n  ') : '')).join('\n\n');
-// Carte image (PNG) d'une ou plusieurs répétitions / sets, aux couleurs de l'app, à envoyer comme
-// une photo. Dessinée sur un canevas : une première passe mesure la hauteur, la seconde dessine.
-let cardIcon = null;
-function loadCardIcon() {
-  if (cardIcon) return cardIcon;
-  cardIcon = new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = 'icon-noir-180.png'; });
-  return cardIcon;
-}
-async function evCard(evs) {
-  const W = 1080, P = 64, icon = await loadCardIcon();
-  const SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Roboto, sans-serif';
-  const cv = document.createElement('canvas'), g = cv.getContext('2d');
-  const wrap = (txt, font, maxW) => { g.font = font; const out = []; for (const para of String(txt || '').split('\n')) { let line = ''; for (const w of para.split(/\s+/)) { const t = line ? line + ' ' + w : w; if (line && g.measureText(t).width > maxW) { out.push(line); line = w; } else line = t; } out.push(line); } return out.filter((l, i, a) => l || i < a.length - 1); };
-  const layout = draw => {
-    let y = P;
-    // en-tête : icône + nom de l'app + titre
-    if (draw) { if (icon) { g.save(); g.beginPath(); g.roundRect(P, y, 64, 64, 15); g.clip(); g.drawImage(icon, P, y, 64, 64); g.restore(); }
-      g.fillStyle = '#8a8075'; g.font = '600 22px ' + SANS; g.letterSpacing = '6px'; g.fillText('SETS & NOTES', P + 84, y + 41); g.letterSpacing = '0px'; }
-    y += 64 + 40;
-    const head = evs.length > 1 ? evs.length + (evs.every(e => /^Répétition/.test(e.title)) ? ' répétitions' : ' dates') : /^Répétition/.test(evs[0].title) ? 'Répétition' : 'Rendez-vous';
-    if (draw) { g.fillStyle = '#1f1913'; g.font = '700 64px ' + SANS; g.fillText(head, P, y + 52); }
-    y += 64 + 36;
-    for (const e of evs) {
-      const x = P + 32, tx = x + 150, maxW = W - P - 32 - tx;
-      const title = e.title.replace(/^Répétition – /, '') || e.title;
-      const tl = wrap(title, '700 44px ' + SANS, maxW), ml = wrap(evLine(e).replace(/^./, c => c.toUpperCase()), '500 32px ' + SANS, maxW);
-      const wl = e.with && e.with.length ? wrap('Avec ' + e.with.join(', '), '500 30px ' + SANS, maxW) : [];
-      const nl = e.note ? wrap(e.note, 'italic 400 30px ' + SANS, maxW) : [];
-      const songs = (e.songs || []).slice(0, 12), sl = songs.length ? songs.map(t => wrap(t, '400 29px ' + SANS, maxW - 44)[0]) : [];
-      let h = 32 + tl.length * 54 + 8 + ml.length * 42 + (wl.length ? 12 + wl.length * 40 : 0) + (nl.length ? 12 + nl.length * 40 : 0) + (sl.length ? 22 + sl.length * 40 + ((e.songs || []).length > 12 ? 40 : 0) : 0) + 32;
-      h = Math.max(h, 190);
-      if (draw) {
-        g.save(); g.shadowColor = 'rgba(40,25,10,.10)'; g.shadowBlur = 30; g.shadowOffsetY = 8; g.fillStyle = '#fff'; g.beginPath(); g.roundRect(P, y, W - 2 * P, h, 32); g.fill(); g.restore();
-        // pavé date doré
-        const d = dParse(e.date), dx = x, dy = y + 32, gold = g.createLinearGradient(dx, dy, dx + 112, dy + 40);
-        gold.addColorStop(0, '#d2ad6e'); gold.addColorStop(.55, '#a87631'); gold.addColorStop(1, '#7d5420');
-        g.fillStyle = '#faf7f1'; g.beginPath(); g.roundRect(dx, dy, 112, 124, 20); g.fill();
-        g.save(); g.beginPath(); g.roundRect(dx, dy, 112, 124, 20); g.clip(); g.fillStyle = gold; g.fillRect(dx, dy, 112, 38); g.restore();
-        g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '700 22px ' + SANS; g.fillText(d ? d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '').toUpperCase() : '', dx + 56, dy + 27);
-        g.fillStyle = '#1f1913'; g.font = '700 54px ' + SANS; g.fillText(d ? String(d.getDate()) : '?', dx + 56, dy + 100); g.textAlign = 'left';
-        let ty = y + 32;
-        g.fillStyle = '#1f1913'; g.font = '700 44px ' + SANS; for (const l of tl) { g.fillText(l, tx, ty + 42); ty += 54; }
-        ty += 8; g.fillStyle = '#8a6a3b'; g.font = '500 32px ' + SANS; for (const l of ml) { g.fillText(l, tx, ty + 32); ty += 42; }
-        if (wl.length) { ty += 12; g.fillStyle = '#4a3f35'; g.font = '500 30px ' + SANS; for (const l of wl) { g.fillText(l, tx, ty + 30); ty += 40; } }
-        if (nl.length) { ty += 12; g.fillStyle = '#6b6158'; g.font = 'italic 400 30px ' + SANS; for (const l of nl) { g.fillText(l, tx, ty + 30); ty += 40; } }
-        if (sl.length) {
-          ty += 10; g.strokeStyle = 'rgba(168,118,49,.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(tx, ty); g.lineTo(W - P - 32, ty); g.stroke(); ty += 12;
-          sl.forEach((l, i) => { g.fillStyle = '#a87631'; g.font = '700 26px ' + SANS; g.fillText(String(i + 1), tx, ty + 30); g.fillStyle = '#1f1913'; g.font = '400 29px ' + SANS; g.fillText(l, tx + 44, ty + 30); ty += 40; });
-          if ((e.songs || []).length > 12) { g.fillStyle = '#8a8075'; g.font = '400 26px ' + SANS; g.fillText('+ ' + (e.songs.length - 12) + ' autres', tx + 44, ty + 30); }
-        }
-      }
-      y += h + 28;
-    }
-    return y + P - 28;
-  };
-  const H = layout(false);
-  cv.width = W; cv.height = H;
-  g.fillStyle = '#f4f1eb'; g.fillRect(0, 0, W, H);
-  const glow = g.createRadialGradient(W, 0, 0, W, 0, 700); glow.addColorStop(0, 'rgba(226,192,138,.35)'); glow.addColorStop(1, 'rgba(226,192,138,0)'); g.fillStyle = glow; g.fillRect(0, 0, W, H);
-  layout(true);
-  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('image')), 'image/png'));
+// Message à partager : infos de chaque évènement + liens pour l'ajouter à son agenda
+// (Google et Outlook en un clic ; iPhone : le fichier .ics joint)
+function evShareText(evs) {
+  const short = e => ({ ...e, desc: [(e.with || []).length ? 'Avec : ' + e.with.join(', ') : '', e.note || ''].filter(Boolean).join('\n') });
+  const blocks = evs.map(e => {
+    const L = ['📅 ' + e.title, evLine(e).replace(/^./, c => c.toUpperCase())];
+    if ((e.with || []).length) L.push('👥 Avec : ' + e.with.join(', '));
+    if (e.note) L.push('📝 ' + e.note);
+    if ((e.songs || []).length) L.push('🎵 ' + e.songs.map((t, i) => (i + 1) + '. ' + t).join('\n    '));
+    L.push('➕ Google Agenda : ' + gcalUrl(short(e)), '➕ Outlook : ' + outlookUrl(short(e)));
+    return L.join('\n');
+  });
+  return blocks.join('\n\n') + '\n\n📲 iPhone / autres agendas : ouvre le fichier « .ics » joint (s\'il y en a un).';
 }
 function calendarEvents(evs, heading) {
   evs = evs.filter(e => e.date);
@@ -3857,8 +3809,8 @@ function calendarEvents(evs, heading) {
     <div class="calbtns">${android ? google + apple : apple + google}
     ${one('coutlook', 'Outlook<small>Microsoft, Hotmail</small>')}
     <button type="button" class="alt cfile">Samsung, Proton et autres<small>fichier agenda (.ics)${many ? ' · tout d\'un coup' : ''}</small></button>
-    <button type="button" class="alt cimg">Image à partager<small>WhatsApp, SMS, Messenger… comme une photo</small></button>
-    <button type="button" class="alt cshare">Texte à partager<small>message simple, à coller où tu veux</small></button></div>
+    <button type="button" class="alt cshare">Message + fichier agenda<small>WhatsApp, SMS, mail… avec les liens « ajouter à l'agenda »</small></button>
+    <button type="button" class="alt ctext">Message seul avec les liens<small>si le fichier ne passe pas</small></button></div>
     <button class="cancel">Fermer</button>`);
   sh.classList.add('calsheet');
   sh.querySelector('.calsum').textContent = many ? evs.map(e => (dParse(e.date) || new Date()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })).join(' · ') + ' — rappel 2 h avant.'
@@ -3875,20 +3827,12 @@ function calendarEvents(evs, heading) {
       if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (x) {} } else dl();
       return;
     }
-    if (b.classList.contains('cimg')) {
-      b.disabled = true;
+    if (b.classList.contains('cshare') || b.classList.contains('ctext')) {
+      const text = evShareText(evs), withFile = b.classList.contains('cshare'), f = file();
       try {
-        const blob = await evCard(evs), f = new File([blob], base + '.png', { type: 'image/png' });
-        if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (x) {} }
-        else { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast('Image enregistrée : envoie-la depuis tes photos ou téléchargements'); }
-      } catch (x) { toast('Impossible de créer l\'image.'); }
-      b.disabled = false; return;
-    }
-    if (b.classList.contains('cshare')) {
-      const text = evText(evs);
-      try {
-        if (navigator.share) await navigator.share({ text });
-        else { await navigator.clipboard.writeText(text); toast('Copié : colle-le dans ton message'); }
+        if (withFile && navigator.canShare && navigator.canShare({ files: [f], text })) await navigator.share({ text, files: [f] });
+        else if (navigator.share) await navigator.share({ text });
+        else { await navigator.clipboard.writeText(text); toast('Copié : colle-le dans WhatsApp ou un message'); if (withFile) dl(); }
       } catch (x) {}
     }
   });
