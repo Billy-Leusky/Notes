@@ -1592,3 +1592,10 @@ body:has(.sheet) .recfab{display:none}
 .calsheet .cshare{display:flex;flex-direction:column;align-items:flex-start;height:auto;min-height:56px;padding:9px 16px;text-align:left;width:100%;margin:0 0 4px}
 .calsheet .cshare small{font-size:12.5px;font-weight:500;color:rgba(255,255,255,.88);margin-top:1px}
 .calsheet .calsub{display:block;margin:12px 0 8px;color:var(--mute)}
+/* Champs date / heure affichés à la française */
+.frdt{position:relative;display:block}
+.frdt>input{width:100%;color:transparent}
+.frdt>input::-webkit-datetime-edit{color:transparent}
+.frdt>.frv{position:absolute;left:12px;right:34px;top:50%;transform:translateY(-50%);pointer-events:none;font-size:16px;color:var(--ink);white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
+.frdt.empty>.frv{color:var(--mute)}
+@media(hover:hover) and (pointer:fine){.frdt>input:focus{color:inherit}.frdt>input:focus::-webkit-datetime-edit{color:inherit}.frdt>input:focus+.frv{visibility:hidden}}

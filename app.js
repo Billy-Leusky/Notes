@@ -3222,7 +3222,7 @@ function copySet(src, fields, team) {
 }
 function newSetSheet(team, tpls) {
   const sh = sheet('<p>Nouveau set</p><button class="ok blank">Set vide</button><small>Ou à partir d\'un modèle :</small><div class="tpls"></div><button class="cancel">Annuler</button>');
-  html(sh.querySelector('.tpls'), tpls.map(t => { const n = itemsOf(t.id).length; return `<div class="tplrow"><button class="use" data-tpl="${esc(t.id)}"><b>${esc(clean(t.name || '') || 'Modèle')}</b><em>${[n + ' chant' + (n > 1 ? 's' : ''), t.dow !== '' && t.dow != null ? 'le ' + DOW[t.dow] : '', t.time, t.place].filter(Boolean).map(esc).join(' · ')}</em></button><button class="ed" data-edtpl="${esc(t.id)}" aria-label="Modifier le modèle">✎</button></div>`; }).join(''));
+  html(sh.querySelector('.tpls'), tpls.map(t => { const n = itemsOf(t.id).length; return `<div class="tplrow"><button class="use" data-tpl="${esc(t.id)}"><b>${esc(clean(t.name || '') || 'Modèle')}</b><em>${[n + ' chant' + (n > 1 ? 's' : ''), t.dow !== '' && t.dow != null ? 'le ' + DOW[t.dow] : '', t.time && t.time.replace(':', 'h'), t.place].filter(Boolean).map(esc).join(' · ')}</em></button><button class="ed" data-edtpl="${esc(t.id)}" aria-label="Modifier le modèle">✎</button></div>`; }).join(''));
   sh.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.classList.contains('blank')) { sh.remove(); const s = create('set', { name: '', date: todayISO(), notes: '' }, team); return go('set', { id: s.id, focus: true }); }
@@ -6372,6 +6372,26 @@ function rehEdit(r, preset) {
   });
 }
 $('#rehb').onclick = () => { haptic(); rehSheet(); };
+// Champs date et heure : affichage à la française (jj/mm/aaaa, 24 h) quel que soit le réglage de
+// langue du téléphone. Le champ d'origine reste dessous (calendrier et roue du téléphone), seul le
+// texte affiché est remplacé ; pendant la saisie au clavier (ordinateur), le champ normal réapparaît.
+const FR_DONE = new WeakSet(), VALUE_DESC = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+function frField(inp) {
+  if (FR_DONE.has(inp) || !inp.parentNode) return; FR_DONE.add(inp);
+  const wrap = document.createElement('span'), lab = document.createElement('span');
+  wrap.className = 'frdt'; lab.className = 'frv'; lab.setAttribute('aria-hidden', 'true');
+  inp.parentNode.insertBefore(wrap, inp); wrap.append(inp, lab);
+  const show = () => {
+    const v = VALUE_DESC.get.call(inp), date = inp.type === 'date';
+    lab.textContent = v ? (date ? v.split('-').reverse().join('/') : v.slice(0, 5)) : (date ? 'jj/mm/aaaa' : '--:--');
+    wrap.classList.toggle('empty', !v);
+  };
+  try { Object.defineProperty(inp, 'value', { configurable: true, get() { return VALUE_DESC.get.call(this); }, set(x) { VALUE_DESC.set.call(this, x); show(); } }); } catch (e) {}
+  inp.addEventListener('input', show); inp.addEventListener('change', show); show();
+}
+const frFields = root => root.querySelectorAll && root.querySelectorAll('input[type=date],input[type=time]').forEach(frField);
+frFields(document);
+new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) frFields(n); }).observe(document.body, { childList: true });
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
 applyTheme(); applyTextSize();
