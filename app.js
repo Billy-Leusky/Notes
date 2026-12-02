@@ -3751,28 +3751,80 @@ function icsDate(date, time, addMin = 0) {
 function calText(set) {
   return itemsOf(set.id).map((it, i) => (i + 1) + '. ' + itemTitle(it) + (itemKey(it) ? ' (' + keyLabel(itemKey(it)) + ')' : '')).join('\n') + (clean(set.notes || '') ? '\n\n' + set.notes : '');
 }
+// Un ou plusieurs évènements → agenda : Apple Calendrier (fichier .ics, iPhone/iPad/Mac),
+// Google Agenda (Android), Outlook, Samsung et autres (fichier .ics partagé), ou message aux musiciens.
+// ev = { uid, title, date, time, dur (min), place, desc }
+const icsEsc = v => String(v || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const isoDay = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const nextDay = iso => { const d = dParse(iso); d.setDate(d.getDate() + 1); return isoDay(d); };
+function buildIcs(evs) {
+  const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sets & Notes//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  for (const e of evs) {
+    const t = e.time || '';
+    out.push('BEGIN:VEVENT', 'UID:' + e.uid + '@sets-notes', 'DTSTAMP:' + now,
+      t ? 'DTSTART:' + icsDate(e.date, t) : 'DTSTART;VALUE=DATE:' + icsDate(e.date, ''),
+      t ? 'DTEND:' + icsDate(e.date, t, e.dur || 120) : 'DTEND;VALUE=DATE:' + icsDate(nextDay(e.date), ''),
+      'SUMMARY:' + icsEsc(e.title));
+    if (e.place) out.push('LOCATION:' + icsEsc(e.place));
+    if (e.desc) out.push('DESCRIPTION:' + icsEsc(e.desc));
+    out.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEsc(e.title), 'TRIGGER:-PT2H', 'END:VALARM', 'END:VEVENT');
+  }
+  out.push('END:VCALENDAR');
+  return out.join('\r\n');
+}
+const gcalUrl = e => { const t = e.time || ''; return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(e.title)
+  + '&dates=' + (t ? icsDate(e.date, t) + '/' + icsDate(e.date, t, e.dur || 120) : icsDate(e.date, '') + '/' + icsDate(nextDay(e.date), ''))
+  + (e.desc ? '&details=' + encodeURIComponent(e.desc) : '') + (e.place ? '&location=' + encodeURIComponent(e.place) : ''); };
+const outlookUrl = e => { const t = e.time || '', iso = (d, tm, add) => { const x = new Date(d + 'T' + tm + ':00'); x.setMinutes(x.getMinutes() + (add || 0)); return isoDay(x) + 'T' + String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0') + ':00'; };
+  return 'https://outlook.live.com/calendar/0/deeplink/compose?path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&subject=' + encodeURIComponent(e.title)
+    + (t ? '&startdt=' + encodeURIComponent(iso(e.date, t)) + '&enddt=' + encodeURIComponent(iso(e.date, t, e.dur || 120)) : '&startdt=' + e.date + '&enddt=' + nextDay(e.date) + '&allday=true')
+    + (e.place ? '&location=' + encodeURIComponent(e.place) : '') + (e.desc ? '&body=' + encodeURIComponent(e.desc) : ''); };
+const evLine = e => [dLong(e.date), e.time ? e.time.replace(':', 'h') : '', e.place].filter(Boolean).join(' · ');
+const evText = evs => evs.map(e => '• ' + e.title + '\n  ' + evLine(e) + (e.desc ? '\n  ' + e.desc.replace(/\n/g, '\n  ') : '')).join('\n\n');
+function calendarEvents(evs, heading) {
+  evs = evs.filter(e => e.date);
+  if (!evs.length) { toast('Choisis d\'abord une date.'); return; }
+  const many = evs.length > 1, base = (many ? 'repetitions' : evs[0].title).replace(/[\\/:*?"<>|]+/g, '').slice(0, 60) || 'agenda';
+  const file = () => new File([buildIcs(evs)], base + '.ics', { type: 'text/calendar' });
+  const ios = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document, android = /Android/i.test(navigator.userAgent);
+  const one = (cls, label) => many ? `<details class="calmany"><summary>${label.replace('</small>', ' · un à la fois</small>')}</summary>${evs.map((e, i) => `<button type="button" class="alt ${cls}" data-i="${i}">${esc(e.title)}<small>${esc(evLine(e))}</small></button>`).join('')}</details>` : `<button type="button" class="alt ${cls}" data-i="0">${label}</button>`;
+  const apple = `<button type="button" class="${ios ? 'ok' : 'alt'} capple">Apple Calendrier<small>iPhone, iPad, Mac${many ? ' · tout d\'un coup' : ''}</small></button>`;
+  const google = one('cgoogle', 'Google Agenda<small>Android, ordinateur</small>');
+  const sh = sheet(`<p>${esc(heading || (many ? evs.length + ' répétitions' : 'Ajouter à l\'agenda'))}</p><small class="calsum"></small>
+    <div class="calbtns">${android ? google + apple : apple + google}
+    ${one('coutlook', 'Outlook<small>Microsoft, Hotmail</small>')}
+    <button type="button" class="alt cfile">Samsung, Proton et autres<small>fichier agenda (.ics)${many ? ' · tout d\'un coup' : ''}</small></button>
+    <button type="button" class="alt cshare">Envoyer aux musiciens<small>message + fichier agenda</small></button></div>
+    <button class="cancel">Fermer</button>`);
+  sh.classList.add('calsheet');
+  sh.querySelector('.calsum').textContent = many ? evs.map(e => (dParse(e.date) || new Date()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })).join(' · ') + ' — rappel 2 h avant.'
+    : evLine(evs[0]) + (evs[0].time ? ' (durée prévue ' + Math.round((evs[0].dur || 120) / 60 * 10) / 10 + ' h)' : ' (journée entière)') + ' — rappel 2 h avant.';
+  const dl = () => { const f = file(), u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+  sh.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const ev = evs[+b.dataset.i || 0];
+    if (b.classList.contains('capple')) { dl(); sh.remove(); return; }
+    if (b.classList.contains('cgoogle')) { window.open(gcalUrl(ev), '_blank', 'noopener'); if (many) b.classList.add('done'); else sh.remove(); return; }
+    if (b.classList.contains('coutlook')) { window.open(outlookUrl(ev), '_blank', 'noopener'); if (many) b.classList.add('done'); else sh.remove(); return; }
+    if (b.classList.contains('cfile')) {
+      const f = file();
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (x) {} } else dl();
+      return;
+    }
+    if (b.classList.contains('cshare')) {
+      const text = evText(evs), f = file();
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [f], text })) await navigator.share({ text, files: [f] });
+        else if (navigator.share) await navigator.share({ text });
+        else { await navigator.clipboard.writeText(text); toast('Copié : colle-le dans ton message'); }
+      } catch (x) {}
+    }
+  });
+}
 function calendarSheet(set) {
   if (!set.date) { toast('Choisis d\'abord une date pour ce set.'); return; }
-  const name = clean(set.name || '') || 'Set', t = set.time || '';
-  const start = icsDate(set.date, t), end = t ? icsDate(set.date, t, 120) : icsDate(set.date, '', 0);
-  const allDayEnd = (() => { const d = dParse(set.date); d.setDate(d.getDate() + 1); return icsDate(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), ''); })();
-  const esc2 = v => String(v || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
-  const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sets & Notes//FR', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', 'UID:' + set.id + '@sets-notes', 'DTSTAMP:' + now,
-    t ? 'DTSTART:' + start : 'DTSTART;VALUE=DATE:' + start, t ? 'DTEND:' + end : 'DTEND;VALUE=DATE:' + allDayEnd,
-    'SUMMARY:' + esc2(name), set.place ? 'LOCATION:' + esc2(set.place) : '', 'DESCRIPTION:' + esc2(calText(set)),
-    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc2(name), 'TRIGGER:-PT2H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
-  const g = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(name) + '&dates=' + (t ? start + '/' + end : start + '/' + allDayEnd)
-    + '&details=' + encodeURIComponent(calText(set)) + (set.place ? '&location=' + encodeURIComponent(set.place) : '');
-  const sh = sheet('<p>Ajouter au calendrier</p><small></small><button class="ok ics">Calendrier du téléphone</button><button class="alt gg">Google Agenda</button><button class="cancel">Annuler</button>');
-  sh.querySelector('small').textContent = [dLong(set.date), t ? 'à ' + t.replace(':', 'h') + ' (durée prévue 2 h)' : 'journée entière', set.place].filter(Boolean).join(' · ') + ' — rappel 2 h avant.';
-  sh.querySelector('.ics').onclick = () => {
-    const f = new File([ics], (name.replace(/[\\/:*?"<>|]+/g, '') || 'set') + '.ics', { type: 'text/calendar' });
-    const u = URL.createObjectURL(f), a = document.createElement('a');
-    a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(u), 60000); sh.remove();
-  };
-  sh.querySelector('.gg').onclick = () => { window.open(g, '_blank', 'noopener'); sh.remove(); };
+  calendarEvents([{ uid: set.id, title: clean(set.name || '') || 'Set', date: set.date, time: set.time || '', dur: 120, place: set.place || '', desc: calText(set) }], 'Ajouter le set à l\'agenda');
 }
 $('#set-cal').onclick = () => { const s = curSet(); if (s) calendarSheet(s); };
 // ---------- Set disponible hors ligne ----------
@@ -6233,10 +6285,27 @@ function rehRow(r, past) {
   const d = dParse(r.date), link = rehLink(r);
   return `<button type="button" class="setc rhc${past ? ' past' : ''}" data-reh="${esc(r.id)}"><span class="dt">${d ? `<small>${d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b>` : '<small>&nbsp;</small><b>?</b>'}</span><span class="bd"><b>${esc(link ? link.slice(3) : clean(r.title || '') || 'Répétition')}</b><span>${esc([rehDateTxt(r).replace(/^\S+ /, m => m), r.place].filter(Boolean).join(' · '))}</span>${(r.with || []).length ? `<span class="rhw">avec ${esc(r.with.join(', '))}</span>` : ''}${link ? `<span class="rhl">${link.slice(0, 2)} lié</span>` : ''}</span></button>`;
 }
+// Évènement d'agenda d'une répétition
+function rehEvent(r) {
+  const set = r.setId && sets.get(r.setId), nt = r.noteId && rehNoteTitles.get(r.noteId);
+  const desc = [(r.with || []).length ? 'Avec : ' + r.with.join(', ') : '', r.text || '', set ? 'Set « ' + (clean(set.name || '') || 'sans nom') + ' » :\n' + calText(set) : nt ? 'Note : ' + nt : ''].filter(Boolean).join('\n\n');
+  return { uid: r.id, title: 'Répétition' + (set ? ' – ' + (clean(set.name || '') || 'set') : nt ? ' – ' + nt : ''), date: r.date, time: r.time || '', dur: 120, place: r.place || '', desc };
+}
+// Choix de plusieurs répétitions à mettre dans l'agenda (toutes les prochaines cochées)
+function rehCalPick() {
+  const up = rehUpcoming().filter(r => r.date);
+  if (!up.length) { toast('Aucune répétition à venir avec une date.'); return; }
+  if (up.length === 1) { calendarEvents([rehEvent(up[0])]); return; }
+  const sh = sheet(`<p>Quelles répétitions ?</p><div class="rhpick">${up.map(r => `<label><input type="checkbox" checked value="${esc(r.id)}"><span><b>${esc(rehEvent(r).title)}</b><small>${esc([rehDateTxt(r), r.place].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div><button type="button" class="ok rgo">Continuer</button><button class="cancel">Annuler</button>`);
+  sh.classList.add('rhedit');
+  const upd = () => { const n = sh.querySelectorAll('.rhpick input:checked').length; const b = sh.querySelector('.rgo'); b.textContent = 'Continuer (' + n + ')'; b.disabled = !n; };
+  sh.addEventListener('change', upd); upd();
+  sh.querySelector('.rgo').onclick = () => { const ids = [...sh.querySelectorAll('.rhpick input:checked')].map(i => i.value); sh.remove(); calendarEvents(ids.map(id => rehEvent(pnotes.get(id)))); };
+}
 let rehOpen = null;
 async function rehSheet() {
   await rehLoadNotes();
-  const sh = sheet('<p>Mes répétitions</p><button type="button" class="ok rhnew">+ Nouvelle répétition</button><div class="rhlist"></div><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Mes répétitions</p><div class="row2 rhtop"><button type="button" class="ok rhnew">+ Nouvelle</button><button type="button" class="alt rhcal">📅 Agenda / partager</button></div><div class="rhlist"></div><button class="cancel">Fermer</button>');
   sh.classList.add('rhsheet'); rehOpen = sh;
   let showPast = false;
   const draw = () => {
@@ -6247,6 +6316,7 @@ async function rehSheet() {
   sh.__draw = draw; draw();
   sh.addEventListener('click', e => {
     if (e.target.closest('.rhnew')) { rehEdit(null); return; }
+    if (e.target.closest('.rhcal')) { rehCalPick(); return; }
     if (e.target.closest('.rhpast')) { showPast = !showPast; draw(); return; }
     const c = e.target.closest('[data-reh]'); if (c) rehEdit(pnotes.get(c.dataset.reh));
   });
@@ -6284,7 +6354,7 @@ function rehEdit(r, preset) {
     if (kind === 'set') sel.innerHTML = '<option value="">Choisir un set…</option>' + setList.map(s => { const d = dParse(s.date); return `<option value="${esc(s.id)}"${s.id === v.setId ? ' selected' : ''}>${esc((clean(s.name || '') || 'Set sans nom') + (d ? ' – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : ''))}</option>`; }).join('');
     else if (kind === 'note') sel.innerHTML = '<option value="">Choisir une note…</option>' + noteList.map(([id, t]) => `<option value="${esc(id)}"${id === v.noteId ? ' selected' : ''}>${esc(t)}</option>`).join('');
     const go = sh.querySelector('.rhgo'), lid = kind === 'set' ? v.setId : kind === 'note' ? v.noteId : '';
-    go.innerHTML = !isNew && lid ? `<button type="button" class="alt ropen">Ouvrir ${kind === 'set' ? 'le set' : 'la note'}</button>` : '';
+    go.innerHTML = (!isNew ? '<button type="button" class="alt rcal">📅 Ajouter à l\'agenda / partager</button>' : '') + (!isNew && lid ? `<button type="button" class="alt ropen">Ouvrir ${kind === 'set' ? 'le set' : 'la note'}</button>` : '');
   };
   const drawPpl = () => {
     const all = [...new Set([...rehPeople(), ...v.with])].sort((a, b) => a.localeCompare(b, 'fr'));
@@ -6304,6 +6374,7 @@ function rehEdit(r, preset) {
       else if (kind === 'note') { const n = await get('notes', v.noteId); if (n && !n.deleted) { tab = 'notes'; setPref('tab', tab); nav = []; openNote(n); } }
       return;
     }
+    if (e.target.closest('.rcal')) { calendarEvents([rehEvent({ ...r, date: sh.querySelector('.rd').value, time: sh.querySelector('.rt').value, place: clean(sh.querySelector('.rp').value), with: v.with, text: sh.querySelector('.rx').value.trim(), setId: kind === 'set' ? v.setId : '', noteId: kind === 'note' ? v.noteId : '' })]); return; }
     if (e.target.closest('.rdel')) { remove('pnote', r); pushSoon(300); sh.remove(); rehRefresh(); toast('Répétition supprimée'); return; }
     if (e.target.closest('.rsave')) {
       addOther();
