@@ -32,6 +32,29 @@ function emptyHTML(kind, text) {
   const [head, ...rest] = String(text).split('<br>');
   return `<div class="empty"><svg class="eill" viewBox="0 0 84 84" aria-hidden="true">${EILL[kind] || EILL.search}</svg><b>${head}</b>${rest.join('<br>')}</div>`;
 }
+// Petite fenêtre pour modifier une valeur : titre, champ, suggestions à toucher, Enregistrer.
+// opts : { type: 'text' | 'number', placeholder, sugg: [..], tap: true (taper le tempo), clear: 'Effacer' }
+function valueSheet(title, value, opts, onSave) {
+  opts = opts || {};
+  const sh = sheet(`<p>${esc(title)}</p><input class="fld vsin" ${opts.type === 'number' ? 'type="number" inputmode="numeric" min="20" max="300"' : 'autocomplete="off"'} placeholder="${esc(opts.placeholder || '')}">`
+    + (opts.sugg && opts.sugg.length ? `<div class="chips vssug">${opts.sugg.map(v => `<button type="button" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : '')
+    + (opts.tap ? '<button type="button" class="alt vstap">Taper le tempo (4 fois ou plus)</button>' : '')
+    + `<button type="button" class="ok vsok">Enregistrer</button>${opts.clear && value ? `<button type="button" class="alt vsclr">${esc(opts.clear)}</button>` : ''}<button class="cancel">Annuler</button>`);
+  sh.classList.add('vsheet');
+  const inp = sh.querySelector('.vsin'); inp.value = value || '';
+  setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 60);
+  const done = v => { sh.remove(); onSave(v); };
+  sh.querySelector('.vsok').onclick = () => done(clean(inp.value));
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); done(clean(inp.value)); } });
+  if (sh.querySelector('.vsclr')) sh.querySelector('.vsclr').onclick = () => done('');
+  sh.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) done(b.dataset.v); });
+  if (opts.tap) { let taps = []; sh.querySelector('.vstap').onclick = e => {
+    const t = performance.now(); taps = taps.filter(x => t - x < 3000); taps.push(t); haptic();
+    if (taps.length >= 2) { const gaps = taps.slice(1).map((x, k) => x - taps[k]); inp.value = Math.round(60000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length)); }
+    e.target.textContent = taps.length < 4 ? 'Encore… (' + taps.length + ')' : 'Tempo : ' + inp.value + ' BPM — tape encore pour affiner';
+  }; }
+  return sh;
+}
 function ask(msg, ok, label = 'Supprimer') {
   const s = document.createElement('div'); s.className = 'sheet';
   s.innerHTML = '<div><p></p><button class="danger"></button><button class="cancel">Annuler</button></div>';
@@ -3656,7 +3679,15 @@ $('#s-del').onclick = () => {
 
 // ---------- Un set ----------
 const curSet = () => { const t = topNav(); return t && (t.v === 'set' || t.v === 'item') ? sets.get(t.id) : null; };
+// Suggestions de saisie : lieux déjà utilisés (sets, répétitions) et personnes (équipe, leads déjà notés)
+function fillDatalist(id, values) {
+  const el = document.getElementById(id); if (!el) return;
+  html(el, [...new Set(values.map(v => clean(v || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')).slice(0, 40).map(v => `<option value="${esc(v)}">`).join(''));
+}
+const placeSugg = () => [...[...sets.values()].map(s => s.place), ...[...pnotes.values()].filter(o => o.type === 'reh').map(o => o.place)];
+const leadSugg = team => [...(members || []).filter(m => m.team_id === team && m.name).map(m => m.name), ...[...items.values()].filter(x => (x.team || null) === (team || null)).map(x => x.lead)];
 function renderSet(t) {
+  fillDatalist('dl-places', placeSugg());
   const s = sets.get(t.id);
   setV('#set-name', s.name || ''); setV('#set-date', s.date || ''); setV('#set-notes', s.notes || '');
   setV('#set-time', s.time || ''); setV('#set-place', s.place || '');
@@ -3726,7 +3757,9 @@ function songPicker(set) {
     const list = [...songs.values()].filter(s => (s.team || '') === (set.team || '') && clean(s.title || '') && (!v || songMatch(s, fold(v)) !== null)).sort(cmpTitle);
     if (v) { const fv = fold(v), rk = new Map(list.map(s => [s.id, searchRank(s, fv, songMatch(s, fv))])); list.sort((a, b) => rk.get(a.id) - rk.get(b.id)); }
     box.innerHTML = (v && !list.some(s => clean(s.title).toLowerCase() === v) ? `<button class="create">+ Créer le chant « ${esc(clean(q.value))} »</button>` : '')
-      + list.map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${inSet.has(s.id) ? '<em class="in">déjà dans le set</em>' : ''}${s.key ? `<span class="key">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('')
+      // au plus 80 lignes : une grande bibliothèque (2 000 chants) reste fluide à chaque lettre tapée
+      + list.slice(0, 80).map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${inSet.has(s.id) ? '<em class="in">déjà dans le set</em>' : ''}${s.key ? `<span class="key${keyTone(s.key)}">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('')
+      + (list.length > 80 ? `<p class="empty-st pmore">+ ${list.length - 80} autres chants : tape quelques lettres du titre pour les trouver.</p>` : '')
       || `<p class="empty-st">${v ? '' : 'Ta bibliothèque est vide : tape un titre pour créer un chant.'}</p>`;
   };
   q.addEventListener('input', draw); draw();
@@ -3889,6 +3922,7 @@ const curItem = () => {
   return set && it && !it.deleted ? { set, it, song: songs.get(it.songId) } : null;
 };
 function renderItem() {
+  { const c0 = curItem(); if (c0) fillDatalist('dl-leads', leadSugg(c0.it.team)); }
   const c = curItem(); if (!c) { nav.pop(); return render(); }
   const { set, it, song } = c;
   $('#it-num').textContent = itemsOf(set.id).indexOf(it) + 1;
@@ -4765,7 +4799,7 @@ function rehearsal(set) {
   let voice = '';
   const partRecOf = (it, p, v = voice) => { let all = [...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.part && partList(r.part).includes(p)); if (v) all = all.filter(r => r.voice === v); return all.filter(r => r.part === p).slice(-1)[0] || all.slice(-1)[0] || null; };
   const voicesOf = (it, p) => [...new Set([...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.voice && (!p || (r.part && partList(r.part).includes(p)))).map(r => r.voice))];
-  const sh = sheet('<p class="rhtitle"></p><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div>'
+  const sh = sheet('<p class="rhtitle"></p><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div><div class="rhquick"></div>'
     + '<div class="rhparts"></div><div class="rhinfo"></div>'
     + '<div class="rhplayer"><div class="wkbar rhbar"><span class="wkab"></span><span class="wkfill"></span><span class="wkm wka">A</span><span class="wkm wkb">B</span></div><div class="wktime"><span class="cur">0:00</span><span class="st"></span><span class="dur"></span></div>'
     + '<div class="rhctl"><button class="m5" type="button">−5 s</button><button class="rpl" type="button" aria-label="Lecture / pause"></button><button class="p5" type="button">+5 s</button></div>'
@@ -4776,8 +4810,12 @@ function rehearsal(set) {
     + '<button class="alt rwild hidden" type="button"></button>'
     + '<details class="rhst" open><summary>Structure et notes</summary><div class="seg rhwho"><button type="button" data-who="team">Pour l\'équipe</button><button type="button" data-who="me">Pour moi</button></div><div class="rhmine"><small class="rhhelp">Visible par toi seul. Touche une partie pour y ajouter ton commentaire.</small><div class="rhmp"></div></div><div class="rhteam"><small class="rhhelp">Touche une section pour l\'ajouter. Touche une pastille pour un commentaire (doux, fort…), appui long pour la déplacer.</small><div class="rhsted"></div></div><input class="fld rhnote" placeholder="Note pour ce chant (ex. démarrer piano seul)" autocomplete="off" enterkeyhint="done"></details>'
     + '<details class="rhst rharr"><summary>Arrangement</summary><div class="rharrb"></div></details>'
+    + '<details class="rhst rhsetn"><summary>Notes du set</summary><textarea class="fld rhsn" rows="3" placeholder="Infos générales, horaires, consignes…"></textarea></details>'
     + '<button class="alt cpb">Paroles et accords de ce chant</button><button class="cancel">Fermer</button>');
   sh.querySelector('.rhtitle').textContent = 'Répétition — ' + (clean(set.name || '') || 'Set');
+  { const sn = sh.querySelector('.rhsn'); sn.value = set.notes || ''; sn.disabled = !canEdit(set.team);
+    if (clean(set.notes || '')) sh.querySelector('.rhsetn').open = true;
+    sn.addEventListener('input', () => { if (!canEdit(set.team)) return; edit('set', set, { notes: sn.value }); if (curSet() === set) $('#set-notes').value = sn.value; }); }
   const a = new Audio(); a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = true;
   let i = 0, part = '', A = null, B = null, loop = false, raf = 0, speed = +pref('repSpeed', '1');
   sh.querySelector('.chain').checked = pref('repChain', '1') === '1';
@@ -4791,7 +4829,8 @@ function rehearsal(set) {
     cur = src();
     const it = its[i], song = songs.get(it.songId), k = itemKey(it);
     sh.querySelector('.rhsong b').textContent = (i + 1) + '. ' + itemTitle(it);
-    sh.querySelector('.rhsong span').textContent = [k && keyLabel(k), song && song.bpm && song.bpm + ' BPM', (i + 1) + ' / ' + its.length].filter(Boolean).join(' · ');
+    sh.querySelector('.rhsong span').textContent = (i + 1) + ' / ' + its.length;
+    drawQuick();
     sh.querySelector('.rprev').disabled = i === 0; sh.querySelector('.rnext').disabled = i === its.length - 1;
     drawParts();
     sh.querySelector('.rhst').classList.toggle('ro', !canEdit(it.team));
@@ -4816,6 +4855,29 @@ function rehearsal(set) {
     const vs = voicesOf(it, part); if (voice && !vs.includes(voice)) voice = '';
     html(sh.querySelector('.rhinfo'), (vs.length ? `<div class="rhvoices"><button type="button" data-rv="" class="${voice ? '' : 'on'}">Toutes les voix</button>${vs.map(v => `<button type="button" data-rv="${esc(v)}" class="${voice === v ? 'on' : ''}">${esc(v)}</button>`).join('')}</div>` : '') + (dp.length ? '<p class="rhdg">' + dp.map(p => `<b>${esc(p)}</b> ${esc(dg[p])}`).join(' · ') + '</p>' : ''));
   }
+  // Infos du chant modifiables d'un toucher : tonalité du jour, tempo, lead, version
+  function drawQuick() {
+    const it = its[i], song = songs.get(it.songId), k = itemKey(it), ed = canEdit(it.team), sed = song && canEdit(song.team), vs = (song && song.versions) || [], v = itemVer(it);
+    const chip = (q, label, can) => `<button type="button" class="rq${can ? '' : ' ro'}" data-q="${q}"${can ? '' : ' disabled'}>${label}</button>`;
+    html(sh.querySelector('.rhquick'), chip('key', k ? 'Ton <b>' + esc(keyLabel(k)) + '</b>' + (it.key && song && song.key && it.key !== song.key ? ' <s>orig. ' + esc(keyLabel(song.key)) + '</s>' : '') : '+ Tonalité', ed)
+      + (song ? chip('bpm', song.bpm ? '♩ <b>' + esc(song.bpm) + '</b> BPM' : '+ Tempo', sed) : '')
+      + chip('lead', it.lead ? 'Lead <b>' + esc(it.lead) + '</b>' : '+ Lead', ed)
+      + (vs.length ? chip('ver', 'Version <b>' + esc(v ? v.name || 'Version' : 'originale') + '</b>', ed) : ''));
+  }
+  sh.querySelector('.rhquick').addEventListener('click', e => {
+    const b = e.target.closest('[data-q]'); if (!b || b.disabled) return;
+    const it = its[i], song = songs.get(it.songId), q = b.dataset.q;
+    if (q === 'key') itemKeyPick(it, drawQuick);
+    else if (q === 'bpm' && song) valueSheet('Tempo de « ' + itemTitle(it) + ' »', song.bpm || '', { type: 'number', placeholder: 'Ex. 72', tap: true }, v => { const n = parseInt(v, 10); edit('song', song, { bpm: n >= 20 && n <= 300 ? String(n) : '' }); drawQuick(); });
+    else if (q === 'lead') {
+      const names = [...new Set([...(members || []).filter(m => m.team_id === it.team && m.name).map(m => clean(m.name)), ...itemsOf(set.id).map(x => clean(x.lead || '')).filter(Boolean)])].sort((a2, b2) => a2.localeCompare(b2, 'fr'));
+      valueSheet('Qui chante « ' + itemTitle(it) + ' » ?', it.lead || '', { placeholder: 'Prénom', sugg: names, clear: 'Personne' }, v => { edit('item', it, { lead: v }); drawQuick(); });
+    } else if (q === 'ver' && song) {
+      const vs = song.versions || [];
+      const s2 = sheet(`<p>Version jouée</p><div class="chips vssug"><button type="button" data-vid="" class="${it.vid ? '' : 'on'}">Originale</button>${vs.map(x => `<button type="button" data-vid="${esc(x.id)}" class="${it.vid === x.id ? 'on' : ''}">${esc(x.name || 'Version')}${x.key ? ' · ' + esc(keyLabel(x.key)) : ''}</button>`).join('')}</div><button class="cancel">Annuler</button>`);
+      s2.addEventListener('click', ev => { const vb = ev.target.closest('[data-vid]'); if (!vb) return; edit('item', it, { vid: vb.dataset.vid || null }); s2.remove(); load(false); });
+    }
+  });
   const stEd = structEditor(sh.querySelector('.rhsted'), () => itemSt(its[i]), st => {
     const it = its[i]; if (!canEdit(it.team)) return;
     edit('item', it, { struct: st }); drawParts(); draw(); rhArr.draw();
@@ -5381,7 +5443,8 @@ function renderChordPro0(text, opts) {
     return head(s) + s.lines.map(l => {
       if (l.type === 'grid') { if (lyr || gridDone) return ''; gridDone = true; return barsHTML(grid, C, false); }
       if (l.type === 'blank') return '<div class="ln"></div>';
-      if (l.type === 'cm') return `<div class="cm">${esc(l.text)}</div>`;
+      // mentions de droits (©, site, n° de recueil…) : en petit, pour ne pas prendre la place des paroles
+      if (l.type === 'cm') return `<div class="cm${/©|\(c\)|copyright|\bccli\b|\bJEM\s?\d|\b[\w-]+\.(fr|com|org|net)\b|paroles et musique|words and music|admin\.? by/i.test(l.text) ? ' cr' : ''}">${esc(l.text)}</div>`;
       if (l.type === 'raw') return `<div class="raw">${esc(l.text)}</div>`;
       if (l.type === 'rh') return `<div class="rhy" title="Motif rythmique">${esc(l.text)}</div>`;
       if (!l.segs.some(x => x.chord)) return `<div class="ln">${esc(l.segs.map(x => x.text).join(''))}</div>`;
@@ -5993,7 +6056,7 @@ function inboxToSong(r) {
     const f = fold(q.value.trim());
     const res = [...songs.values()].filter(s => !f || fold(s.title || '').includes(f) || fold(s.artist || '').includes(f))
       .sort((a, b) => ((a.team || null) === (space || null) ? 0 : 1) - ((b.team || null) === (space || null) ? 0 : 1) || (f ? fold(a.title || '').indexOf(f) - fold(b.title || '').indexOf(f) : 0) || cmpTitle(a, b)).slice(0, 30);
-    html(sh.querySelector('.ibres'), res.map(s => `<button type="button" data-s="${esc(s.id)}"><b>${esc(clean(s.title || '') || 'Sans titre')}</b><small>${esc([s.key && keyLabel(s.key), s.artist, s.team ? spaceName(s.team) : 'Mon espace'].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="empty-st">Aucun chant trouvé.</p>');
+    html(sh.querySelector('.ibres'), (res.slice(0, 60).map(s => `<button type="button" data-s="${esc(s.id)}"><b>${esc(clean(s.title || '') || 'Sans titre')}</b><small>${esc([s.key && keyLabel(s.key), s.artist, s.team ? spaceName(s.team) : 'Mon espace'].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="empty-st">Aucun chant trouvé.</p>') + (res.length > 60 ? `<p class="empty-st pmore">+ ${res.length - 60} autres : tape quelques lettres du titre.</p>` : ''));
   };
   q.addEventListener('input', draw); draw(); setTimeout(() => q.focus(), 100);
   sh.querySelector('.ibres').addEventListener('click', e => {
