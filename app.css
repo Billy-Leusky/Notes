@@ -1604,3 +1604,8 @@ body:has(.sheet) .recfab{display:none}
 .frdt>input:focus{box-shadow:none}
 @media(hover:hover) and (pointer:fine){.frdt>input:focus{opacity:1}.frdt>input:focus+.frv{visibility:hidden}}
 .fields .frdt>input{height:44px;min-height:44px}
+/* Tonalité du jour modifiable d'un toucher (liste du set, mode scène) */
+.itc .key.ikey{cursor:pointer;position:relative}
+.itc .key.ikey::after{content:"";display:inline-block;width:5px;height:5px;margin-left:5px;vertical-align:2px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);opacity:.7}
+.itc .key.addk{color:var(--mute);background:var(--fill2);font-weight:600}
+#st-key.tap{cursor:pointer;border-bottom:1.5px dashed rgba(224,181,111,.55);padding-bottom:1px}

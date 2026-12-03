@@ -3677,7 +3677,7 @@ function drawItems(s) {
     const song = songs.get(it.songId), k = itemKey(it), changed = it.key && song && song.key && it.key !== song.key;
     const n = recsOf(it.id).length;
     const meta = [song && song.bpm && song.bpm + ' BPM', song && song.style, it.lead && 'Lead : ' + it.lead, n && '🎙 ' + n].filter(Boolean).join(' · ');
-    return `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
+    return `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
   }).join('') || '<p class="empty-st">Aucun chant pour l\'instant.</p>');
 }
 // Déplacer un chant : on change seulement SA position (entre ses nouveaux voisins), ce qui
@@ -3704,6 +3704,7 @@ function moveItemTo(s, id, to) {
 sortable($('#set-items'), '.itc', (from, to, el) => { const s = curSet(); if (s) moveItemTo(s, el.dataset.it, to); }, { axis: 'y', enabled: () => { const s = curSet(); return !!s && canEdit(s.team); } });
 $('#set-items').addEventListener('click', e => {
   const card = e.target.closest('.itc'), s = curSet(); if (!card || !s) return;
+  if (e.target.closest('[data-ikey]') && canEdit(s.team)) { itemKeyPick(items.get(card.dataset.it), () => drawItems(s)); return; }
   const mv = e.target.closest('[data-mv]');
   if (mv) { if (canEdit(s.team)) moveItem(s, card.dataset.it, +mv.dataset.mv); return; }
   go('item', { id: s.id, item: card.dataset.it });
@@ -3991,6 +3992,20 @@ function degSheet(c, part) {
   sh.querySelector('.nxt').onclick = () => { sh.remove(); degSheet(c, parts[i + 1]); };
 }
 $('#it-reset').onclick = () => { const c = curItem(); if (!c) return; edit('item', c.it, { struct: null }); itSt.draw(); $('#it-reset').classList.add('hidden'); };
+// Changer la tonalité du jour d'un chant du set, directement depuis la liste du set ou le mode scène
+function itemKeyPick(it, after) {
+  if (!it) return;
+  if (!canEdit(it.team)) { toast('Seul un responsable de l\'équipe peut changer la tonalité.'); return; }
+  const song = songs.get(it.songId);
+  keySheet(itemKey(it), k => { edit('item', it, { key: k && !(song && k === song.key) ? k : null }); haptic(); if (after) after(); },
+    song && song.key ? 'Comme le chant (' + keyLabel(song.key) + ')' : 'Aucune');
+}
+$('#st-key').onclick = () => {
+  const t = topNav(); if (!t || t.v !== 'stage') return;
+  const set = sets.get(t.id); if (!set) return;
+  const it = itemsOf(set.id)[t.i || 0];
+  itemKeyPick(it, () => renderStage(t));
+};
 $('#it-key').onclick = () => {
   const c = curItem(); if (!c || !canEdit(c.it.team)) return;
   keySheet(itemKey(c.it), k => { edit('item', c.it, { key: k && !(c.song && k === c.song.key) ? k : null }); drawItemKey(c); render(); },
@@ -4057,7 +4072,8 @@ function renderStage(t) {
   const it = its[t.i], song = songs.get(it.songId), k = itemKey(it), nx = its[t.i + 1];
   $('#st-pos').textContent = 'Chant ' + (t.i + 1) + ' / ' + its.length;
   $('#st-title').textContent = itemTitle(it);
-  $('#st-key').textContent = k ? keyLabel(k) : '';
+  $('#st-key').textContent = k ? keyLabel(k) : canEdit(set.team) ? '+ Ton' : '';
+  $('#st-key').classList.toggle('tap', canEdit(set.team));
   const sv = itemVer(it);
   $('#st-orig').textContent = [sv && 'version ' + (sv.name || ''), it.key && song && song.key && it.key !== song.key ? 'orig. ' + keyLabel(song.key) : ''].filter(Boolean).join(' · ');
   // arrangement : ma ligne (selon mes rôles) et courbe d'intensité
