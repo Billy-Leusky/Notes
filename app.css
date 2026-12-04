@@ -1673,3 +1673,30 @@ body:has(.sheet) .recfab{display:none}
 .sheet.ytminimode .ytnav .ytmini,.sheet.ytminimode .ytnav .ytpip{display:none}
 .sheet.ytminimode .ytnav .ytbig,.sheet.ytminimode .ytnav .ytx{display:block;flex:none;width:32px;height:30px;padding:0;background:rgba(255,255,255,.14);color:#fff;font-size:15px}
 .sheet.ytminimode .ytnav .ytnext{flex:none;height:30px;width:auto;padding:0 10px;margin:0;font-size:12.5px;background:rgba(255,255,255,.14);color:#fff;border-radius:10px}
+
+/* =====================================================================
+   Couleurs de saison (année chrétienne) : seul l'accent change, la DA reste la même
+   ===================================================================== */
+body[data-season=avent]{--acc:#6e4a96;--acc2:#a68bc9;--gold:linear-gradient(135deg,#b49ad6 0%,#7a52a8 55%,#523375 100%);--hero-gold:#cdb6ea}
+body[data-season=noel]{--acc:#a8323a;--acc2:#d9a441;--gold:linear-gradient(135deg,#e3c27a 0%,#b8862e 50%,#9c2f2f 100%);--hero-gold:#f0cf87}
+body[data-season=careme]{--acc:#5f4b78;--acc2:#9b8bb0;--gold:linear-gradient(135deg,#a597b8 0%,#6a5784 55%,#47395a 100%);--hero-gold:#c4b6d6}
+body[data-season=semaine]{--acc:#8a2b3a;--acc2:#c98a92;--gold:linear-gradient(135deg,#c98a92 0%,#93303f 55%,#5e1c27 100%);--hero-gold:#e3aab1}
+body[data-season=paques]{--acc:#a8821a;--acc2:#e6c55a;--gold:linear-gradient(135deg,#f3dc8a 0%,#d4a92e 55%,#a87d12 100%);--hero-gold:#ffe39a}
+body[data-season=pentecote]{--acc:#c2412d;--acc2:#f08a4b;--gold:linear-gradient(135deg,#f6b05a 0%,#e0602f 55%,#b33222 100%);--hero-gold:#ffc38a}
+body[data-season=ordinaire]{--acc:#4f7a42;--acc2:#93b37e;--gold:linear-gradient(135deg,#a9c88e 0%,#5f8a4f 55%,#3d6332 100%);--hero-gold:#c9e2b0}
+@media(prefers-color-scheme:dark){
+  body[data-season=avent]{--acc:#b89ae0}body[data-season=noel]{--acc:#e8737a}body[data-season=careme]{--acc:#ad9bc8}
+  body[data-season=semaine]{--acc:#e08a98}body[data-season=paques]{--acc:#efcb5c}body[data-season=pentecote]{--acc:#f2895f}body[data-season=ordinaire]{--acc:#9cc487}
+}
+.fab{background:var(--gold)}
+
+/* Verset du jour */
+.vday{grid-column:1/-1;background:var(--card);border-radius:16px;padding:12px 14px 10px;box-shadow:var(--sh1);border-left:3px solid var(--acc)}
+.vday .vh{display:flex;align-items:center;gap:8px}
+.vday .vh span{flex:1;min-width:0;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--acc)}
+.vday .vh button{width:28px;height:28px;border-radius:50%;color:var(--mute);font-size:13px}
+.vday p{margin:6px 0 4px;font-family:var(--serif,Georgia),Georgia,"Times New Roman",serif;font-style:italic;font-size:16.5px;line-height:1.45;color:var(--ink)}
+.vday .vf{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.vday .vf em{font-style:normal;font-size:13px;font-weight:600;color:var(--mute)}
+.vday .vf button{font-size:13px;font-weight:600;color:var(--acc);padding:4px 2px}
+body[data-season] .hero .hplay{background:var(--gold);color:#fff}
