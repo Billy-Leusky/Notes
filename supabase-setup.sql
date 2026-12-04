@@ -324,3 +324,41 @@ alter table public.team_members add column if not exists tags text[] not null de
 
 -- Supprimer son propre compte : public.delete_my_account() (voir migration « supprimer_mon_compte ») ;
 -- les fichiers audio perso sont notés dans private.files_to_purge et effacés par la purge quotidienne.
+
+-- =====================================================================
+-- v115 : répétitions partagées (réponses des membres) et signalement des erreurs
+-- =====================================================================
+-- Une répétition partagée est un document « pnote » (type reh) rattaché à l'équipe : lisible par
+-- les membres, modifiable par les responsables. Chaque membre répond avec un document « rsvp »
+-- à son nom (comme ses enregistrements : il peut l'écrire même s'il n'est pas responsable).
+alter table public.docs drop constraint if exists docs_kind_check;
+alter table public.docs add constraint docs_kind_check check (kind in ('note', 'song', 'set', 'item', 'rec', 'pnote', 'rsvp'));
+alter policy "docs ajout" on public.docs with check (
+  ((team_id is null) and (user_id = (select auth.uid())))
+  or (team_id in (select private.my_admin_team_ids()))
+  or ((kind in ('rec', 'rsvp')) and (user_id = (select auth.uid())) and (team_id in (select private.my_team_ids())))
+);
+alter policy "docs modif" on public.docs using (
+  ((team_id is null) and (user_id = (select auth.uid())))
+  or (team_id in (select private.my_admin_team_ids()))
+  or ((kind in ('rec', 'rsvp')) and (user_id = (select auth.uid())) and (team_id in (select private.my_team_ids())))
+) with check (
+  ((team_id is null) and (user_id = (select auth.uid())))
+  or (team_id in (select private.my_admin_team_ids()))
+  or ((kind in ('rec', 'rsvp')) and (user_id = (select auth.uid())) and (team_id in (select private.my_team_ids())))
+);
+-- Erreurs de l'app : tout le monde peut en envoyer, seul l'administrateur de l'app les lit.
+create table if not exists public.app_errors (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  user_id uuid default auth.uid(),
+  version text,
+  msg text not null check (char_length(msg) <= 1000),
+  stack text check (char_length(stack) <= 4000),
+  url text check (char_length(url) <= 500),
+  ua text check (char_length(ua) <= 400)
+);
+alter table public.app_errors enable row level security;
+create policy "erreurs envoi" on public.app_errors for insert to anon, authenticated with check (user_id is null or user_id = (select auth.uid()));
+create policy "erreurs lecture admin" on public.app_errors for select to authenticated using ((select public.am_i_admin()));
+create index if not exists app_errors_at_idx on public.app_errors (at desc);

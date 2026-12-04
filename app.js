@@ -68,9 +68,10 @@ function ask(msg, ok, label = 'Supprimer') {
 let db;
 try {
   db = await new Promise((res, rej) => {
-    const r = indexedDB.open('notes-app', 3);
-    r.onupgradeneeded = () => { const d = r.result; for (const n of ['notes', 'audio', 'songs', 'sets', 'items', 'recs', 'pnotes']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    const r = indexedDB.open('notes-app', 4);
+    r.onupgradeneeded = () => { const d = r.result; for (const n of ['notes', 'audio', 'songs', 'sets', 'items', 'recs', 'pnotes', 'rsvps']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); };
+    // une autre fenêtre ouvre une version plus récente de l'app : on libère la base pour qu'elle se mette à jour
+    r.onsuccess = () => { const d = r.result; d.onversionchange = () => { try { d.close(); } catch (e) {} }; res(d); }; r.onerror = () => rej(r.error);
   });
   navigator.storage?.persist?.();
 } catch (e) { toast('Stockage indisponible sur ce navigateur'); return; }
@@ -91,7 +92,7 @@ const fmt = s => { s = Math.round(s || 0); return Math.floor(s / 60) + ':' + Str
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dfmt = t => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-let nav = [], songs = new Map(), sets = new Map(), items = new Map(), recDocs = new Map(), pnotes = new Map();
+let nav = [], songs = new Map(), sets = new Map(), items = new Map(), recDocs = new Map(), pnotes = new Map(), rsvps = new Map();
 let touched = false, notes = [], cur = null, dirty = false, saveT, range = null, playing = null, rec = null, urls = {}, blobs = {};
 
 // ---------- Liste ----------
@@ -1045,9 +1046,23 @@ function stopRec() {
 // gênent pas. Une suppression est une « pierre tombale » (deleted) : le serveur garde le contenu 20 jours
 // (corbeille, restaurable avec restore_doc), puis l'efface.
 const sb = SB_URL && SB_KEY && window.supabase ? window.supabase.createClient(SB_URL, SB_KEY) : null;
-const KIND_STORE = { note: 'notes', song: 'songs', set: 'sets', item: 'items', rec: 'recs', pnote: 'pnotes' };
+// Signalement automatique des erreurs de l'app (table app_errors, lisible par l'administrateur seul) :
+// 5 au plus par séance, sans doublon ; les coupures réseau et refus de micro, normaux, sont ignorés.
+const APP_VER = ((document.querySelector('.ver') || {}).textContent || '').replace(/[·\s]/g, '');
+let errSent = 0; const errSeen = new Set();
+function reportError(msg, stack) {
+  try {
+    msg = String(msg || '').slice(0, 1000);
+    if (!sb || errSent >= 5 || !msg || errSeen.has(msg) || /ResizeObserver loop|^Script error|NotAllowedError|AbortError|Load failed|Failed to fetch|NetworkError|network|The operation was aborted|play\(\) request/i.test(msg)) return;
+    errSeen.add(msg); errSent++;
+    sb.from('app_errors').insert({ version: APP_VER, msg, stack: String(stack || '').slice(0, 4000), url: (location.pathname + location.hash).slice(0, 500), ua: navigator.userAgent.slice(0, 400) }).then(() => {}, () => {});
+  } catch (e) {}
+}
+addEventListener('error', e => { if (e.filename && !e.filename.startsWith(location.origin)) return; reportError(e.message, e.error && e.error.stack); });
+addEventListener('unhandledrejection', e => { const r = e.reason; reportError(r && (r.message || String(r)), r && r.stack); });
+const KIND_STORE = { note: 'notes', song: 'songs', set: 'sets', item: 'items', rec: 'recs', pnote: 'pnotes', rsvp: 'rsvps' };
 const META = ['id', 'team', 'ver', 'dirty', 'deleted', 'seq', 'uid', 'base'];
-const MEM = { song: songs, set: sets, item: items, rec: recDocs, pnote: pnotes };
+const MEM = { song: songs, set: sets, item: items, rec: recDocs, pnote: pnotes, rsvp: rsvps };
 let user = null, clockOff = 0, syncing = null, syncT, pushT, pushing = null, pushAgain = false;
 let lastSync = 0, syncErr = '', audioErr = '';
 const now = () => Date.now() + clockOff;
@@ -1735,6 +1750,13 @@ const dAgo = iso => { if (!iso) return 'jamais'; const d = new Date(iso), days =
 async function adminSheet() {
   const sh = sheet('<p>Administration de l\'app</p><div class="adm"><p class="empty-st">Chargement…</p></div><button class="cancel">Fermer</button>');
   const box = sh.querySelector('.adm');
+  const loadErrors = async () => {
+    try {
+      const { data } = await sb.from('app_errors').select('at,version,msg,url,ua').order('at', { ascending: false }).limit(20);
+      const ua = u => /iPhone|iPad/.test(u || '') ? 'iPhone/iPad' : /Android/.test(u || '') ? 'Android' : /Mac/.test(u || '') ? 'Mac' : /Windows/.test(u || '') ? 'Windows' : 'autre';
+      box.insertAdjacentHTML('beforeend', `<small>Erreurs récentes (${(data || []).length})</small><div class="admlist adminerr">${(data || []).map(x => `<div class="admrow"><span><b>${esc(x.msg)}</b><em>${esc([x.at && new Date(x.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), x.version, ua(x.ua), x.url].filter(Boolean).join(' · '))}</em></span></div>`).join('') || '<p class="empty-st">Aucune erreur signalée 👍</p>'}</div>`);
+    } catch (e) {}
+  };
   const load = async () => {
     const { data, error } = await sb.rpc('admin_overview');
     if (error || !data) { html(box, '<p class="empty-st">Impossible de charger : ' + esc((error && error.message) || 'erreur') + '</p>'); return; }
@@ -1759,7 +1781,7 @@ async function adminSheet() {
       }, 'Supprimer définitivement');
     }, 'Continuer');
   });
-  load();
+  load().then(loadErrors);
 }
 function cloudSheet() {
   const s = document.createElement('div'); s.className = 'sheet';
@@ -2165,7 +2187,7 @@ async function loadTeams(membership) {
   setPref('teams', JSON.stringify({ teams, members }));
   if (space && !teamOf(space)) { space = ''; setPref('space', ''); }
   // Équipes quittées : on retire leurs documents de cet appareil
-  for (const kind of ['song', 'set', 'item', 'rec']) for (const o of [...MEM[kind].values()]) if (o.team && !teamOf(o.team)) { MEM[kind].delete(o.id); del(KIND_STORE[kind], o.id); }
+  for (const kind of ['song', 'set', 'item', 'rec', 'pnote', 'rsvp']) for (const o of [...MEM[kind].values()]) if (o.team && !teamOf(o.team)) { MEM[kind].delete(o.id); del(KIND_STORE[kind], o.id); }
   if (membership && had !== teams.map(t => t.id).sort().join()) { live(); await sync(true); }
   refreshUI(true);
 }
@@ -2317,7 +2339,7 @@ function refreshStyles() {
   html($('#styles'), [...s].map(v => `<option value="${esc(v)}">`).join(''));
 }
 async function loadDocs() {
-  for (const kind of ['song', 'set', 'item', 'rec', 'pnote']) {
+  for (const kind of ['song', 'set', 'item', 'rec', 'pnote', 'rsvp']) {
     MEM[kind].clear();
     for (const o of await all(KIND_STORE[kind])) if (!o.deleted) MEM[kind].set(o.id, o);
   }
@@ -2359,12 +2381,12 @@ function refreshUI(force) {
   const kinds = new Set(changedKinds); changedKinds.clear();
   if (!force && !kinds.size) return;
   if (force || kinds.has('rec')) wildBadge();
-  if (force || kinds.has('pnote') || kinds.has('set')) rehRefresh();
+  if (force || kinds.has('pnote') || kinds.has('set') || kinds.has('rsvp')) rehRefresh();
   if ([...kinds].some(k => k === 'song')) refreshStyles();
   const t = topNav();
   if (!t) {
     if ($('#list').classList.contains('hidden')) return;
-    if (force || (tab === 'notes' ? kinds.has('note') : [...kinds].some(k => k !== 'note' && k !== 'pnote'))) renderTab();
+    if (force || (tab === 'notes' ? kinds.has('note') : [...kinds].some(k => k !== 'note' && k !== 'pnote' && k !== 'rsvp'))) renderTab();
     return;
   }
   if (t.v === 'editor') return;
@@ -3687,11 +3709,19 @@ function fillDatalist(id, values) {
 }
 const placeSugg = () => [...[...sets.values()].map(s => s.place), ...[...pnotes.values()].filter(o => o.type === 'reh').map(o => o.place)];
 const leadSugg = team => [...(members || []).filter(m => m.team_id === team && m.name).map(m => m.name), ...[...items.values()].filter(x => (x.team || null) === (team || null)).map(x => x.lead)];
+let whenFor = null, whenOpen = true;
+$('#set-whenline').onclick = () => { whenOpen = true; $('#set-when').classList.remove('hidden'); $('#set-whenline').classList.add('hidden'); };
 function renderSet(t) {
   fillDatalist('dl-places', placeSugg());
   const s = sets.get(t.id);
   setV('#set-name', s.name || ''); setV('#set-date', s.date || ''); setV('#set-notes', s.notes || '');
   setV('#set-time', s.time || ''); setV('#set-place', s.place || '');
+  // Date, heure et lieu remplis : repliés en une ligne pour voir tout de suite les chants
+  if (whenFor !== t.id) { whenFor = t.id; whenOpen = !(s.date && s.time && s.place) || !!s.template; }
+  $('#set-when').classList.toggle('hidden', !whenOpen);
+  $('#set-whenline').classList.toggle('hidden', whenOpen);
+  $('#set-whenline em').textContent = canEdit(s.team) ? 'Modifier' : 'Détails';
+  if (!whenOpen) $('#set-whenline span').textContent = [dLong(s.date).replace(/^./, c => c.toUpperCase()), s.time && s.time.replace(':', 'h'), s.place].filter(Boolean).join(' · ');
   // Un modèle de set s'ouvre comme un set, sans date ni mode scène
   $('#set').classList.toggle('tpl', !!s.template);
   $('#set-tplbar').classList.toggle('hidden', !s.template);
@@ -6235,12 +6265,31 @@ function accountSheet() {
       if (error) { toast(/dernier_responsable/.test(errText(error)) ? 'Tu es le dernier responsable d\'une équipe : nomme d\'abord un autre responsable (onglet Membres).' : /compte_administrateur/.test(errText(error)) ? 'Le compte administrateur de l\'app ne peut pas être supprimé ici.' : 'Erreur : ' + errText(error)); return; }
       document.querySelectorAll('.sheet').forEach(x => x.remove());
       await sb.auth.signOut();
-      for (const st of ['songs', 'sets', 'items', 'recs', 'pnotes', 'notes', 'audio']) { try { for (const o of await all(st)) await del(st, o.id); } catch (e) {} }
+      for (const st of ['songs', 'sets', 'items', 'recs', 'pnotes', 'rsvps', 'notes', 'audio']) { try { for (const o of await all(st)) await del(st, o.id); } catch (e) {} }
       location.reload();
     };
   };
 }
 // ---------- Aide, premiers pas, à propos ----------
+// Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
+const NEWS = [
+  [115, 'Répétitions partagées avec l\'équipe : chacun répond « je viens / peut-être / absent ». Erreurs signalées automatiquement. Page d\'un set plus compacte.'],
+  [114, 'Bouton 🎙 « Enregistrements sauvages » en haut de chaque page, avec le nombre à ranger.'],
+  [113, 'En répétition : tonalité, tempo (« taper le tempo »), lead, version et notes du set modifiables d\'un toucher.'],
+  [112, 'Changer la tonalité d\'un chant directement depuis la liste du set ou en mode scène.'],
+  [109, 'Dates et heures au format français partout.'],
+  [108, 'Bouton retour : appuie deux fois pour quitter l\'app.'],
+  [102, 'Mes répétitions (calendrier en haut à droite), à partager sur WhatsApp avec un lien Google Agenda.'],
+  [101, 'Import des partitions NoteWorthy (.nwc).']
+];
+function newsCheck() {
+  const cur = parseInt(APP_VER.replace(/\D/g, ''), 10) || 0, seen = parseInt(pref('seenVer', pref('toured', '') ? '114' : '0'), 10) || 0; // déjà utilisateur avant cette fenêtre : on annonce depuis la v114
+  setPref('seenVer', String(cur));
+  if (!seen || !cur || seen >= cur) return; // première installation : rien à annoncer
+  const fresh = NEWS.filter(([v]) => v > seen && v <= cur).slice(0, 6);
+  if (!fresh.length) return;
+  sheet(`<p>Nouveautés</p><ul class="news">${fresh.map(([v, t]) => `<li><b>v${v}</b>${esc(t)}</li>`).join('')}</ul><button class="ok cancel">Super !</button>`).classList.add('newsheet');
+}
 const TOUR = [
   ['🎵', 'Bienvenue', 'Sets & Notes réunit tes chants, tes sets de culte, tes répétitions et tes enregistrements, pour toi et ton équipe.'],
   ['♪', 'Les chants', 'Onglet Chants : touche + pour créer une fiche (tonalité, structure, paroles et accords). Importe des fichiers ChordPro, OnSong, des partitions NoteWorthy (.nwc) ou une photo de grille. La recherche trouve les titres en premier, puis les paroles.'],
@@ -6360,9 +6409,29 @@ const rehDateTxt = r => { const d = dParse(r.date); return [d ? d.toLocaleDateSt
 let rehNoteTitles = new Map();
 async function rehLoadNotes() { try { rehNoteTitles = new Map((await allNotes()).filter(n => !n.deleted).map(n => [n.id, clean(n.title || '') || 'Note sans titre'])); } catch (e) {} }
 const rehLink = r => r.setId && sets.get(r.setId) ? '🎵 ' + (clean(sets.get(r.setId).name || '') || 'Set sans nom') : r.noteId && rehNoteTitles.has(r.noteId) ? '📝 ' + rehNoteTitles.get(r.noteId) : '';
+// Répétitions partagées avec l'équipe : chaque membre répond « je viens / peut-être / absent »
+// (document « rsvp » à son nom, que lui seul peut modifier).
+const RSVP = { yes: ['✓', 'Je viens'], maybe: ['?', 'Peut-être'], no: ['✗', 'Absent'] };
+const rsvpPre = r => 'rv-' + r.id + '-';
+const rsvpsOf = r => [...rsvps.values()].filter(x => !x.deleted && x.rehId === r.id && x.ans);
+const myRsvp = r => user ? rsvps.get(rsvpPre(r) + user.id) : null;
+function setRsvp(r, ans) {
+  if (!user || !r.team) return;
+  const id = rsvpPre(r) + user.id; let o = rsvps.get(id);
+  if (!o) { o = { id, rehId: r.id, ans: '', name: '', team: r.team, _ts: {}, ver: 0, seq: 0 }; rsvps.set(id, o); }
+  edit('rsvp', o, { ans, name: memberName(r.team, user.id) });
+  pushSoon(200); haptic();
+}
+// Résumé des réponses : qui vient, peut-être, absent, et qui n'a pas encore répondu
+function rsvpSummary(r) {
+  const got = rsvpsOf(r), by = k => got.filter(x => x.ans === k).map(x => x.name || 'un membre');
+  const answered = new Set(got.map(x => x.id.slice(rsvpPre(r).length)));
+  const none = (members || []).filter(m => m.team_id === r.team && !answered.has(m.user_id)).map(m => m.name || 'un membre');
+  return { yes: by('yes'), maybe: by('maybe'), no: by('no'), none };
+}
 function rehRow(r, past) {
   const d = dParse(r.date), link = rehLink(r);
-  return `<button type="button" class="setc rhc${past ? ' past' : ''}" data-reh="${esc(r.id)}"><span class="dt">${d ? `<small>${d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b>` : '<small>&nbsp;</small><b>?</b>'}</span><span class="bd"><b>${esc(link ? link.slice(3) : clean(r.title || '') || 'Répétition')}</b><span>${esc([rehDateTxt(r).replace(/^\S+ /, m => m), r.place].filter(Boolean).join(' · '))}</span>${(r.with || []).length ? `<span class="rhw">avec ${esc(r.with.join(', '))}</span>` : ''}${link ? `<span class="rhl">${link.slice(0, 2)} lié</span>` : ''}</span></button>`;
+  return `<button type="button" class="setc rhc${past ? ' past' : ''}" data-reh="${esc(r.id)}"><span class="dt">${d ? `<small>${d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b>` : '<small>&nbsp;</small><b>?</b>'}</span><span class="bd"><b>${esc(link ? link.slice(3) : clean(r.title || '') || 'Répétition')}</b><span>${esc([rehDateTxt(r).replace(/^\S+ /, m => m), r.place].filter(Boolean).join(' · '))}</span>${(r.with || []).length ? `<span class="rhw">avec ${esc(r.with.join(', '))}</span>` : ''}${r.team ? (() => { const sm = rsvpSummary(r), me = myRsvp(r); return `<span class="rhl rhsh">👥 ${esc((teamOf(r.team) || {}).name || 'Équipe')} · ✓ ${sm.yes.length}${sm.maybe.length ? ' · ? ' + sm.maybe.length : ''}${sm.no.length ? ' · ✗ ' + sm.no.length : ''}${!past && !(me && me.ans) ? ' · <em>à toi de répondre</em>' : ''}</span>`; })() : ''}${link ? `<span class="rhl">${link.slice(0, 2)} lié</span>` : ''}</span></button>`;
 }
 // Évènement d'agenda d'une répétition
 function rehEvent(r) {
@@ -6415,19 +6484,40 @@ function rehEdit(r, preset) {
   const places = [...new Set(rehs().map(x => clean(x.place || '')).filter(Boolean))];
   const setList = [...sets.values()].filter(s => !s.template && !s.deleted).sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 60);
   const noteList = [...rehNoteTitles.entries()].slice(0, 60);
-  const sh = sheet(`<p>${isNew ? 'Nouvelle répétition' : 'Répétition'}</p>
+  const ro = !!(r && r.team && !canEdit(r.team));
+  const sh = sheet(`<p>${isNew ? 'Nouvelle répétition' : ro ? 'Répétition de l\'équipe' : 'Répétition'}</p>
+    <div class="rsvpbox hidden"></div>
     <div class="row2 rhdt"><label><small>Date</small><input type="date" class="fld rd" value="${esc(v.date || '')}"></label><label><small>Heure</small><input type="time" class="fld rt" value="${esc(v.time || '')}"></label></div>
     <label><small>Lieu</small><input class="fld rp" list="rh-places" placeholder="Ex. Église, salle 2…" value="${esc(v.place || '')}"></label>
     <datalist id="rh-places">${places.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
     <small>Pour</small><div class="seg small rhk"><button type="button" data-k="">Rien</button><button type="button" data-k="set">Un set</button><button type="button" data-k="note">Une note</button></div>
     <select class="fld rhsel hidden"></select>
+    <label class="rhshare hidden"><input type="checkbox" class="rshare"><span></span></label>
     <small>Avec qui</small><div class="chips rhppl"></div><input class="fld rho" placeholder="Ajouter une personne…" enterkeyhint="done">
     <label><small>Note</small><textarea class="fld rx" rows="2" placeholder="Ex. apporter l'ampli, travailler le pont">${esc(v.text || '')}</textarea></label>
     <div class="rhgo"></div>
     <button type="button" class="ok rsave">Enregistrer</button>${isNew ? '' : '<button type="button" class="alt rdel">Supprimer</button>'}<button class="cancel">Annuler</button>`);
   sh.classList.add('rhedit');
+  if (ro) { sh.classList.add('rhro'); sh.querySelector('.cancel').textContent = 'Fermer'; sh.querySelectorAll('input,textarea,select').forEach(x => { x.disabled = true; }); sh.querySelectorAll('.rsave,.rdel').forEach(x => x.remove()); }
   let kind = v.setId ? 'set' : v.noteId ? 'note' : '';
+  let share = !!(r && r.team);
   const sel = sh.querySelector('.rhsel');
+  // partager : possible quand la répétition est liée à un set d'une équipe dont je suis responsable
+  const shareTeam = () => { const st = kind === 'set' && sets.get(v.setId); return st && st.team && canEdit(st.team) ? st.team : r && r.team && canEdit(r.team) ? r.team : null; };
+  const drawShare = () => {
+    const tm = shareTeam(), lab = sh.querySelector('.rhshare');
+    lab.classList.toggle('hidden', !tm || ro);
+    if (tm) { lab.querySelector('span').textContent = 'Partager avec l\'équipe « ' + ((teamOf(tm) || {}).name || 'équipe') + ' » : chacun la voit et répond s\'il vient'; sh.querySelector('.rshare').checked = share; }
+  };
+  sh.querySelector('.rshare').addEventListener('change', e => { share = e.target.checked; });
+  const drawRsvp = () => {
+    const box = sh.querySelector('.rsvpbox'); if (!r || !r.team) return;
+    box.classList.remove('hidden');
+    const sm = rsvpSummary(r), me = myRsvp(r), line = (k, l) => l.length ? `<p class="rsl"><b>${RSVP[k] ? RSVP[k][0] : '…'}</b> ${esc(l.join(', '))}</p>` : '';
+    html(box, `<small>Ta réponse</small><div class="seg rsvpseg">${Object.entries(RSVP).map(([k, [i, t]]) => `<button type="button" data-rsvp="${k}" class="${me && me.ans === k ? 'on' : ''}">${i} ${t}</button>`).join('')}</div>`
+      + `<div class="rslist">${line('yes', sm.yes)}${line('maybe', sm.maybe)}${line('no', sm.no)}${sm.none.length ? `<p class="rsl none"><b>…</b> pas encore répondu : ${esc(sm.none.join(', '))}</p>` : ''}</div>`);
+  };
+  drawRsvp();
   const drawKind = () => {
     sh.querySelectorAll('.rhk button').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
     sel.classList.toggle('hidden', !kind);
@@ -6437,16 +6527,18 @@ function rehEdit(r, preset) {
     go.innerHTML = (!isNew ? '<button type="button" class="alt rcal">📅 Ajouter à l\'agenda / partager</button>' : '') + (!isNew && lid ? `<button type="button" class="alt ropen">Ouvrir ${kind === 'set' ? 'le set' : 'la note'}</button>` : '');
   };
   const drawPpl = () => {
-    const all = [...new Set([...rehPeople(), ...v.with])].sort((a, b) => a.localeCompare(b, 'fr'));
-    sh.querySelector('.rhppl').innerHTML = all.length ? all.map(n => `<button type="button" class="${v.with.includes(n) ? 'on' : ''}" data-p="${esc(n)}">${esc(n)}</button>`).join('') : '<span class="empty-st">Tape un prénom ci-dessous.</span>';
+    const all = ro ? v.with : [...new Set([...rehPeople(), ...v.with])].sort((a, b) => a.localeCompare(b, 'fr'));
+    sh.querySelector('.rhppl').innerHTML = ro && !all.length ? '<span class="empty-st">—</span>' : all.length ? all.map(n => `<button type="button" class="${v.with.includes(n) ? 'on' : ''}" data-p="${esc(n)}">${esc(n)}</button>`).join('') : '<span class="empty-st">Tape un prénom ci-dessous.</span>';
   };
-  drawKind(); drawPpl();
+  drawKind(); drawPpl(); drawShare();
   const addOther = () => { const i = sh.querySelector('.rho'), n = clean(i.value); if (n && !v.with.includes(n)) v.with.push(n); i.value = ''; drawPpl(); };
   sh.querySelector('.rho').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addOther(); } });
   sh.querySelector('.rho').addEventListener('change', addOther);
-  sel.addEventListener('change', () => { if (kind === 'set') v.setId = sel.value; else v.noteId = sel.value; });
+  sel.addEventListener('change', () => { if (kind === 'set') v.setId = sel.value; else v.noteId = sel.value; drawShare(); });
   sh.addEventListener('click', async e => {
-    const k = e.target.closest('[data-k]'); if (k) { kind = k.dataset.k; drawKind(); return; }
+    const rv = e.target.closest('[data-rsvp]'); if (rv) { setRsvp(r, rv.dataset.rsvp); drawRsvp(); rehRefresh(); return; }
+    if (ro && (e.target.closest('[data-k]') || e.target.closest('[data-p]'))) return;
+    const k = e.target.closest('[data-k]'); if (k) { kind = k.dataset.k; drawKind(); drawShare(); return; }
     const p = e.target.closest('[data-p]'); if (p) { const n = p.dataset.p; v.with = v.with.includes(n) ? v.with.filter(x => x !== n) : [...v.with, n]; drawPpl(); return; }
     if (e.target.closest('.ropen')) {
       document.querySelectorAll('.sheet').forEach(x => x.remove());
@@ -6460,7 +6552,10 @@ function rehEdit(r, preset) {
       addOther();
       const f = { type: 'reh', date: sh.querySelector('.rd').value, time: sh.querySelector('.rt').value, place: clean(sh.querySelector('.rp').value),
         with: v.with, text: sh.querySelector('.rx').value.trim(), setId: kind === 'set' ? v.setId || '' : '', noteId: kind === 'note' ? v.noteId || '' : '' };
-      if (isNew) rehIds.add(create('pnote', f, null).id); else edit('pnote', r, f);
+      const tm = share ? shareTeam() : null;
+      if (isNew) rehIds.add(create('pnote', f, tm).id);
+      else if ((r.team || null) !== (tm || null)) { remove('pnote', r); rehIds.add(create('pnote', f, tm).id); } // partage activé ou retiré : nouvelle fiche
+      else edit('pnote', r, f);
       pushSoon(300); sh.remove(); rehRefresh(); haptic(); toast(isNew ? 'Ajouté : répétition du ' + (dParse(f.date) ? dParse(f.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : '…') : 'Enregistré');
     }
   });
@@ -6493,6 +6588,7 @@ render(); recFabSync(); warmLyrics(); syncBarColor(); rehBadge(); wildBadge();
 { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
 if (!pref('toured', '') && !songs.size && !sets.size && !(await all('notes')).length && !roToken) setTimeout(tourSheet, 600);
+else if (!roToken) setTimeout(newsCheck, 1200);
 openRecLink(); // ouverte par le raccourci « Note vocale »
 if (sb) {
   sb.auth.onAuthStateChange((ev, session) => {

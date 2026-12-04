@@ -1632,3 +1632,28 @@ body:has(.sheet) .recfab{display:none}
 .top .wildb svg{width:20px;height:20px}
 .wbadge{position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--rec,#e5484d);color:#fff;font-style:normal;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
 .bar .wildb .wbadge{top:4px;right:2px;box-shadow:0 0 0 2px var(--mat,var(--bg))}
+/* Répétitions partagées : réponses des membres */
+.rhsheet .rhc .rhsh{color:var(--ink)!important;font-weight:500!important}
+.rhsheet .rhc .rhsh em{font-style:normal;color:#e5484d;font-weight:700}
+.rhedit .rsvpbox{background:var(--fill2);border-radius:14px;padding:4px 12px 10px;margin:0 0 6px}
+.rhedit .rsvpseg{display:flex}
+.rhedit .rsvpseg button{flex:1;font-size:14px}
+.rhedit .rslist{margin-top:8px}
+.rhedit .rsl{margin:3px 0;font-size:14px;font-weight:400;color:var(--ink)}
+.rhedit .rsl b{display:inline-block;width:18px;color:var(--acc)}
+.rhedit .rsl.none{color:var(--mute)}
+.rhedit .rhshare:not(.hidden){display:flex;align-items:flex-start;gap:10px;margin:10px 0 2px;font-size:14px;color:var(--ink)}
+.rhedit .rhshare input{width:20px;height:20px;flex:none;accent-color:var(--acc);margin-top:1px}
+.rhedit.rhro .rhk,.rhedit.rhro .rho{opacity:.6;pointer-events:none}
+.rhedit.rhro .rho{display:none}
+.adminerr b{font-size:13px;font-weight:600;word-break:break-word}
+/* Nouveautés */
+.newsheet .news{list-style:none;margin:6px 0 14px;padding:0;display:flex;flex-direction:column;gap:10px}
+.newsheet .news li{font-size:15px;line-height:1.4;background:var(--fill2);border-radius:12px;padding:10px 12px}
+.newsheet .news b{display:inline-block;margin-right:8px;font-size:12px;color:#fff;background:var(--gold);border-radius:6px;padding:1px 6px;vertical-align:1px}
+/* Page d'un set : date, heure et lieu en une ligne */
+.whenline{display:flex;align-items:center;gap:10px;width:100%;margin:2px 0 6px;padding:10px 12px;border-radius:12px;background:var(--fill2);text-align:left;font-size:15px;color:var(--ink)}
+.whenline svg{flex:none;width:18px;height:18px;color:var(--acc)}
+.whenline span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.whenline em{flex:none;font-style:normal;font-size:13px;font-weight:600;color:var(--acc)}
+.whenline.hidden{display:none}
