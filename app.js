@@ -2358,6 +2358,7 @@ async function migrateLocal() {
 function refreshUI(force) {
   const kinds = new Set(changedKinds); changedKinds.clear();
   if (!force && !kinds.size) return;
+  if (force || kinds.has('rec')) wildBadge();
   if (force || kinds.has('pnote') || kinds.has('set')) rehRefresh();
   if ([...kinds].some(k => k === 'song')) refreshStyles();
   const t = topNav();
@@ -6007,18 +6008,25 @@ function quickRec() {
   const title = 'Enregistrement sauvage – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   startRec({ title, onDone: (id, dur, t) => {
     newRec(INBOX(), null, '', '')(id, dur, t);
-    toast('Rangé dans « Enregistrements sauvages » (onglet Notes)');
+    toast('Rangé dans « Enregistrements sauvages » (bouton 🎙 en haut)'); wildBadge();
     if (tab === 'notes' && !nav.length && $('#editor').classList.contains('hidden')) renderTab();
     if (document.querySelector('.sheet .inbox')) drawInbox();
   } });
   haptic();
 }
+// Bouton « Enregistrements sauvages » en haut de chaque page, avec le nombre à ranger
+function wildBadge() {
+  const n = inboxRecs().length;
+  document.querySelectorAll('.wbadge').forEach(i => { i.textContent = n > 99 ? '99+' : n || ''; i.classList.toggle('hidden', !n); });
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-wild]')) { haptic(); inboxSheet(); } });
 function inboxSheet() {
   const sh = sheet('<p>Enregistrements sauvages</p><small>Écoute-les, puis lie-les à un chant ou transforme-les en note.</small><div class="recs inbox"></div><button class="alt inrec">● Nouvel enregistrement sauvage</button><button class="cancel">Fermer</button>');
   sh.querySelector('.inrec').onclick = () => { if (rec) stopRec(); else quickRec(); };
   drawInbox();
 }
 function drawInbox() {
+  wildBadge();
   const box = document.querySelector('.sheet .inbox'); if (!box) return;
   const list = inboxRecs();
   if (!list.length) { box.innerHTML = '<p class="empty-st">Plus rien ici 👍</p>'; return; }
@@ -6238,7 +6246,7 @@ const TOUR = [
   ['♪', 'Les chants', 'Onglet Chants : touche + pour créer une fiche (tonalité, structure, paroles et accords). Importe des fichiers ChordPro, OnSong, des partitions NoteWorthy (.nwc) ou une photo de grille. La recherche trouve les titres en premier, puis les paroles.'],
   ['📅', 'Les sets', 'Onglet Sets : prépare la liste du culte (le prochain est mis en avant en haut), puis lance le mode scène (gros affichage) ou la répétition (boucle, vitesse, enregistrement par partie).'],
   ['✅', 'Mes répétitions', 'Bouton calendrier en haut à droite : note tes répétitions (date, heure, lieu, avec qui), liées à un set ou à une note. Partage-les sur WhatsApp avec un lien « Ajouter à Google Agenda ».'],
-  ['🎙', 'Enregistrer vite', 'Appui long sur +, ou le raccourci choisi dans les Réglages (bouton micro, deux doigts, secouer) : ça enregistre sans quitter l\'écran. Tu ranges ensuite dans « Enregistrements sauvages » (onglet Notes).'],
+  ['🎙', 'Enregistrer vite', 'Appui long sur +, ou le raccourci choisi dans les Réglages (bouton micro, deux doigts, secouer) : ça enregistre sans quitter l\'écran. Tu ranges ensuite dans « Enregistrements sauvages » (bouton 🎙 en haut de chaque page).'],
   ['👥', 'En équipe', 'Crée une équipe depuis le sélecteur d\'espace, puis invite les musiciens avec le lien ou le code (onglet Membres).']
 ];
 function tourSheet() {
@@ -6260,7 +6268,7 @@ function helpSheet() {
       <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li>
       <li><b>Mes répétitions</b> (calendrier en haut à droite) : la pastille dorée compte celles des 7 prochains jours. « 📅 Agenda / partager » envoie une ou plusieurs répétitions (cochées) sur WhatsApp, SMS… avec un lien Google Agenda pour chacune.</li>
       <li><b>Importer</b> : fichiers ChordPro, OnSong, partitions NoteWorthy (.nwc, .nwctxt) ou archives .zip, depuis l'onglet Chants ou la fiche d'un chant.</li>
-      <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (onglet Notes) : lie-le à un chant, à un chant de set en répétition, ou fais-en une note.</li>
+      <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (bouton 🎙 en haut de chaque page) : lie-le à un chant, à un chant de set en répétition, ou fais-en une note.</li>
       <li><b>Écouter un set</b> : bouton « Écouter » d'un set pour lire les vidéos YouTube des chants dans l'app.</li>
       <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe ; un minuteur affiche la durée.</li>
       <li><b>Hors ligne</b> : bouton « Hors ligne » d'un set pour tout télécharger avant le culte.</ul></details>
@@ -6481,7 +6489,7 @@ new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) i
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
 applyTheme(); applyTextSize();
-render(); recFabSync(); warmLyrics(); syncBarColor(); rehBadge();
+render(); recFabSync(); warmLyrics(); syncBarColor(); rehBadge(); wildBadge();
 { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
 if (!pref('toured', '') && !songs.size && !sets.size && !(await all('notes')).length && !roToken) setTimeout(tourSheet, 600);

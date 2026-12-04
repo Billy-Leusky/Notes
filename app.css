@@ -1626,3 +1626,9 @@ body:has(.sheet) .recfab{display:none}
 .cpout .cm.cr,#stage .cm.cr{font-size:12px!important;font-style:normal;opacity:.55;line-height:1.35;margin:1px 0}
 .pick .pmore{text-align:center;padding:10px 0 4px}
 .rhsetn .rhsn{width:100%;margin-top:8px;font:inherit;font-size:15px;padding:10px 12px;resize:vertical}
+/* Bouton « Enregistrements sauvages » (haut de chaque page) */
+.wildb{position:relative}
+.top .wildb{color:var(--acc)}
+.top .wildb svg{width:20px;height:20px}
+.wbadge{position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--rec,#e5484d);color:#fff;font-style:normal;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.bar .wildb .wbadge{top:4px;right:2px;box-shadow:0 0 0 2px var(--mat,var(--bg))}
