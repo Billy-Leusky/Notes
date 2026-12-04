@@ -3432,10 +3432,11 @@ function renderSongs() {
     emptyHTML(q || tf ? 'search' : 'songs', q ? 'Aucun résultat' : tf ? 'Aucun chant ici' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'), sig);
 }
 // ---------- Temps de l'année chrétienne : couleurs de saison et verset du jour ----------
-const curSeason = () => { const m = pref('season', 'auto'); return !window.SEASONS ? '' : m === 'auto' ? SEASONS.seasonOf(new Date()) : m === 'none' ? '' : m; };
+// Thème de Noël : automatiquement du 1er décembre au 6 janvier (Épiphanie), sauf s'il est désactivé
+const xmasTime = (d = new Date()) => d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
 function applySeason() {
-  const k = curSeason();
-  if (document.body.dataset.season !== k) { if (k) document.body.dataset.season = k; else delete document.body.dataset.season; if (typeof syncBarColor === 'function') { barColor = ''; syncBarColor(); } }
+  const on = pref('xmas', 'auto') !== 'off' && xmasTime();
+  if (document.body.classList.contains('xmas') !== on) { document.body.classList.toggle('xmas', on); if (typeof syncBarColor === 'function') { barColor = ''; syncBarColor(); } }
 }
 function verseCard(q) {
   if (q || !window.SEASONS || pref('verse', '1') !== '1' || pref('verseHide', '') === todayISO()) return '';
@@ -6257,20 +6258,20 @@ function awakeWanted() {
 setInterval(() => { if (document.hidden) return; const w = awakeWanted(); if (w !== !!wakeLock) keepAwake(w); }, 2000);
 function displaySheet() {
   const sh = sheet(`<p>Affichage</p><small>Thème</small><div class="seg dth"><button data-th="">Auto</button><button data-th="light">Clair</button><button data-th="dark">Sombre</button></div><small class="rqh">Auto suit le réglage du téléphone.</small>
-    <small>Couleurs de saison</small><select class="fld dsea"><option value="auto">Automatique (selon l'année chrétienne)</option>${(window.SEASONS ? SEASONS.KEYS : []).map(k => `<option value="${k}">${SEASONS.NAMES[k][1]} ${esc(SEASONS.NAMES[k][0])}${k === 'ordinaire' ? ' (design habituel)' : ''}</option>`).join('')}<option value="none">Aucune (toujours le design habituel)</option></select>
-    <small class="rqh dseah"></small>
+    <small>Thème de Noël</small><div class="seg dxm"><button data-xm="auto">Du 1er déc. au 6 janv.</button><button data-xm="off">Désactivé</button></div>
+    <small class="rqh">Blanc, or et vert sapin, avec l'étoile de Bethléem.</small>
     <small>Verset du jour (onglet Sets)</small><div class="seg dvs"><button data-vs="1">Afficher</button><button data-vs="0">Masquer</button></div>
     <small>Taille du texte</small><div class="seg dts">${[[0.9, 'Petite'], [1, 'Normale'], [1.12, 'Grande'], [1.25, 'Très grande']].map(([v, l]) => `<button data-ts="${v}">${l}</button>`).join('')}</div>
     <small>Garder l'écran allumé</small><div class="seg daw"><button data-aw="stage">Mode scène</button><button data-aw="work">+ répétition et notes</button><button data-aw="always">Toujours</button></div><small class="rqh">L'écran ne se met pas en veille pendant que tu joues.</small><button class="cancel">OK</button>`);
   const mark = () => { sh.querySelectorAll('[data-th]').forEach(b => b.classList.toggle('on', b.dataset.th === pref('theme', ''))); sh.querySelectorAll('[data-ts]').forEach(b => b.classList.toggle('on', +b.dataset.ts === +pref('textSize', '1'))); sh.querySelectorAll('[data-aw]').forEach(b => b.classList.toggle('on', b.dataset.aw === pref('awake', 'stage'))); };
   mark();
-  const sea = sh.querySelector('.dsea'), seaHelp = () => { const k = window.SEASONS && SEASONS.seasonOf(new Date()); sh.querySelector('.dseah').textContent = k ? 'En ce moment : ' + SEASONS.NAMES[k][1] + ' ' + SEASONS.NAMES[k][0] + '. En automatique, la couleur change avec l\'Avent, Noël, le Carême, Pâques et la Pentecôte ; le reste de l\'année (temps ordinaire), l\'app garde son design habituel.' : ''; };
-  sea.value = pref('season', 'auto'); seaHelp();
-  sea.addEventListener('change', () => { setPref('season', sea.value); applySeason(); haptic(); });
+  const markX = () => sh.querySelectorAll('[data-xm]').forEach(b => b.classList.toggle('on', b.dataset.xm === pref('xmas', 'auto')));
+  markX();
   const markV = () => sh.querySelectorAll('[data-vs]').forEach(b => b.classList.toggle('on', b.dataset.vs === pref('verse', '1')));
   markV();
   sh.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.xm != null) { setPref('xmas', b.dataset.xm); applySeason(); markX(); haptic(); return; }
     if (b.dataset.vs != null) { setPref('verse', b.dataset.vs); setPref('verseHide', ''); markV(); haptic(); if (!nav.length && tab === 'sets') renderTab(); return; }
     if (b.dataset.th != null) { setPref('theme', b.dataset.th); applyTheme(); }
     else if (b.dataset.ts) { setPref('textSize', b.dataset.ts); applyTextSize(); }
@@ -6380,7 +6381,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
-  [118, 'Couleurs de saison (Avent, Noël, Carême, Pâques, Pentecôte…) et verset du jour en haut de l\'onglet Sets. Réglages › Affichage.'],
+  [120, 'Thème de Noël (blanc, or et vert sapin) jusqu\'à l\'Épiphanie. Verset du jour en haut de l\'onglet Sets.'],
   [117, 'Enregistrement : l\'écran reste allumé, l\'enregistrement continue si tu quittes l\'app, et il est récupéré si le téléphone ferme l\'app.'],
   [116, 'Vidéos YouTube : bouton « Réduire » pour continuer à regarder dans un coin pendant que tu utilises l\'app.'],
   [115, 'Répétitions partagées avec l\'équipe : chacun répond « je viens / peut-être / absent ». Erreurs signalées automatiquement. Page d\'un set plus compacte.'],
