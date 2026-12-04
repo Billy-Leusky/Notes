@@ -1683,10 +1683,9 @@ body[data-season=careme]{--acc:#5f4b78;--acc2:#9b8bb0;--gold:linear-gradient(135
 body[data-season=semaine]{--acc:#8a2b3a;--acc2:#c98a92;--gold:linear-gradient(135deg,#c98a92 0%,#93303f 55%,#5e1c27 100%);--hero-gold:#e3aab1}
 body[data-season=paques]{--acc:#a8821a;--acc2:#e6c55a;--gold:linear-gradient(135deg,#f3dc8a 0%,#d4a92e 55%,#a87d12 100%);--hero-gold:#ffe39a}
 body[data-season=pentecote]{--acc:#c2412d;--acc2:#f08a4b;--gold:linear-gradient(135deg,#f6b05a 0%,#e0602f 55%,#b33222 100%);--hero-gold:#ffc38a}
-body[data-season=ordinaire]{--acc:#4f7a42;--acc2:#93b37e;--gold:linear-gradient(135deg,#a9c88e 0%,#5f8a4f 55%,#3d6332 100%);--hero-gold:#c9e2b0}
 @media(prefers-color-scheme:dark){
   body[data-season=avent]{--acc:#b89ae0}body[data-season=noel]{--acc:#e8737a}body[data-season=careme]{--acc:#ad9bc8}
-  body[data-season=semaine]{--acc:#e08a98}body[data-season=paques]{--acc:#efcb5c}body[data-season=pentecote]{--acc:#f2895f}body[data-season=ordinaire]{--acc:#9cc487}
+  body[data-season=semaine]{--acc:#e08a98}body[data-season=paques]{--acc:#efcb5c}body[data-season=pentecote]{--acc:#f2895f}
 }
 .fab{background:var(--gold)}
 
@@ -1699,4 +1698,4 @@ body[data-season=ordinaire]{--acc:#4f7a42;--acc2:#93b37e;--gold:linear-gradient(
 .vday .vf{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .vday .vf em{font-style:normal;font-size:13px;font-weight:600;color:var(--mute)}
 .vday .vf button{font-size:13px;font-weight:600;color:var(--acc);padding:4px 2px}
-body[data-season] .hero .hplay{background:var(--gold);color:#fff}
+body[data-season]:not([data-season=ordinaire]) .hero .hplay{background:var(--gold);color:#fff}

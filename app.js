@@ -6257,14 +6257,14 @@ function awakeWanted() {
 setInterval(() => { if (document.hidden) return; const w = awakeWanted(); if (w !== !!wakeLock) keepAwake(w); }, 2000);
 function displaySheet() {
   const sh = sheet(`<p>Affichage</p><small>Thème</small><div class="seg dth"><button data-th="">Auto</button><button data-th="light">Clair</button><button data-th="dark">Sombre</button></div><small class="rqh">Auto suit le réglage du téléphone.</small>
-    <small>Couleurs de saison</small><select class="fld dsea"><option value="auto">Automatique (selon l'année chrétienne)</option>${(window.SEASONS ? SEASONS.KEYS : []).map(k => `<option value="${k}">${SEASONS.NAMES[k][1]} ${esc(SEASONS.NAMES[k][0])}</option>`).join('')}<option value="none">Aucune (or classique)</option></select>
+    <small>Couleurs de saison</small><select class="fld dsea"><option value="auto">Automatique (selon l'année chrétienne)</option>${(window.SEASONS ? SEASONS.KEYS : []).map(k => `<option value="${k}">${SEASONS.NAMES[k][1]} ${esc(SEASONS.NAMES[k][0])}${k === 'ordinaire' ? ' (design habituel)' : ''}</option>`).join('')}<option value="none">Aucune (toujours le design habituel)</option></select>
     <small class="rqh dseah"></small>
     <small>Verset du jour (onglet Sets)</small><div class="seg dvs"><button data-vs="1">Afficher</button><button data-vs="0">Masquer</button></div>
     <small>Taille du texte</small><div class="seg dts">${[[0.9, 'Petite'], [1, 'Normale'], [1.12, 'Grande'], [1.25, 'Très grande']].map(([v, l]) => `<button data-ts="${v}">${l}</button>`).join('')}</div>
     <small>Garder l'écran allumé</small><div class="seg daw"><button data-aw="stage">Mode scène</button><button data-aw="work">+ répétition et notes</button><button data-aw="always">Toujours</button></div><small class="rqh">L'écran ne se met pas en veille pendant que tu joues.</small><button class="cancel">OK</button>`);
   const mark = () => { sh.querySelectorAll('[data-th]').forEach(b => b.classList.toggle('on', b.dataset.th === pref('theme', ''))); sh.querySelectorAll('[data-ts]').forEach(b => b.classList.toggle('on', +b.dataset.ts === +pref('textSize', '1'))); sh.querySelectorAll('[data-aw]').forEach(b => b.classList.toggle('on', b.dataset.aw === pref('awake', 'stage'))); };
   mark();
-  const sea = sh.querySelector('.dsea'), seaHelp = () => { const k = window.SEASONS && SEASONS.seasonOf(new Date()); sh.querySelector('.dseah').textContent = k ? 'En ce moment : ' + SEASONS.NAMES[k][1] + ' ' + SEASONS.NAMES[k][0] + '. En automatique, la couleur change toute seule avec l\'Avent, Noël, le Carême, Pâques, la Pentecôte…' : ''; };
+  const sea = sh.querySelector('.dsea'), seaHelp = () => { const k = window.SEASONS && SEASONS.seasonOf(new Date()); sh.querySelector('.dseah').textContent = k ? 'En ce moment : ' + SEASONS.NAMES[k][1] + ' ' + SEASONS.NAMES[k][0] + '. En automatique, la couleur change avec l\'Avent, Noël, le Carême, Pâques et la Pentecôte ; le reste de l\'année (temps ordinaire), l\'app garde son design habituel.' : ''; };
   sea.value = pref('season', 'auto'); seaHelp();
   sea.addEventListener('change', () => { setPref('season', sea.value); applySeason(); haptic(); });
   const markV = () => sh.querySelectorAll('[data-vs]').forEach(b => b.classList.toggle('on', b.dataset.vs === pref('verse', '1')));
