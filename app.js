@@ -966,9 +966,19 @@ async function startRec(opts) {
   let mr;
   try { mr = new MediaRecorder(stream, ro); } catch (e) { mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined); }
   const chunks = [];
-  mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-  rec = { mr, stream, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone };
+  rec = { mr, stream, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone, key: uid(), n: 0, saved: [] };
+  const r0 = rec;
+  // chaque seconde de son est aussi gardée sur l'appareil : si le téléphone ferme l'app pendant
+  // l'enregistrement, il est récupéré au prochain lancement (Enregistrements sauvages)
+  mr.ondataavailable = e => { if (e.data.size) { chunks.push(e.data); recBackup(r0, e.data); } };
+  setPref('recPending', JSON.stringify({ key: r0.key, title: r0.title, at: Date.now() }));
+  // micro coupé par le téléphone (appel, autre app, mise en veille sur iPhone) : on garde ce qui est
+  // enregistré et on reprend dès le retour dans l'app
+  const tr = stream.getAudioTracks && stream.getAudioTracks()[0];
+  if (tr) tr.addEventListener('ended', () => { if (rec === r0) recInterrupted(); });
+  if (mr.addEventListener) mr.addEventListener('error', () => { if (rec === r0) recInterrupted(); });
   mr.start(1000);
+  keepAwake(true); // l'écran reste allumé pendant l'enregistrement (pas de mise en veille)
   $('#pause').innerHTML = PAUSE_I; $('#pause').setAttribute('aria-label', 'Pause');
   $('#recbar').classList.remove('hidden', 'paused'); recState(true); tick();
   startMeter(stream);
@@ -1015,6 +1025,43 @@ function startMeter(stream) {
   } catch (e) { meter = null; }
 }
 function stopMeter() { if (!meter) return; cancelAnimationFrame(meter.raf); try { meter.ctx.close(); } catch (e) {} meter = null; $('#lvl').classList.remove('hot'); }
+function recBackup(r, blob) {
+  const id = '__rc-' + r.key + '-' + String(r.n++).padStart(6, '0');
+  r.saved.push(id);
+  putAudio({ id, blob, backup: r.key }).catch(() => {});
+}
+// Micro coupé pendant l'enregistrement : la partie déjà faite est rangée, puis on recommence
+// automatiquement (« suite ») — tout de suite si l'app est affichée, sinon au retour dans l'app.
+let recResume = null;
+async function recInterrupted() {
+  const r = rec; if (!r) return;
+  const o = { title: r.title, onDone: r.onDone };
+  await stopRec();
+  toast('Le téléphone a coupé le micro : la partie enregistrée est gardée.');
+  recResume = { title: o.title.replace(/( \(suite\))+$/, '') + ' (suite)', onDone: o.onDone };
+  if (!document.hidden) resumeRec();
+}
+function resumeRec() { const o = recResume; recResume = null; if (o && !rec) startRec(o).then(() => { if (rec) toast('Enregistrement repris'); }); }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (recResume) { resumeRec(); return; }
+  if (rec) { keepAwake(true); tick(); const tr = rec.stream.getAudioTracks && rec.stream.getAudioTracks()[0]; if (tr && tr.readyState === 'ended') recInterrupted(); else toast('Enregistrement toujours en cours'); }
+});
+// Au lancement : un enregistrement interrompu (app fermée par le téléphone) est récupéré
+async function recoverRec() {
+  let p = null; try { p = JSON.parse(localStorage.getItem('recPending') || 'null'); } catch (e) {}
+  if (!p || rec) return;
+  const parts = (await all('audio')).filter(a => a.backup === p.key && a.blob).sort((a, b) => a.id.localeCompare(b.id));
+  try { localStorage.removeItem('recPending'); } catch (e) {}
+  if (!parts.length) return;
+  const blob = new Blob(parts.map(a => a.blob), { type: parts[0].blob.type || 'audio/mp4' }), id = uid(), d = parts.length;
+  await putAudio({ id, blob, d });
+  urls[id] = URL.createObjectURL(blob); memBlob(id, blob);
+  newRec(INBOX(), null, '', '')(id, d, (p.title || 'Enregistrement') + ' (récupéré)');
+  for (const a of parts) await delAudio(a.id);
+  wildBadge(); pushSoon(500);
+  toast('Un enregistrement interrompu a été récupéré : il est dans « Enregistrements sauvages » (🎙 en haut).');
+}
 function stopRec() {
   return new Promise(res => {
     const r = rec; if (!r) return res();
@@ -1027,9 +1074,13 @@ function stopRec() {
       const id = uid();
       await putAudio({ id, blob, d: dur });
       urls[id] = URL.createObjectURL(blob); memBlob(id, blob);
-      await r.onDone(id, dur, r.title); res();
+      await r.onDone(id, dur, r.title);
+      // enregistrement bien rangé : on efface la copie de secours
+      try { localStorage.removeItem('recPending'); } catch (e) {}
+      setTimeout(() => { for (const x of r.saved) delAudio(x).catch(() => {}); }, 1500);
+      keepAwake(awakeWanted()); res();
     };
-    r.mr.stop();
+    if (r.mr.state === 'inactive') r.mr.onstop(); else r.mr.stop();
   });
 }
 
@@ -6179,6 +6230,7 @@ function applyTheme() {
 function applyTextSize() { const z = +pref('textSize', '1'); document.body.style.zoom = z === 1 ? '' : String(z); }
 // Écran allumé : « scène » (par défaut) | « travail » (répétition et notes aussi) | « toujours »
 function awakeWanted() {
+  if (rec) return true; // pendant un enregistrement, l'écran ne se met pas en veille
   const m = pref('awake', 'stage'), v = curView();
   if (m === 'always') return true;
   if (m === 'work') return v === 'stage' || v === 'editor' || !!document.querySelector('.sheet .rhplayer');
@@ -6301,6 +6353,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [117, 'Enregistrement : l\'écran reste allumé, l\'enregistrement continue si tu quittes l\'app, et il est récupéré si le téléphone ferme l\'app.'],
   [116, 'Vidéos YouTube : bouton « Réduire » pour continuer à regarder dans un coin pendant que tu utilises l\'app.'],
   [115, 'Répétitions partagées avec l\'équipe : chacun répond « je viens / peut-être / absent ». Erreurs signalées automatiquement. Page d\'un set plus compacte.'],
   [114, 'Bouton 🎙 « Enregistrements sauvages » en haut de chaque page, avec le nombre à ranger.'],
@@ -6613,7 +6666,7 @@ new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) i
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
 applyTheme(); applyTextSize();
-render(); recFabSync(); warmLyrics(); syncBarColor(); rehBadge(); wildBadge();
+render(); recFabSync(); warmLyrics(); syncBarColor(); rehBadge(); wildBadge(); setTimeout(() => recoverRec().catch(() => {}), 3000);
 { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
 if (!pref('toured', '') && !songs.size && !sets.size && !(await all('notes')).length && !roToken) setTimeout(tourSheet, 600);
