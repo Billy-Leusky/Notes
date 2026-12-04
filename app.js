@@ -2304,7 +2304,7 @@ readJoinLink();
 addEventListener('hashchange', () => { if (readJoinLink()) checkPendingJoin(); });
 function checkPendingJoin() {
   const code = pref('pendingJoin', ''); if (!code) return;
-  if (!user) { if (!document.querySelector('.sheet')) cloudSheet(); toast('Pour rejoindre l\'équipe, crée ton compte (ou connecte-toi). L\'invitation s\'ouvrira ensuite.'); return; }
+  if (!user) { if (!document.querySelector('.sheet:not(.ytminimode)')) cloudSheet(); toast('Pour rejoindre l\'équipe, crée ton compte (ou connecte-toi). L\'invitation s\'ouvrira ensuite.'); return; }
   setPref('pendingJoin', '');
   if (!teams.some(t => t.code === code)) teamForm('join', code);
 }
@@ -2551,7 +2551,7 @@ swipeNav(document.body, (dx, edge) => {
   if (dx <= 0 || v === 'editor') return null;
   const pv = (nav[nav.length - 2] || {}).v || 'list';
   return { run: () => goBack(), peek: pv !== v ? $('#' + pv) : null };
-}, () => { const v = curView(); return v ? $('#' + v) : null; }, () => !document.querySelector('.sheet'));
+}, () => { const v = curView(); return v ? $('#' + v) : null; }, () => !document.querySelector('.sheet:not(.ytminimode)'));
 // Bouton retour du téléphone (Android, navigateur) : des entrées « garde » dans l'historique
 // interceptent le retour ; on ferme alors la fenêtre ouverte ou on revient à l'écran précédent.
 // Sur l'accueil (onglet Sets), il faut appuyer deux fois pour quitter.
@@ -2567,7 +2567,7 @@ for (const ev of ['pointerup', 'keydown', 'touchend', 'click']) addEventListener
 addEventListener('popstate', async () => {
   if (popIgnore) { popIgnore = false; return; }
   const depth = guardDepth();
-  const shs = document.querySelectorAll('.sheet');
+  const shs = document.querySelectorAll('.sheet:not(.ytminimode)');
   let done = true;
   if (shs.length) { const sh = shs[shs.length - 1], c = sh.querySelector('.cancel'); if (c) c.click(); else sh.remove(); }
   else if (!$('#editor').classList.contains('hidden')) $('#back').click();
@@ -4244,7 +4244,7 @@ $('#st-nextb').onclick = () => stageGo(1);
   });
 }
 document.addEventListener('keydown', e => {
-  const t = topNav(); if (!t || t.v !== 'stage' || document.querySelector('.sheet')) return;
+  const t = topNav(); if (!t || t.v !== 'stage' || document.querySelector('.sheet:not(.ytminimode)')) return;
   if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); stageGo(1); }
   else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); stageGo(-1); }
   else if (e.key === 'Escape') goBack();
@@ -4675,7 +4675,7 @@ const SRC_NAME = { off: '★ Officiel', rep: 'Répétition', ref: 'Fiche', yt: '
 function listenSheet(set) {
   let mode = pref('listenMode', 'rec');
   const sh = sheet('<p>Écouter le set</p><div class="seg"><button data-m="rec">Enregistrements</button><button data-m="yt">YouTube</button></div>'
-    + '<div class="ytframe hidden"><div class="ytp"></div></div><div class="ytnav hidden"><span class="ytt"></span><button type="button" class="ytnext">Chant suivant ›</button></div>'
+    + '<div class="ytframe hidden"><div class="ytp"></div></div><div class="ytnav hidden"><span class="ytt"></span><button type="button" class="ytnext">Chant suivant ›</button><span class="ytbtns"><button type="button" class="ytmini" title="Réduire : la vidéo continue dans un coin pendant que tu utilises l\'app">⧉ Réduire</button>' + ('documentPictureInPicture' in window ? '<button type="button" class="ytpip" title="Fenêtre flottante, par-dessus les autres applications">⇱ Flottante</button>' : '') + '<button type="button" class="ytbig" aria-label="Agrandir">⤢</button><button type="button" class="ytx" aria-label="Fermer la vidéo">✕</button></span></div>'
     + '<div class="aplayer hidden"><button class="apl" type="button" aria-label="Lecture / pause"></button><div class="amid"><b class="at"></b><span class="abar"><i></i></span></div><span class="atime"></span></div>'
     + '<small class="ys"></small><div class="ytlist"></div><button class="alt open">Ouvrir la playlist dans YouTube</button><button class="alt copy">Copier le lien de la playlist YouTube</button><button class="cancel">Fermer</button>');
   const box = sh.querySelector('.ytframe'), ap = sh.querySelector('.aplayer');
@@ -4727,6 +4727,34 @@ function listenSheet(set) {
   }
   const next = () => play(cur + 1, null);
   sh.querySelector('.ytnext').onclick = () => { haptic(); next(); };
+  // Mini-lecteur : la fenêtre se réduit à la vidéo, dans un coin ; on continue d'utiliser l'app.
+  // (la vidéo ne change pas de place dans la page : elle ne recommence pas)
+  const mini = on => {
+    sh.classList.toggle('ytminimode', on); haptic();
+    const pane = sh.firstElementChild; if (!on) { pane.style.left = pane.style.top = pane.style.right = pane.style.bottom = ''; }
+  };
+  sh.querySelector('.ytmini').onclick = () => mini(true);
+  sh.querySelector('.ytbig').onclick = () => mini(false);
+  sh.querySelector('.ytx').onclick = () => { stopAll(); sh.remove(); };
+  // déplacer le mini-lecteur en le faisant glisser par sa barre
+  sh.querySelector('.ytnav').addEventListener('pointerdown', e => {
+    if (!sh.classList.contains('ytminimode') || e.target.closest('button')) return;
+    const pane = sh.firstElementChild, r = pane.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    const mv = ev => { pane.style.right = pane.style.bottom = 'auto'; pane.style.left = Math.max(4, Math.min(innerWidth - r.width - 4, ev.clientX - dx)) + 'px'; pane.style.top = Math.max(4, Math.min(innerHeight - r.height - 4, ev.clientY - dy)) + 'px'; };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  });
+  // Fenêtre flottante du système (ordinateur, Chrome / Edge) : la vidéo y est déplacée
+  // (elle redémarre : le lecteur yout-ube ne peut pas être repris là où il en était)
+  if (sh.querySelector('.ytpip')) sh.querySelector('.ytpip').onclick = async () => {
+    try {
+      const w = await documentPictureInPicture.requestWindow({ width: 480, height: 290 });
+      w.document.body.style.cssText = 'margin:0;background:#000';
+      const holder = box.parentNode, nextEl = box.nextSibling;
+      box.style.cssText = 'height:100vh;margin:0;border-radius:0'; w.document.body.append(box);
+      w.addEventListener('pagehide', () => { box.style.cssText = ''; holder.insertBefore(box, nextEl); });
+    } catch (er) { toast('Fenêtre flottante indisponible ici : utilise « Réduire ».'); }
+  };
   audio.addEventListener('ended', next);
   audio.addEventListener('play', () => drawAp()); audio.addEventListener('pause', () => drawAp());
   audio.addEventListener('timeupdate', () => drawAp());
@@ -4748,7 +4776,7 @@ function listenSheet(set) {
     // Vidéo affichée par yout-ube.com dans l'app. L'app ne peut pas savoir quand elle se termine :
     // on passe au chant suivant avec le bouton « Chant suivant ».
     box.classList.add('web');
-    if (fbShown !== id) { fbShown = id; box.innerHTML = `<iframe src="${ytView(id)}" title="Vidéo (yout-ube)" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="no-referrer"></iframe>`; }
+    if (fbShown !== id) { fbShown = id; box.innerHTML = `<iframe src="${ytView(id)}" title="Vidéo (yout-ube)" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>`; }
     const es = entries(), nx = cur + 1 < es.length;
     sh.querySelector('.ytnav').classList.remove('hidden');
     sh.querySelector('.ytt').textContent = (cur + 1) + '. ' + itemTitle(es[cur].it);
@@ -5031,7 +5059,7 @@ function rehearsal(set) {
   // balayer la fenêtre : chant suivant / précédent
   swipeNav(sh.firstElementChild, dx => {
     const b = sh.querySelector(dx < 0 ? '.rnext' : '.rprev');
-    return b && !b.disabled && sh === [...document.querySelectorAll('.sheet')].pop() ? { run: () => { if (document.activeElement && sh.contains(document.activeElement)) document.activeElement.blur(); b.click(); } } : null;
+    return b && !b.disabled && sh === [...document.querySelectorAll('.sheet:not(.ytminimode)')].pop() ? { run: () => { if (document.activeElement && sh.contains(document.activeElement)) document.activeElement.blur(); b.click(); } } : null;
   }, () => sh.firstElementChild, () => true,
   // ici on peut aussi balayer depuis la note et la structure (seules les barres de lecture sont exclues)
   '.wkbar,.abar,.rhbar,.dragging,.nodrag,.noswipe,input[type=range],input[type=checkbox]');
@@ -6273,6 +6301,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [116, 'Vidéos YouTube : bouton « Réduire » pour continuer à regarder dans un coin pendant que tu utilises l\'app.'],
   [115, 'Répétitions partagées avec l\'équipe : chacun répond « je viens / peut-être / absent ». Erreurs signalées automatiquement. Page d\'un set plus compacte.'],
   [114, 'Bouton 🎙 « Enregistrements sauvages » en haut de chaque page, avec le nombre à ranger.'],
   [113, 'En répétition : tonalité, tempo (« taper le tempo »), lead, version et notes du set modifiables d\'un toucher.'],
@@ -6351,7 +6380,7 @@ async function setRecShortcut(v) {
 }
 let scBusy = 0;
 function shortcutFire() {
-  if (Date.now() - scBusy < 1200 || document.querySelector('.sheet')) return; // pas deux fois de suite, pas par-dessus une fenêtre
+  if (Date.now() - scBusy < 1200 || document.querySelector('.sheet:not(.ytminimode)')) return; // pas deux fois de suite, pas par-dessus une fenêtre
   scBusy = Date.now(); quickVoiceNote();
 }
 function recFabSync() {
@@ -6595,7 +6624,7 @@ if (sb) {
     if (ev === 'PASSWORD_RECOVERY') setTimeout(() => newPasswordSheet('Choisis ton nouveau mot de passe'), 300);
     const was = user && user.id; user = session ? session.user : null;
     // Lien d'invitation ouvert sans être connecté : on explique et on ouvre la connexion
-    if (!user && pref('pendingJoin', '') && !document.querySelector('.sheet')) {
+    if (!user && pref('pendingJoin', '') && !document.querySelector('.sheet:not(.ytminimode)')) {
       setTimeout(() => { cloudSheet(); toast('Pour rejoindre l\'équipe, crée ton compte (ou connecte-toi). L\'invitation s\'ouvrira ensuite.'); }, 400);
     }
     if ((user && user.id) === was) { syncUI(); return; }

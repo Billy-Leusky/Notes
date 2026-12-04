@@ -1657,3 +1657,19 @@ body:has(.sheet) .recfab{display:none}
 .whenline span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .whenline em{flex:none;font-style:normal;font-size:13px;font-weight:600;color:var(--acc)}
 .whenline.hidden{display:none}
+/* Lecteur YouTube : boutons Réduire / Flottante, et mini-lecteur dans un coin */
+.ytnav{flex-wrap:wrap}
+.ytnav .ytbtns{display:flex;gap:6px;width:100%;margin-top:6px}
+.sheet .ytnav .ytbtns button{flex:1;height:36px;margin:0;font-size:14px;border-radius:10px;background:var(--fill2);color:var(--ink)}
+.sheet .ytnav .ytbig,.sheet .ytnav .ytx{display:none}
+.sheet.ytminimode{background:none!important;pointer-events:none;-webkit-backdrop-filter:none;backdrop-filter:none;animation:none}
+.sheet.ytminimode>div{position:fixed;right:12px;bottom:calc(150px + env(safe-area-inset-bottom));left:auto;top:auto;width:min(64vw,320px);max-height:none;padding:0;margin:0;border-radius:14px;overflow:hidden;background:#000;pointer-events:auto;box-shadow:0 12px 34px rgba(0,0,0,.45);animation:pop .25s var(--ease);z-index:40}
+.sheet.ytminimode>div::before{display:none}
+.sheet.ytminimode>div>*:not(.ytframe):not(.ytnav){display:none!important}
+.sheet.ytminimode .ytframe.web{height:auto;aspect-ratio:16/9;margin:0;border-radius:0}
+.sheet.ytminimode .ytnav{display:flex;align-items:center;gap:6px;padding:6px 8px;margin:0;background:#111;color:#fff;cursor:grab;touch-action:none;flex-wrap:nowrap}
+.sheet.ytminimode .ytnav .ytt{flex:1;min-width:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#eee}
+.sheet.ytminimode .ytnav .ytbtns{width:auto;margin:0;gap:4px}
+.sheet.ytminimode .ytnav .ytmini,.sheet.ytminimode .ytnav .ytpip{display:none}
+.sheet.ytminimode .ytnav .ytbig,.sheet.ytminimode .ytnav .ytx{display:block;flex:none;width:32px;height:30px;padding:0;background:rgba(255,255,255,.14);color:#fff;font-size:15px}
+.sheet.ytminimode .ytnav .ytnext{flex:none;height:30px;width:auto;padding:0 10px;margin:0;font-size:12.5px;background:rgba(255,255,255,.14);color:#fff;border-radius:10px}
