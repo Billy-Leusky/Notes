@@ -1699,3 +1699,4 @@ body.xmas .vday{border-left-color:var(--acc2)}
 .vday .vf{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .vday .vf em{font-style:normal;font-size:13px;font-weight:600;color:var(--mute)}
 .vday .vf button{font-size:13px;font-weight:600;color:var(--acc);padding:4px 2px}
+.rhsheet .rhsub{width:100%;margin:0 0 8px}

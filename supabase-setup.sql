@@ -362,3 +362,15 @@ alter table public.app_errors enable row level security;
 create policy "erreurs envoi" on public.app_errors for insert to anon, authenticated with check (user_id is null or user_id = (select auth.uid()));
 create policy "erreurs lecture admin" on public.app_errors for select to authenticated using ((select public.am_i_admin()));
 create index if not exists app_errors_at_idx on public.app_errors (at desc);
+
+-- =====================================================================
+-- v121 : abonnement d'agenda (un lien secret par compte, lu par la fonction « agenda »)
+-- =====================================================================
+create table if not exists public.cal_tokens (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  token text not null unique,
+  created_at timestamptz not null default now()
+);
+alter table public.cal_tokens enable row level security;
+-- (voir la migration « calendar_subscription » : fonctions my_cal_token(p_reset) pour l'app,
+--  et cal_feed_rows(p_token), réservée au serveur, qui liste les répétitions du compte)

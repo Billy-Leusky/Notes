@@ -6381,6 +6381,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [121, 'Mes répétitions : « S\'abonner dans mon agenda » (iPhone, Google, Outlook) pour les voir apparaître toutes seules dans ton agenda.'],
   [120, 'Thème de Noël (blanc, or et vert sapin) jusqu\'à l\'Épiphanie. Verset du jour en haut de l\'onglet Sets.'],
   [117, 'Enregistrement : l\'écran reste allumé, l\'enregistrement continue si tu quittes l\'app, et il est récupéré si le téléphone ferme l\'app.'],
   [116, 'Vidéos YouTube : bouton « Réduire » pour continuer à regarder dans un coin pendant que tu utilises l\'app.'],
@@ -6562,10 +6563,40 @@ function rehCalPick() {
   sh.addEventListener('change', upd); upd();
   sh.querySelector('.rgo').onclick = () => { const ids = [...sh.querySelectorAll('.rhpick input:checked')].map(i => i.value); sh.remove(); calendarEvents(ids.map(id => rehEvent(pnotes.get(id)))); };
 }
+// Abonnement d'agenda : un lien personnel à ajouter une seule fois dans son agenda ; il affiche
+// ensuite tout seul mes répétitions (personnelles et partagées) et suit leurs modifications.
+async function calSubscribe(reset) {
+  if (!sb || !user) { toast('Connecte-toi d\'abord (Réglages) : le lien est lié à ton compte.'); return; }
+  let tok;
+  try { const { data, error } = await sb.rpc('my_cal_token', { p_reset: !!reset }); if (error) throw error; tok = data; }
+  catch (e) { toast('Impossible de créer le lien : vérifie ta connexion.'); return; }
+  const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+  const https = 'https://hblqrpppbtljrncpjrsy.supabase.co/functions/v1/agenda?t=' + tok + (tz ? '&tz=' + encodeURIComponent(tz) : '');
+  const webcal = https.replace(/^https:/, 'webcal:');
+  const ios = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent), android = /Android/i.test(navigator.userAgent);
+  const apple = `<button type="button" class="${ios ? 'ok' : 'alt'} csa">Apple Calendrier<small>iPhone, iPad, Mac : « S'abonner »</small></button>`;
+  const google = `<button type="button" class="${android ? 'ok' : 'alt'} csg">Google Agenda<small>Android, Samsung (compte Google), ordinateur</small></button>`;
+  const sh = sheet(`<p>S'abonner dans mon agenda</p><small class="calsum">À faire une seule fois : tes répétitions (et celles partagées par tes équipes) apparaîtront ensuite toutes seules dans ton agenda, et suivront les changements.</small>
+    <div class="calbtns">${ios ? apple + google : google + apple}
+    <button type="button" class="alt cso">Outlook<small>Microsoft, Hotmail</small></button>
+    <button type="button" class="alt csc">Copier le lien<small>pour un autre agenda (« Ajouter par URL »)</small></button></div>
+    <small class="rqh">Google : si l'ajout ne se propose pas sur le téléphone, fais-le une fois sur un ordinateur (calendar.google.com › Autres agendas › À partir de l'URL) avec le lien copié. L'agenda se met à jour tout seul, parfois avec quelques heures de décalage chez Google.</small>
+    <button type="button" class="alt csr">Créer un nouveau lien (l'ancien ne marchera plus)</button><button class="cancel">Fermer</button>`);
+  sh.classList.add('calsheet');
+  const open = u => { if (!window.open(u, '_blank', 'noopener')) location.href = u; };
+  sh.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('csa')) { location.href = webcal; }
+    else if (b.classList.contains('csg')) open('https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(webcal));
+    else if (b.classList.contains('cso')) open('https://outlook.live.com/calendar/0/addfromweb?url=' + encodeURIComponent(https) + '&name=' + encodeURIComponent('Répétitions'));
+    else if (b.classList.contains('csc')) { try { await navigator.clipboard.writeText(https); toast('Lien copié'); } catch (x) { valueSheet('Lien de l\'agenda', https, {}, () => {}); } }
+    else if (b.classList.contains('csr')) ask('Créer un nouveau lien ? Les agendas abonnés avec l\'ancien lien ne recevront plus tes répétitions.', () => { sh.remove(); calSubscribe(true); }, 'Nouveau lien');
+  });
+}
 let rehOpen = null;
 async function rehSheet() {
   await rehLoadNotes();
-  const sh = sheet('<p>Mes répétitions</p><div class="row2 rhtop"><button type="button" class="ok rhnew">+ Nouvelle</button><button type="button" class="alt rhcal">📅 Agenda / partager</button></div><div class="rhlist"></div><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Mes répétitions</p><div class="row2 rhtop"><button type="button" class="ok rhnew">+ Nouvelle</button><button type="button" class="alt rhcal">📅 Agenda / partager</button></div><div class="rhlist"></div><button type="button" class="alt rhsub">🔔 S\'abonner dans mon agenda</button><button class="cancel">Fermer</button>');
   sh.classList.add('rhsheet'); rehOpen = sh;
   let showPast = false;
   const draw = () => {
@@ -6577,6 +6608,7 @@ async function rehSheet() {
   sh.addEventListener('click', e => {
     if (e.target.closest('.rhnew')) { rehEdit(null); return; }
     if (e.target.closest('.rhcal')) { rehCalPick(); return; }
+    if (e.target.closest('.rhsub')) { calSubscribe(); return; }
     if (e.target.closest('.rhpast')) { showPast = !showPast; draw(); return; }
     const c = e.target.closest('[data-reh]'); if (c) rehEdit(pnotes.get(c.dataset.reh));
   });
