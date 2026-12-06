@@ -812,7 +812,104 @@ function renameRec(c, cont = body) {
 const baseType = t => (t || 'audio/mp4').split(';')[0].trim();
 async function memBlob(id, blob) {
   blobs[id] = blob;
-  try { const buf = await blob.arrayBuffer(); if (blobs[id] === blob) blobs[id] = new Blob([buf], { type: baseType(blob.type) }); } catch (e) {}
+  try {
+    const buf = await blob.arrayBuffer(); if (blobs[id] !== blob) return;
+    // MP4 « en flux » (fragmenté), produit par l'enregistreur du téléphone : réécrit en M4A classique
+    // pour le partage, sinon WhatsApp & co affichent mal la durée et le curseur (le son n'est pas réencodé)
+    let fixed = null; try { fixed = remuxFmp4(buf); } catch (e) { fixed = null; }
+    blobs[id] = fixed ? new Blob([fixed], { type: 'audio/mp4' }) : new Blob([buf], { type: baseType(blob.type) });
+  } catch (e) {}
+}
+// ---------- MP4 fragmenté → MP4 classique (sans réencodage) ----------
+// On lit les morceaux (moof + mdat) pour récupérer chaque échantillon audio, puis on écrit un fichier
+// standard : ftyp, moov (avec durée totale et table des échantillons), mdat.
+function remuxFmp4(ab) {
+  const u8 = new Uint8Array(ab), dv = new DataView(ab);
+  const str = (o) => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
+  const boxes = (start, end) => {
+    const out = []; let o = start;
+    while (o + 8 <= end) {
+      let size = dv.getUint32(o), hdr = 8; const type = str(o + 4);
+      if (size === 1) { size = Number(dv.getBigUint64(o + 8)); hdr = 16; } else if (size === 0) size = end - o;
+      if (size < hdr || o + size > end) break;
+      out.push({ type, start: o, end: o + size, body: o + hdr }); o += size;
+    }
+    return out;
+  };
+  const find = (list, t) => list.find(b => b.type === t);
+  const top = boxes(0, u8.length), moov = find(top, 'moov');
+  if (!moov || !top.some(b => b.type === 'moof')) return null; // déjà un MP4 classique
+  const mk = boxes(moov.body, moov.end);
+  const trak = mk.filter(b => b.type === 'trak').find(t => { const md = find(boxes(t.body, t.end), 'mdia'); const h = md && find(boxes(md.body, md.end), 'hdlr'); return h && str(h.body + 8) === 'soun'; });
+  if (!trak) return null;
+  const tk = boxes(trak.body, trak.end), mdia = find(tk, 'mdia'), md = boxes(mdia.body, mdia.end);
+  const mdhd = find(md, 'mdhd'), v1 = u8[mdhd.body] === 1, timescale = dv.getUint32(mdhd.body + (v1 ? 20 : 12));
+  const tkhd = find(tk, 'tkhd'), trackId = dv.getUint32(tkhd.body + (u8[tkhd.body] === 1 ? 20 : 12));
+  const minf = find(md, 'minf'), stbl = find(boxes(minf.body, minf.end), 'stbl'), stsd = find(boxes(stbl.body, stbl.end), 'stsd');
+  if (!stsd) return null;
+  // valeurs par défaut de la piste (mvex/trex)
+  let defDur = 0, defSize = 0; const mvex = find(mk, 'mvex');
+  if (mvex) for (const t of boxes(mvex.body, mvex.end)) if (t.type === 'trex' && dv.getUint32(t.body + 4) === trackId) { defDur = dv.getUint32(t.body + 12); defSize = dv.getUint32(t.body + 16); }
+  const samples = []; // [début, taille, durée]
+  for (const moof of top.filter(b => b.type === 'moof')) {
+    for (const traf of boxes(moof.body, moof.end).filter(b => b.type === 'traf')) {
+      const tb = boxes(traf.body, traf.end), tfhd = find(tb, 'tfhd'); if (!tfhd) continue;
+      const tf = dv.getUint32(tfhd.body) & 0xffffff; let p = tfhd.body + 4;
+      if (dv.getUint32(p) !== trackId) continue; p += 4;
+      let base = moof.start, dDur = defDur, dSize = defSize;
+      if (tf & 0x01) { base = Number(dv.getBigUint64(p)); p += 8; }
+      if (tf & 0x02) p += 4;
+      if (tf & 0x08) { dDur = dv.getUint32(p); p += 4; }
+      if (tf & 0x10) { dSize = dv.getUint32(p); p += 4; }
+      let next = base;
+      for (const trun of tb.filter(b => b.type === 'trun')) {
+        const fl = dv.getUint32(trun.body) & 0xffffff, n = dv.getUint32(trun.body + 4); let q = trun.body + 8;
+        let off = next;
+        if (fl & 0x01) { off = base + dv.getInt32(q); q += 4; }
+        if (fl & 0x04) q += 4;
+        for (let i = 0; i < n; i++) {
+          let dur = dDur, size = dSize;
+          if (fl & 0x100) { dur = dv.getUint32(q); q += 4; }
+          if (fl & 0x200) { size = dv.getUint32(q); q += 4; }
+          if (fl & 0x400) q += 4;
+          if (fl & 0x800) q += 4;
+          if (off + size > u8.length) return null;
+          samples.push([off, size, dur]); off += size;
+        }
+        next = off;
+      }
+    }
+  }
+  if (!samples.length) return null;
+  // ---- écriture ----
+  const be32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255], be16 = v => [(v >>> 8) & 255, v & 255];
+  const cat = parts => { let n = 0; for (const x of parts) n += x.length; const r = new Uint8Array(n); let o = 0; for (const x of parts) { r.set(x, o); o += x.length; } return r; };
+  const box = (type, ...parts) => { const b = cat(parts.map(x => x instanceof Uint8Array ? x : new Uint8Array(x))); return cat([new Uint8Array([...be32(b.length + 8), ...[...type].map(c => c.charCodeAt(0))]), b]); };
+  const full = (type, v, f, ...parts) => box(type, [v, (f >> 16) & 255, (f >> 8) & 255, f & 255], ...parts);
+  const total = samples.reduce((a, s) => a + s[2], 0);
+  const matrix = [...be32(0x10000), ...be32(0), ...be32(0), ...be32(0), ...be32(0x10000), ...be32(0), ...be32(0), ...be32(0), ...be32(0x40000000)];
+  const stts = []; for (const s of samples) { const l = stts[stts.length - 1]; if (l && l[1] === s[2]) l[0]++; else stts.push([1, s[2]]); }
+  const build = mdatOff => {
+    const stbl2 = box('stbl', u8.slice(stsd.start, stsd.end),
+      full('stts', 0, 0, be32(stts.length), ...stts.map(([c, d]) => [...be32(c), ...be32(d)])),
+      full('stsc', 0, 0, be32(1), be32(1), be32(samples.length), be32(1)),
+      full('stsz', 0, 0, be32(0), be32(samples.length), ...samples.map(s => be32(s[1]))),
+      full('stco', 0, 0, be32(1), be32(mdatOff)));
+    const minf2 = box('minf', full('smhd', 0, 0, [0, 0, 0, 0]), box('dinf', full('dref', 0, 0, be32(1), full('url ', 0, 1))), stbl2);
+    const mdia2 = box('mdia', full('mdhd', 0, 0, be32(0), be32(0), be32(timescale), be32(total), be16(0x55c4), [0, 0]),
+      full('hdlr', 0, 0, be32(0), [...'soun'].map(c => c.charCodeAt(0)), be32(0), be32(0), be32(0), [...'Son'].map(c => c.charCodeAt(0)), [0]), minf2);
+    const tkhd2 = full('tkhd', 0, 7, be32(0), be32(0), be32(1), be32(0), be32(total), be32(0), be32(0), be16(0), be16(0), be16(0x0100), be16(0), matrix, be32(0), be32(0));
+    const mvhd = full('mvhd', 0, 0, be32(0), be32(0), be32(timescale), be32(total), be32(0x10000), be16(0x0100), [0, 0], be32(0), be32(0), matrix, new Array(24).fill(0), be32(2));
+    return box('moov', mvhd, box('trak', tkhd2, mdia2));
+  };
+  const ftyp = box('ftyp', [...'M4A '].map(c => c.charCodeAt(0)), be32(0x200), ...['M4A ', 'mp42', 'isom'].map(b => [...b].map(c => c.charCodeAt(0))));
+  const moovLen = build(0).length, mdatOff = ftyp.length + moovLen + 8;
+  let dataLen = 0; for (const s of samples) dataLen += s[1];
+  const out = new Uint8Array(mdatOff + dataLen);
+  out.set(ftyp, 0); out.set(build(mdatOff), ftyp.length);
+  out.set(new Uint8Array([...be32(dataLen + 8), 0x6d, 0x64, 0x61, 0x74]), ftyp.length + moovLen);
+  let o = mdatOff; for (const s of samples) { out.set(u8.subarray(s[0], s[0] + s[1]), o); o += s[1]; }
+  return out;
 }
 // Fichiers candidats : chaque plateforme n'accepte que certains couples type/extension
 // (Chrome Android refuse « audio/mp4 » mais accepte « audio/x-m4a » ; Safari accepte « audio/mp4 »)
@@ -6447,6 +6544,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [123, 'Enregistrements envoyés sur WhatsApp : durée et curseur corrects (fichier M4A standard, même qualité).'],
   [122, 'Notes : appui long sur un enregistrement puis glisser pour le déplacer dans la note.'],
   [121, 'Mes répétitions : « S\'abonner dans mon agenda » (iPhone, Google, Outlook) pour les voir apparaître toutes seules dans ton agenda.'],
   [120, 'Thème de Noël (blanc, or et vert sapin) jusqu\'à l\'Épiphanie. Verset du jour en haut de l\'onglet Sets.'],
