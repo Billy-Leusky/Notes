@@ -1813,6 +1813,7 @@ function audioSoon() { if (!sb || !user) return; clearTimeout(audioT); audioT = 
 // Télécharge un enregistrement sur cet appareil (Cloudflare d'abord, sinon l'ancien stockage Supabase)
 async function fetchAudioFile(id, owner) {
   if (await getAudio(id)) return true;
+  { const ev = evicted(); if (ev.delete(id)) setEvicted(ev); } // écouté : il redevient un audio gardé
   let data = null;
   if (await r2On()) {
     try { const { url } = await r2Call({ op: 'get', id, owner }); const r = await fetch(url); if (r.ok) data = await r.blob(); } catch (e) {}
@@ -1855,11 +1856,59 @@ async function migrateToR2(force) {
   if (moved) toast(moved + ' enregistrement' + (moved > 1 ? 's' : '') + ' transféré' + (moved > 1 ? 's' : '') + ' vers Cloudflare (' + (bytes / 1048576).toFixed(1).replace('.', ',') + ' Mo)' + (failed ? ' · ' + failed + ' à réessayer' : ''));
   return { moved, failed, bytes };
 }
+// Audios effacés de cet appareil pour libérer la place : pas retéléchargés tout seuls (seulement à l'écoute)
+const evicted = () => { try { return new Set(JSON.parse(localStorage.getItem('evicted') || '[]')); } catch (e) { return new Set(); } };
+const setEvicted = s => { try { localStorage.setItem('evicted', JSON.stringify([...s].slice(-5000))); } catch (e) {} };
+// Ce qui doit être sur le cloud : les audios de mes notes et de mes enregistrements (sets, chants…)
+async function myAudioIds() {
+  const ids = new Set();
+  for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) ids.add(id);
+  for (const r of recDocs.values()) if (!r.deleted && (r.owner || r.uid) === user.id) ids.add(r.id);
+  return ids;
+}
+// Renvoi des audios qui ne sont pas encore partis (envoi interrompu, réseau faible…) : à chaque synchro,
+// jusqu'à ce que ça réussisse ; les autres appareils peuvent alors les récupérer.
+let upPendingBusy = false;
+async function uploadPendingAudio() {
+  if (!sb || !user || upPendingBusy) return 0;
+  upPendingBusy = true; let n = 0;
+  try {
+    const mine = await myAudioIds();
+    for (const a of await all('audio')) {
+      if (a.up || a.backup || !a.blob || !mine.has(a.id)) continue;
+      try {
+        if (await r2On()) {
+          const { url } = await r2Call({ op: 'put', id: a.id });
+          const r = await fetch(url, { method: 'PUT', body: a.blob, headers: { 'Content-Type': baseType(a.blob.type) } });
+          if (!r.ok) throw new Error('Envoi vers Cloudflare : erreur ' + r.status);
+        } else {
+          const { error } = await sb.storage.from('audio').upload(user.id + '/' + a.id, a.blob, { upsert: true, contentType: baseType(a.blob.type) });
+          if (error) throw error;
+        }
+        await putAudio({ ...a, up: true }); n++;
+      } catch (e) { audioErr = errText(e); console.warn('audio (renvoi)', a.id, e); }
+    }
+  } finally { upPendingBusy = false; }
+  return n;
+}
+// État des audios pour Réglages › Données
+async function audioSyncState() {
+  const local = new Map((await all('audio')).filter(a => !a.backup).map(a => [a.id, a]));
+  const mine = await myAudioIds(), ev = evicted();
+  let toSend = 0; for (const id of mine) { const a = local.get(id); if (a && !a.up) toSend++; }
+  const all2 = new Set(mine); for (const r of recDocs.values()) if (!r.deleted) all2.add(r.id);
+  let missing = 0; for (const id of all2) if (!local.has(id) && !ev.has(id)) missing++;
+  return { here: local.size, toSend, missing };
+}
+// Un audio précis est demandé (écoute) : même s'il avait été effacé pour la place, on le récupère
+function wantAudio(id) { const ev = evicted(); if (ev.delete(id)) setEvicted(ev); audioFail.delete(id); return fetchMissingAudio(); }
 async function fetchMissingAudio() {
   const want = [];
   for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) want.push([id, user.id]);
   for (const r of recDocs.values()) want.push([r.id, r.owner || r.uid || user.id]);
+  const ev = evicted();
   for (const [id, owner] of want) {
+    if (ev.has(id)) continue; // effacé pour la place : revient seulement si on l'écoute
     if (Date.now() - (audioFail.get(id) || 0) < 60000) continue;
     try {
       if (await getAudio(id)) continue;
@@ -1888,7 +1937,7 @@ function sync(full) {
   // (ex. on vient de rejoindre une équipe : il faut récupérer tous ses documents)
   if (syncing) { if (full) wantFull = true; return syncing.then(() => { if (wantFull) { wantFull = false; return sync(true); } }); }
   audioErr = '';
-  syncing = (async () => { await push(); await pull(full); await push(); await fetchMissingAudio(); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
+  syncing = (async () => { await push(); await pull(full); await push(); await uploadPendingAudio(); await fetchMissingAudio(); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
     .catch(e => { syncErr = errText(e); console.warn('sync', e); })
     .finally(() => { syncing = null; syncUI(); });
   syncUI();
@@ -4949,7 +4998,7 @@ function listenSheet(set) {
       if (!url) {
         // Audio pas encore sur cet appareil : on le récupère, sinon on passe à la version suivante
         missing.add(src.rec.id); draw();
-        if (user) fetchMissingAudio().then(() => loadAudio(src.rec.id)).then(() => { if (urls[src.rec.id]) { missing.delete(src.rec.id); if (cur === i) play(i, src.k); } });
+        if (user) wantAudio(src.rec.id).then(() => loadAudio(src.rec.id)).then(() => { if (urls[src.rec.id]) { missing.delete(src.rec.id); if (cur === i) play(i, src.k); } });
         return play(i, null);
       }
       audio.src = url; audio.currentTime = 0;
@@ -5133,7 +5182,7 @@ function rehearsal(set) {
     else {
       sh.querySelector('.st').textContent = 'Téléchargement…'; draw();
       const want = cur;
-      loadAudio(want.id).then(() => urls[want.id] ? null : (user ? fetchMissingAudio().then(() => loadAudio(want.id)) : null)).then(() => { if (cur !== want) return; if (urls[want.id]) go(); else sh.querySelector('.st').textContent = 'Audio pas encore disponible sur cet appareil'; });
+      loadAudio(want.id).then(() => urls[want.id] ? null : (user ? wantAudio(want.id).then(() => loadAudio(want.id)) : null)).then(() => { if (cur !== want) return; if (urls[want.id]) go(); else sh.querySelector('.st').textContent = 'Audio pas encore disponible sur cet appareil'; });
     }
   }
   // parties : « Chant complet » + les parties de la structure (un point = déjà enregistrée).
@@ -6452,16 +6501,29 @@ async function audioUsage() {
 const moFmt = b => (b / 1048576).toFixed(1).replace('.', ',') + ' Mo';
 async function dataSheet() {
   const sh = sheet(`<p>Données et sauvegarde</p><small>Sauvegarde</small><button class="alt dexp">Télécharger une sauvegarde (chants, sets, notes)</button><button class="alt dimp">Restaurer depuis une sauvegarde…</button><input type="file" class="dfile" accept=".json,application/json" hidden><small class="rqh">La sauvegarde est un fichier que tu gardes où tu veux (Fichiers, Drive…). Elle contient le texte, les structures, les accords et la liste des enregistrements, mais pas le son lui-même (il reste dans le cloud).</small>
+    <small>Synchronisation des audios</small><div class="dsync"><em>Calcul…</em></div><button class="alt dsyncgo">Synchroniser les audios maintenant</button>
     <small>Place sur cet appareil</small><div class="dusage"><em>Calcul…</em></div><button class="alt dfree">Libérer la place (garder dans le cloud)</button><small class="rqh">Efface de ce téléphone les audios déjà envoyés dans le cloud. Ils se retéléchargent quand tu les écoutes.</small>
     <button class="alt dtrash">Corbeille</button><button class="cancel">OK</button>`);
   const drawU = async () => { const u = await audioUsage(); let est = null; try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch (e) {} html(sh.querySelector('.dusage'), `<b>${u.n}</b> audio${u.n > 1 ? 's' : ''} · <b>${moFmt(u.bytes)}</b> sur l'appareil, dont ${moFmt(u.upBytes)} déjà dans le cloud${est && est.usage ? ` · l'app occupe ${moFmt(est.usage)} au total` : ''}`); sh.querySelector('.dfree').disabled = !u.up || !user; };
   drawU();
+  const drawS = async () => {
+    if (!user) { html(sh.querySelector('.dsync'), '<em>Connecte-toi pour retrouver tes audios sur tous tes appareils.</em>'); sh.querySelector('.dsyncgo').disabled = true; return; }
+    const st = await audioSyncState();
+    html(sh.querySelector('.dsync'), `<b>${st.here}</b> sur cet appareil · ${st.toSend ? `<b class="warn">${st.toSend}</b> à envoyer` : '✓ tout est envoyé'} · ${st.missing ? `<b>${st.missing}</b> à recevoir` : '✓ tout est reçu'}`);
+  };
+  drawS();
+  sh.querySelector('.dsyncgo').onclick = async e => {
+    const b = e.currentTarget; if (!navigator.onLine) { toast('Pas de connexion Internet'); return; }
+    b.disabled = true; b.textContent = 'Synchronisation…';
+    try { const n = await uploadPendingAudio(); await fetchMissingAudio(); toast(n ? n + ' audio' + (n > 1 ? 's' : '') + ' envoyé' + (n > 1 ? 's' : '') : 'Audios synchronisés'); } catch (x) { toast('Synchronisation incomplète : réessaie avec une meilleure connexion.'); }
+    b.disabled = false; b.textContent = 'Synchroniser les audios maintenant'; drawS(); drawU();
+  };
   sh.querySelector('.dexp').onclick = () => exportBackup();
   sh.querySelector('.dimp').onclick = () => sh.querySelector('.dfile').click();
   sh.querySelector('.dfile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) { sh.remove(); importBackup(f); } };
   sh.querySelector('.dtrash').onclick = () => { sh.remove(); trashSheet(); };
   sh.querySelector('.dfree').onclick = () => ask('Effacer de cet appareil les audios déjà dans le cloud ? Ils se retéléchargeront quand tu les écouteras.', async () => {
-    let n = 0; for (const a of await all('audio')) if (a.up) { await delAudio(a.id); n++; }
+    let n = 0; const ev = evicted(); for (const a of await all('audio')) if (a.up) { await delAudio(a.id); ev.add(a.id); n++; } setEvicted(ev);
     for (const id in urls) { try { URL.revokeObjectURL(urls[id]); } catch (e) {} delete urls[id]; }
     toast(n + ' audio' + (n > 1 ? 's' : '') + ' effacé' + (n > 1 ? 's' : '') + ' de l\'appareil'); drawU();
   }, 'Libérer la place');
@@ -6544,6 +6606,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [124, 'Audios synchronisés sur tous tes appareils : un envoi raté est renvoyé tout seul. État et bouton dans Réglages › Données.'],
   [123, 'Enregistrements envoyés sur WhatsApp : durée et curseur corrects (fichier M4A standard, même qualité).'],
   [122, 'Notes : appui long sur un enregistrement puis glisser pour le déplacer dans la note.'],
   [121, 'Mes répétitions : « S\'abonner dans mon agenda » (iPhone, Google, Outlook) pour les voir apparaître toutes seules dans ton agenda.'],
