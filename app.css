@@ -1700,3 +1700,8 @@ body.xmas .vday{border-left-color:var(--acc2)}
 .vday .vf em{font-style:normal;font-size:13px;font-weight:600;color:var(--mute)}
 .vday .vf button{font-size:13px;font-weight:600;color:var(--acc);padding:4px 2px}
 .rhsheet .rhsub{width:100%;margin:0 0 8px}
+/* Déplacer un enregistrement dans une note (appui long + glisser) */
+#body .rec.recdrag{opacity:.55;transform:scale(.98);box-shadow:0 10px 26px rgba(0,0,0,.18);outline:2px dashed var(--acc2);outline-offset:2px}
+.recdropline{position:fixed;height:4px;border-radius:2px;background:var(--gold);box-shadow:0 0 10px color-mix(in srgb,var(--acc2) 70%,transparent);z-index:60;pointer-events:none}
+body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-select:none!important;cursor:grabbing}
+#body .rec{-webkit-touch-callout:none}

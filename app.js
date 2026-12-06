@@ -566,6 +566,72 @@ body.addEventListener('click', e => {
   const a = e.target.closest('a[href]');
   if (a && /^https?:/i.test(a.getAttribute('href'))) { e.preventDefault(); window.open(viewUrl(a.href), '_blank', 'noopener'); }
 });
+// Déplacer un enregistrement dans la note : appui long dessus, puis glisser ; une ligne dorée
+// montre où il sera posé (entre deux lignes). Annulable avec la flèche « annuler ».
+{
+  let lp = null, drag = null;
+  const scroller = () => body.closest('.scroller') || document.scrollingElement;
+  const lines = () => [...body.children];
+  // texte posé directement dans la note (souvent la 1re ligne) : regroupé en lignes normales
+  function wrapLoose() {
+    let grp = null;
+    for (const n of [...body.childNodes]) {
+      const block = n.nodeType === 1 && (isBlock(n) || isRec(n));
+      if (block) { grp = null; continue; }
+      if (n.nodeType === 3 && !n.textContent.trim() && !grp) { n.remove(); continue; }
+      if (!grp) { grp = document.createElement('div'); body.insertBefore(grp, n); }
+      grp.appendChild(n);
+    }
+  }
+  const topOf = el => { let n = el; while (n && n.parentNode !== body) n = n.parentNode; return n; };
+  function target(y) {
+    const rec = drag.el, ls = lines().filter(n => n !== rec);
+    for (const n of ls) { const r = n.getBoundingClientRect(); if (y < r.top + r.height / 2) return n; }
+    return null; // tout en bas
+  }
+  function showLine(before) {
+    const r0 = body.getBoundingClientRect();
+    let y = before ? before.getBoundingClientRect().top : (lines().filter(n => n !== drag.el).pop() || body).getBoundingClientRect().bottom;
+    drag.line.style.cssText = `left:${r0.left}px;width:${r0.width}px;top:${y - 2}px`;
+  }
+  function end(drop) {
+    if (!drag) return;
+    const { el, line, before } = drag;
+    line.remove(); el.classList.remove('recdrag'); document.body.classList.remove('recdragging'); cancelAnimationFrame(drag.raf);
+    if (drop) {
+      noteSnapT = 0; noteSnap(); noteSnapT = 0; // pour pouvoir annuler
+      const cur = topOf(el);
+      if (before) body.insertBefore(el, before); else body.appendChild(el);
+      if (cur && cur !== el && !cur.textContent.trim() && !cur.querySelector('.rec,img,.cb')) cur.remove(); // ligne restée vide
+      if (!el.nextSibling) body.appendChild(Object.assign(document.createElement('div'), { innerHTML: '<br>' })); // on peut écrire après
+      sched(); save(); haptic();
+    }
+    drag = null;
+  }
+  body.addEventListener('pointerdown', e => {
+    const c = e.target.closest('.rec'); if (!c || !body.contains(c) || e.button > 0 || e.target.closest('.tr')) return; // (la barre de lecture sert à avancer dans le son)
+    lp = { c, x: e.clientX, y: e.clientY, id: e.pointerId, t: setTimeout(() => {
+      // appui long : on « soulève » l'enregistrement
+      wrapLoose();
+      drag = { el: c, line: Object.assign(document.createElement('div'), { className: 'recdropline' }), y: lp.y, before: c.nextElementSibling, raf: 0 };
+      document.body.append(drag.line); c.classList.add('recdrag'); document.body.classList.add('recdragging');
+      showLine(drag.before); haptic(); if (kbOpen()) body.blur();
+      // défilement automatique près des bords
+      const tick = () => { if (!drag) return; const sc = scroller(), h = innerHeight; if (drag.y < 110) sc.scrollTop -= 8; else if (drag.y > h - 130) sc.scrollTop += 8; drag.before = target(drag.y); showLine(drag.before); drag.raf = requestAnimationFrame(tick); };
+      drag.raf = requestAnimationFrame(tick);
+    }, 380) };
+  });
+  addEventListener('pointermove', e => {
+    if (drag) { drag.y = e.clientY; drag.before = target(e.clientY); showLine(drag.before); e.preventDefault(); return; }
+    if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 8) { clearTimeout(lp.t); lp = null; } // défilement : pas d'appui long
+  }, { passive: false });
+  const up = () => { if (lp) { clearTimeout(lp.t); lp = null; } if (drag) { end(true); body.__noClick = Date.now(); } };
+  addEventListener('pointerup', up); addEventListener('pointercancel', () => { if (lp) { clearTimeout(lp.t); lp = null; } end(false); });
+  body.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+  body.addEventListener('contextmenu', e => { if (e.target.closest('.rec')) e.preventDefault(); });
+  // le relâcher après un déplacement ne doit pas lancer la lecture
+  body.addEventListener('click', e => { if (body.__noClick && Date.now() - body.__noClick < 400 && e.target.closest('.rec')) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
 // Lecteurs audio (notes, fiches de chant, chants d'un set)
 const recChanged = cont => { sched(); save(); noteBarSync(); };
 document.addEventListener('click', e => {
@@ -6381,6 +6447,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [122, 'Notes : appui long sur un enregistrement puis glisser pour le déplacer dans la note.'],
   [121, 'Mes répétitions : « S\'abonner dans mon agenda » (iPhone, Google, Outlook) pour les voir apparaître toutes seules dans ton agenda.'],
   [120, 'Thème de Noël (blanc, or et vert sapin) jusqu\'à l\'Épiphanie. Verset du jour en haut de l\'onglet Sets.'],
   [117, 'Enregistrement : l\'écran reste allumé, l\'enregistrement continue si tu quittes l\'app, et il est récupéré si le téléphone ferme l\'app.'],
@@ -6423,7 +6490,7 @@ function helpSheet() {
     <details class="hdet"><summary>Astuces</summary><ul>
       <li><b>Balayer</b> vers la droite pour revenir ; entre onglets et entre chants d'un set.</li>
       <li><b>Bouton retour</b> du téléphone : il ferme la fenêtre ou revient en arrière ; sur l'accueil, appuie deux fois pour quitter l'app.</li>
-      <li><b>Appui long</b> sur une pastille ou un chant pour le déplacer.</li>
+      <li><b>Appui long</b> sur une pastille, un chant ou un enregistrement dans une note pour le déplacer.</li>
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
       <li><b>Recherche</b> : les chants dont le titre correspond passent avant ceux trouvés dans les paroles.</li>
       <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li>
