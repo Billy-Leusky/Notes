@@ -6537,24 +6537,32 @@ function inboxToSetItem(r) {
 }
 // Lier à un chant : l'enregistrement rejoint les enregistrements de la fiche
 function inboxToSong(r) {
-  const sh = sheet('<p>Lier à un chant</p><input class="fld ibq" placeholder="Chercher un chant…" autocomplete="off" enterkeyhint="search"><div class="ibres"></div><button class="cancel">Annuler</button>');
+  const sh = sheet('<p>Lier à un chant</p><input class="fld ibq" placeholder="Chercher un chant (titre, paroles…)" autocomplete="off" enterkeyhint="search"><div class="ibres"></div><button class="cancel">Annuler</button>');
   const q = sh.querySelector('.ibq');
   const draw = () => {
+    // même recherche que partout : titre d'abord, puis artiste/thème, puis paroles ; mon espace en premier
     const f = fold(q.value.trim());
-    const res = [...songs.values()].filter(s => !f || fold(s.title || '').includes(f) || fold(s.artist || '').includes(f))
-      .sort((a, b) => ((a.team || null) === (space || null) ? 0 : 1) - ((b.team || null) === (space || null) ? 0 : 1) || (f ? fold(a.title || '').indexOf(f) - fold(b.title || '').indexOf(f) : 0) || cmpTitle(a, b)).slice(0, 30);
-    html(sh.querySelector('.ibres'), (res.slice(0, 60).map(s => `<button type="button" data-s="${esc(s.id)}"><b>${esc(clean(s.title || '') || 'Sans titre')}</b><small>${esc([s.key && keyLabel(s.key), s.artist, s.team ? spaceName(s.team) : 'Mon espace'].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="empty-st">Aucun chant trouvé.</p>') + (res.length > 60 ? `<p class="empty-st pmore">+ ${res.length - 60} autres : tape quelques lettres du titre.</p>` : ''));
+    const res = [...songs.values()].filter(s => (!s.team || teamOf(s.team)) && clean(s.title || '') && (!f || songMatch(s, f) !== null));
+    const rk = f ? new Map(res.map(s => [s.id, searchRank(s, f, songMatch(s, f))])) : null;
+    res.sort((a, b) => ((a.team || null) === (space || null) ? 0 : 1) - ((b.team || null) === (space || null) ? 0 : 1) || (rk ? rk.get(a.id) - rk.get(b.id) : 0) || cmpTitle(a, b));
+    html(sh.querySelector('.ibres'), (res.slice(0, 60).map(s => `<button type="button" data-s="${esc(s.id)}"><b>${esc(clean(s.title || ''))}</b><small>${esc([s.key && keyLabel(s.key), s.artist, s.team ? spaceName(s.team) : 'Mon espace'].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="empty-st">Aucun chant trouvé.</p>')
+      + (res.length > 60 ? `<p class="empty-st pmore">+ ${res.length - 60} autres : tape quelques lettres du titre.</p>` : ''));
   };
   q.addEventListener('input', draw); draw(); setTimeout(() => q.focus(), 100);
   sh.querySelector('.ibres').addEventListener('click', e => {
     const b = e.target.closest('[data-s]'); if (!b) return;
     const s = songs.get(b.dataset.s); if (!s) return;
-    if (s.team && !teamOf(s.team)) { toast('Tu ne fais plus partie de cette équipe.'); return; }
-    if (s.team && r.team !== s.team) r.team = s.team; // l'enregistrement passe dans l'espace du chant
-    const t = clean(s.title || '') + ' – ' + (r.title || '').replace(/^Enregistrement (rapide|sauvage) – /, '');
-    edit('rec', r, { parentId: s.id, title: t });
-    sh.remove(); drawInbox(); refreshUI(true); haptic();
-    toast('Ajouté aux enregistrements de « ' + clean(s.title || '') + ' »');
+    // comme partout : on précise ce qu'est l'enregistrement (chant complet, partie, voix)
+    partSheet(s.struct, 'Cet enregistrement est…', (p, v) => {
+      if (playing && playing.chip && playing.chip.dataset.id === r.id) stopPlay();
+      if (s.team && r.team !== s.team) r.team = s.team; // l'enregistrement passe dans l'espace du chant
+      const base = clean(s.title || '') + (s.key ? ' – ' + keyLabel(s.key) : '') + ' – ' + (r.title || '').replace(/^Enregistrement (rapide|sauvage) – /, '');
+      const f = { parentId: s.id, title: withVoice(withPart(base, p), v), part: p || null };
+      if (v) f.voice = v;
+      edit('rec', r, f);
+      sh.remove(); drawInbox(); refreshUI(true); haptic();
+      toast('Ajouté aux enregistrements de « ' + clean(s.title || '') + ' »' + (p ? ' · ' + p : ''));
+    });
   });
 }
 // Transformer en note : une nouvelle note contient l'enregistrement (son propre fichier)
