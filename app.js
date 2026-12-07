@@ -4485,6 +4485,7 @@ function openStage(set, i = 0) {
   go('stage', { id: set.id, i });
   stageJoin(set);
   keepAwake(true);
+  if (pref('midiOn', '') === '1') midiInit().then(() => midiSendSong(set.id, i)).catch(() => {});
   try { const d = document.documentElement; if (d.requestFullscreen && !document.fullscreenElement) d.requestFullscreen().catch(() => {}); } catch (e) {}
 }
 function closeStage() {
@@ -4596,6 +4597,7 @@ function stageGo(d, abs) {
   const i = Math.max(0, Math.min(n - 1, abs != null ? abs : (t.i || 0) + d));
   if (i === t.i) return;
   t.i = i; stageScroll(false);
+  midiSendSong(t.id, i);
   const m = document.querySelector('.stmain'); m.classList.add('fade');
   setTimeout(() => { render(); m.classList.remove('fade'); m.scrollTop = 0; }, 120);
   if (stageLead && abs == null) stageSend();
@@ -4961,7 +4963,7 @@ function metroSheet(song) {
   const ed = canEdit(song.team);
   let bpm = +song.bpm || 100;
   const beats = beatsOf(song.sig);
-  const sh = sheet(`<p></p><div class="mbpm"><span class="v"></span><small>BPM · ${esc(song.sig || '4/4')}</small></div><div class="beats"></div>`
+  const sh = sheet(`<p></p><div class="mtempo"><span class="v"></span><small>BPM · ${esc(song.sig || '4/4')}</small></div><div class="beats"></div>`
     + '<div class="mrow"><button data-d="-5">−5</button><button data-d="-1">−1</button><button class="tap">Taper</button><button data-d="1">+1</button><button data-d="5">+5</button></div>'
     + '<button class="ok mgo">Démarrer</button>' + (ed ? '<button class="alt save hidden">Enregistrer ce tempo dans la fiche</button>' : '') + '<button class="cancel">Fermer</button>');
   sh.querySelector('p').textContent = 'Métronome — ' + (clean(song.title || '') || 'Chant');
@@ -5235,6 +5237,119 @@ $('#set-rep').onclick = () => { const s = curSet(); if (s) rehearsal(s); };
 // le dernier) et les enregistrements par partie (I, C1, R…). On peut boucler une partie,
 // un passage A-B, ralentir sans changer la tonalité, et enchaîner les chants.
 $('#st-tune').onclick = () => tunerSheet();
+// ---------- Ableton Live (MIDI, Chrome sur Mac) ----------
+// Le Mac qui lance les séquences ouvre l'app dans Chrome, en mode scène. Chaque chant du set
+// correspond à une scène Ableton (n° = place dans le set, ou n° choisi) et à une note MIDI
+// (note de départ + n° − 1) sur le bus IAC du Mac.
+//  • App → Ableton : changer de chant envoie la note ; dans Ableton, elle est assignée au lancement de la scène.
+//  • Ableton → app : un clip MIDI au début de chaque scène renvoie la note ; le mode scène passe au bon chant
+//    (et, si ce Mac « dirige », tous les musiciens suivent sur leurs appareils).
+const MIDI = { acc: null, from: false, clk: [], bpm: 0 };
+const midiOk = () => !!navigator.requestMIDIAccess;
+const midiCh = () => Math.max(1, Math.min(16, +pref('midiCh', '16') || 16));
+const midiBase = () => Math.max(0, Math.min(120, +pref('midiBase', '36') || 36));
+const midiNoteName = n => ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][n % 12] + (Math.floor(n / 12) - 2); // noms d'Ableton (36 = C1)
+const sceneOf = (it, k) => +it.abl > 0 ? +it.abl : k + 1;
+function midiPort(kind) {
+  if (!MIDI.acc) return null;
+  const want = pref(kind === 'out' ? 'midiOutName' : 'midiInName', ''), ports = [...(kind === 'out' ? MIDI.acc.outputs : MIDI.acc.inputs).values()];
+  return ports.find(p => p.name === want) || (!want ? ports.find(p => /IAC/i.test(p.name)) || ports[0] : null) || null;
+}
+async function midiInit() {
+  if (!midiOk()) throw new Error('nomidi');
+  if (!MIDI.acc) { MIDI.acc = await navigator.requestMIDIAccess({ sysex: false }); MIDI.acc.onstatechange = () => { midiListen(); const sh = document.querySelector('.midish'); if (sh && sh.__draw) sh.__draw(); }; }
+  midiListen(); return MIDI.acc;
+}
+function midiListen() {
+  if (!MIDI.acc) return;
+  for (const p of MIDI.acc.inputs.values()) p.onmidimessage = null;
+  const inp = midiPort('in'); if (!inp || pref('midiFollow', '1') !== '1') return;
+  inp.onmidimessage = e => {
+    const [st, n, v] = e.data;
+    if (st === 0xF8) { // horloge MIDI : 24 tops par noire → tempo d'Ableton
+      const t = e.timeStamp; MIDI.clk.push(t); if (MIDI.clk.length > 49) MIDI.clk.shift();
+      if (MIDI.clk.length === 49) { const b = Math.round(60000 / ((t - MIDI.clk[0]) / 2)); /* 48 tops = 2 noires */ if (b !== MIDI.bpm && b > 30 && b < 300) { MIDI.bpm = b; const x = document.querySelector('.midish .mtempo'); if (x) x.textContent = '♩ ' + b + ' BPM (Ableton)'; } }
+      return;
+    }
+    if (st === 0xFC) { MIDI.clk = []; return; }
+    if ((st & 0xF0) !== 0x90 || !v || (st & 0x0F) !== midiCh() - 1) return;
+    const t = topNav(); if (!t || t.v !== 'stage') return;
+    const its = itemsOf(t.id), k = its.findIndex((it, j) => midiBase() + sceneOf(it, j) - 1 === n);
+    if (k < 0 || k === t.i) return;
+    MIDI.from = true; stageGo(0, k); MIDI.from = false;
+    if (stageLead) setTimeout(stageSend, 150);
+    MIDI.last = 'Reçu d\'Ableton : ' + midiNoteName(n) + ' → ' + itemTitle(its[k]);
+    const sh = document.querySelector('.midish .mlast'); if (sh) sh.textContent = MIDI.last;
+  };
+}
+function midiNote(n) {
+  const out = midiPort('out'); if (!out) return false;
+  const ch = midiCh() - 1;
+  try { out.send([0x90 | ch, n, 100]); out.send([0x80 | ch, n, 0], performance.now() + 120); return true; } catch (e) { return false; }
+}
+function midiSendSong(setId, i) {
+  if (MIDI.from || !MIDI.acc || pref('midiOn', '') !== '1' || pref('midiSend', '1') !== '1') return;
+  const it = itemsOf(setId)[i]; if (it) midiNote(midiBase() + sceneOf(it, i) - 1);
+}
+async function midiSheet() {
+  const t = topNav(), set = t && t.v === 'stage' ? sets.get(t.id) : null;
+  if (!midiOk()) {
+    sheet('<p>Ableton (MIDI)</p><small class="calsum">Cet appareil ne permet pas le MIDI depuis l\'app. Ouvre l\'app dans <b>Google Chrome</b> sur le Mac qui fait tourner Ableton (Safari, iPhone et iPad ne le permettent pas). Les musiciens, eux, suivent le mode scène normalement sur leur iPad ou téléphone.</small><button class="cancel">Fermer</button>');
+    return;
+  }
+  const sh = sheet(`<p>Ableton Live (MIDI)</p>
+    <label class="rhauto"><input type="checkbox" class="mon"> Relier le mode scène à Ableton</label>
+    <div class="mbody"><div class="row2"><label class="mlab">Vers Ableton<select class="fld mout"></select></label><label class="mlab">Depuis Ableton<select class="fld min"></select></label></div>
+    <div class="row2"><label class="mlab">Canal<select class="fld mch">${Array.from({ length: 16 }, (_, k) => `<option value="${k + 1}">${k + 1}</option>`).join('')}</select></label><label class="mlab">Scène 1 =<select class="fld mbase">${Array.from({ length: 97 }, (_, k) => `<option value="${k + 24}">${midiNoteName(k + 24)} (${k + 24})</option>`).join('')}</select></label></div>
+    <label class="rhauto"><input type="checkbox" class="msend"> Changer de chant lance la scène dans Ableton</label>
+    <label class="rhauto"><input type="checkbox" class="mfol"> Suivre Ableton (un clip MIDI au début de chaque scène fait passer au bon chant)</label>
+    <small class="mtempo"></small><small class="mlast"></small>
+    ${set ? '<small>Chants du set → scène Ableton (touche « Envoyer » en mode MIDI Map d\'Ableton pour assigner)</small><div class="mlist"></div>' : ''}
+    <details class="hdet"><summary>Préparer le Mac et Ableton (une seule fois)</summary><ol class="mhelp">
+      <li>Mac : ouvre « Configuration audio et MIDI » › Fenêtre › Afficher le studio MIDI › double-clic sur « Gestionnaire IAC » › coche « Le gestionnaire est en ligne ».</li>
+      <li>Ableton › Réglages › Link, Tempo et MIDI : pour « IAC Bus 1 », en entrée active <b>Piste</b> et <b>Télécommande</b> ; en sortie active <b>Piste</b> (et <b>Sync</b> pour envoyer le tempo à l'app).</li>
+      <li>App → Ableton : dans Ableton, Cmd+M (MIDI Map), clique sur le bouton de lancement d'une scène, puis touche « Envoyer » du chant ici. Recommence pour chaque scène, puis Cmd+M.</li>
+      <li>Ableton → app : crée une piste MIDI sortant vers « IAC Bus 1 », canal ${'<span class="mchn"></span>'} ; dans chaque scène, un petit clip avec la note indiquée ici au tout début.</li>
+      <li>Pour que les musiciens suivent sur leurs appareils : sur ce Mac, touche « Diriger » en mode scène.</li></ol></details></div>
+    <button class="cancel">Fermer</button>`);
+  sh.classList.add('midish');
+  const $m = q => sh.querySelector(q);
+  $m('.mon').checked = pref('midiOn', '') === '1'; $m('.msend').checked = pref('midiSend', '1') === '1'; $m('.mfol').checked = pref('midiFollow', '1') === '1';
+  $m('.mch').value = midiCh(); $m('.mbase').value = midiBase();
+  const draw = sh.__draw = () => {
+    const on = $m('.mon').checked; $m('.mbody').classList.toggle('off', !on);
+    $m('.mchn').textContent = midiCh();
+    if (MIDI.acc) {
+      const op = midiPort('out'), ip = midiPort('in'), opts = (l, cur) => [...l.values()].map(p => `<option${cur && p.id === cur.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('') || '<option value="">Aucun port MIDI</option>';
+      html($m('.mout'), opts(MIDI.acc.outputs, op)); html($m('.min'), opts(MIDI.acc.inputs, ip));
+    }
+    if (set) html($m('.mlist'), itemsOf(set.id).map((it, k) => { const sc = sceneOf(it, k); return `<div class="mrowi" data-it="${esc(it.id)}"><b>${k + 1}. ${esc(itemTitle(it))}</b><label>Scène <input type="number" class="fld mabl" min="1" max="96" value="${sc}"${canEdit(it.team) ? '' : ' disabled'}></label><em>${midiNoteName(midiBase() + sc - 1)}</em><button type="button" class="mgo">Envoyer</button></div>`; }).join(''));
+  };
+  const start = () => midiInit().then(draw).catch(() => { toast('MIDI refusé : autorise-le dans Chrome (icône à gauche de l\'adresse).'); $m('.mon').checked = false; setPref('midiOn', ''); draw(); });
+  $m('.mon').onchange = e => { setPref('midiOn', e.target.checked ? '1' : ''); if (e.target.checked) start(); else draw(); };
+  $m('.msend').onchange = e => setPref('midiSend', e.target.checked ? '1' : '0');
+  $m('.mfol').onchange = e => { setPref('midiFollow', e.target.checked ? '1' : '0'); midiListen(); };
+  $m('.mch').onchange = e => { setPref('midiCh', e.target.value); draw(); };
+  $m('.mbase').onchange = e => { setPref('midiBase', e.target.value); draw(); };
+  $m('.mout').onchange = e => setPref('midiOutName', e.target.value);
+  $m('.min').onchange = e => { setPref('midiInName', e.target.value); midiListen(); };
+  sh.addEventListener('change', e => {
+    if (!e.target.classList.contains('mabl')) return;
+    const it = items.get(e.target.closest('.mrowi').dataset.it), k = set ? itemsOf(set.id).indexOf(it) : -1; if (!it) return;
+    const v = parseInt(e.target.value, 10); edit('item', it, { abl: v > 0 && v !== k + 1 ? v : null }); draw();
+  });
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('.mgo'); if (!b) return;
+    const it = items.get(b.closest('.mrowi').dataset.it), k = itemsOf(set.id).indexOf(it), n = midiBase() + sceneOf(it, k) - 1;
+    if (!MIDI.acc) { toast('Active d\'abord « Relier le mode scène à Ableton ».'); return; }
+    toast(midiNote(n) ? 'Envoyé : ' + midiNoteName(n) + ' (canal ' + midiCh() + ')' : 'Aucune sortie MIDI : active le bus IAC du Mac.');
+  });
+  $m('.mtempo').textContent = MIDI.bpm ? '♩ ' + MIDI.bpm + ' BPM (Ableton)' : ''; $m('.mlast').textContent = MIDI.last || '';
+  draw(); if ($m('.mon').checked) start();
+}
+$('#st-midi').onclick = () => midiSheet();
+$('#st-midi').classList.toggle('hidden', !midiOk()); // iPad, iPhone, Safari : pas de MIDI
+
 // ---------- Pense-bête de répétition (privé) ----------
 // Un par set : chants « à retravailler » avec une note, notes générales, enregistrements du jour.
 const recapId = set => 'rp-' + (user ? user.id : 'local') + '-' + set.id;
@@ -6895,6 +7010,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [133, 'Ableton Live : sur le Mac qui lance les séquences (app ouverte dans Chrome), le bouton « Ableton » du mode scène relie les chants aux scènes Ableton, dans les deux sens, et affiche le tempo d\'Ableton.'],
   [132, 'Accordeur intégré (Réglages, répétition, scène 🎚). Répétition : changer l\'ordre des chants (⇅) et pense-bête de fin de répétition (📝). Repères 📍 dans les audios. À l\'ouverture : « Reprendre là où j\'en étais ».'],
   [130, 'Enregistrements sauvages : bouton « 🎵 Dans un set » pour les mettre dans un chant d\'un set.'],
   [128, 'Set › Partager › « Envoyer des enregistrements du set » : plusieurs audios d\'un coup. Boutons des écouteurs Bluetooth pris en charge.'],
@@ -6982,6 +7098,7 @@ function helpSheet() {
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
       <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basse, ukulélé ou chromatique, La = 440 Hz réglable.</li>
       <li><b>Répétition</b> : « ⇅ Ordre » pour déplacer les chants en glissant ; « 📝 Pense-bête » pour noter ce qu'il faut retravailler (proposé aussi en fin de répétition, retrouvé sur la page du set).</li>
+      <li><b>Ableton Live</b> : sur le Mac des séquences, ouvre l'app dans Chrome, mode scène › « Ableton ». Changer de chant lance la scène dans Ableton, et un clip MIDI dans Ableton fait changer de chant ; touche « Diriger » pour que tous les musiciens suivent. Le guide pas à pas est dans la fenêtre.</li>
       <li><b>Repères 📍</b> : dans « Travailler » (⇄ sur un enregistrement) ou le lecteur de répétition, « Repère ici » marque un moment (Refrain, Solo…) ; touche-le pour y revenir, appui long pour le renommer ou le supprimer.</li>
       <li><b>Recherche</b> : les chants dont le titre correspond passent avant ceux trouvés dans les paroles.</li>
       <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li>
