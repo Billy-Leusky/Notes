@@ -1065,6 +1065,18 @@ document.addEventListener('pointerdown', e => {
   });
 });
 function stopPlay() { if (!playing) return; playing.a.pause(); if (playing.chip.isConnected) resetChip(playing.chip); playing = null; }
+// Audio absent de cet appareil et pas encore dans le cloud : il est resté sur l'appareil qui l'a
+// enregistré (envoi pas encore fait). On explique quoi faire au lieu d'un simple « introuvable ».
+function audioMissingSheet(c) {
+  if (document.querySelector('.sheet.amiss')) return;
+  const r = recDocs.get(c.dataset.id), mine = !r || (r.owner || r.uid) === (user && user.id);
+  const sh = sheet(`<p>Audio pas encore arrivé</p><small class="calsum">${!user ? 'Connecte-toi (Réglages) pour récupérer tes audios depuis tes autres appareils.'
+    : mine ? 'Il est encore sur l\'appareil qui l\'a enregistré (tablette, autre téléphone…) et n\'a pas encore été envoyé. Ouvre l\'app sur cet appareil, connecté à Internet : il l\'enverra tout seul (Réglages › Données montre « à envoyer »). Il arrivera ensuite ici.'
+    : 'Il est encore sur l\'appareil de la personne qui l\'a enregistré. Il arrivera dès qu\'elle ouvrira l\'app connectée à Internet.'}</small>
+    <button type="button" class="ok amretry">Réessayer</button><button class="cancel">Fermer</button>`);
+  sh.classList.add('amiss');
+  sh.querySelector('.amretry').onclick = () => { sh.remove(); audioFail.delete(c.dataset.id); togglePlay(c); };
+}
 function togglePlay(c) {
   if (playing && playing.chip === c) { playing.a.paused ? playing.a.play() : playing.a.pause(); return; }
   stopPlay();
@@ -1073,7 +1085,7 @@ function togglePlay(c) {
   if (!url) {
     if (c.__loading) return; c.__loading = true; c.classList.add('loading');
     loadAudio(c.dataset.id).then(() => urls[c.dataset.id] || !user ? null : fetchAudioFile(c.dataset.id, (recDocs.get(c.dataset.id) || {}).owner || user.id).then(() => loadAudio(c.dataset.id)).catch(() => {}))
-      .then(() => { c.__loading = false; c.classList.remove('loading'); if (urls[c.dataset.id]) togglePlay(c); else toast('Audio introuvable sur cet appareil'); });
+      .then(() => { c.__loading = false; c.classList.remove('loading'); if (urls[c.dataset.id]) togglePlay(c); else audioMissingSheet(c); });
     return;
   }
   const a = new Audio(url), d = +c.dataset.d || 1;
@@ -1909,7 +1921,8 @@ async function fetchMissingAudio() {
   const ev = evicted();
   for (const [id, owner] of want) {
     if (ev.has(id)) continue; // effacé pour la place : revient seulement si on l'écoute
-    if (Date.now() - (audioFail.get(id) || 0) < 60000) continue;
+    // absent du cloud : nouvel essai après 1 min, puis 2, 4, 8… (au plus 30 min)
+    const fl = audioFail.get(id); if (fl && Date.now() - fl.t < Math.min(30 * 60000, 60000 * 2 ** (fl.n - 1))) continue;
     try {
       if (await getAudio(id)) continue;
       let data = null;
@@ -1926,7 +1939,7 @@ async function fetchMissingAudio() {
         audioFail.delete(id);
         if (document.querySelector(`.rec[data-id="${CSS.escape(id)}"]`)) loadAudio(id);
       }
-    } catch (e) { audioFail.set(id, Date.now()); audioErr = errText(e); console.warn('audio', id, e); }
+    } catch (e) { const fl = audioFail.get(id); audioFail.set(id, { t: Date.now(), n: Math.min(6, ((fl && fl.n) || 0) + 1) }); audioErr = errText(e); console.warn('audio', id, e); }
   }
 }
 function syncSoon(ms = 300) { if (!sb || !user) return; clearTimeout(syncT); syncT = setTimeout(() => sync(), ms); }
