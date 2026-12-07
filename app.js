@@ -1134,6 +1134,21 @@ async function startRec(opts) {
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: !music, noiseSuppression: !music, autoGainControl: !music } }); }
     catch (e2) { try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e3) { toast('Accès au micro refusé (Réglages › Safari › Micro)'); return; } }
   }
+  // Mode musique : on vérifie que l'appareil a vraiment coupé ses traitements « appel » (réglage
+  // automatique du volume, annulation d'écho, réduction de bruit), sinon on insiste ; ce qui est
+  // réellement appliqué est gardé avec l'enregistrement (pour comprendre un son qui « baisse tout seul »)
+  let cap = null;
+  try {
+    const tr0 = stream.getAudioTracks && stream.getAudioTracks()[0];
+    if (tr0 && tr0.getSettings) {
+      let st = tr0.getSettings();
+      if (music && (st.autoGainControl || st.echoCancellation || st.noiseSuppression) && tr0.applyConstraints) { try { await tr0.applyConstraints({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }); } catch (e) {} st = tr0.getSettings(); }
+      cap = { mode: music ? 'musique' : 'voix', ec: !!st.echoCancellation, agc: !!st.autoGainControl, ns: !!st.noiseSuppression, sr: st.sampleRate || 0, ch: st.channelCount || 0 };
+    }
+  } catch (e) {}
+  // iPhone / iPad : le « Mode micro » du Centre de contrôle (Isolement de la voix) étouffe la musique
+  const iosDev = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document);
+  if (iosDev && music && +pref('micTip', '0') < 3) { setPref('micTip', String(+pref('micTip', '0') + 1)); setTimeout(() => toast('Astuce iPhone/iPad : Centre de contrôle › Mode micro › « Standard » ou « Spectre large » (pas « Isolement de la voix »), sinon la musique est étouffée.'), 1200); }
   stopPlay();
   // AAC (lu partout, iPhone comme Android) si possible, sinon Opus ; débit élevé pour la musique
   const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
@@ -1141,7 +1156,7 @@ async function startRec(opts) {
   let mr;
   try { mr = new MediaRecorder(stream, ro); } catch (e) { mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined); }
   const chunks = [];
-  rec = { mr, stream, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone, key: uid(), n: 0, saved: [] };
+  rec = { mr, stream, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone, key: uid(), n: 0, saved: [], cap };
   const r0 = rec;
   // chaque seconde de son est aussi gardée sur l'appareil : si le téléphone ferme l'app pendant
   // l'enregistrement, il est récupéré au prochain lancement (Enregistrements sauvages)
@@ -1250,6 +1265,7 @@ function stopRec() {
       await putAudio({ id, blob, d: dur });
       urls[id] = URL.createObjectURL(blob); memBlob(id, blob);
       await r.onDone(id, dur, r.title);
+      { const rd = recDocs.get(id); if (rd && r.cap) edit('rec', rd, { cap: r.cap }); } // réglages du micro réellement appliqués
       // enregistrement bien rangé : on efface la copie de secours
       try { localStorage.removeItem('recPending'); } catch (e) {}
       setTimeout(() => { for (const x of r.saved) delAudio(x).catch(() => {}); }, 1500);
@@ -2071,7 +2087,7 @@ function cloudSheet() {
     s.innerHTML = '<div><p>Synchroniser mes notes</p><small>Connecte-toi avec le même compte sur chaque appareil (téléphone, tablette…). Il faut aussi un compte pour travailler en équipe.</small><input class="em" type="email" placeholder="E-mail" autocomplete="email"><input class="pw" type="password" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password"><button type="button" class="link small forgot">Mot de passe oublié ?</button><button class="ok in">Se connecter</button><button class="alt up">Créer un compte</button><button class="cancel">Annuler</button></div>';
   }
   s.firstChild.insertAdjacentHTML('afterbegin', '<p>Paramètres</p><small>Icône de l\'app</small><div class="icopick"><button data-ico="noir"><img src="icon-noir-180.png" alt=""><span>Noire</span></button><button data-ico="blanc"><img src="icon-blanc-180.png" alt=""><span>Blanche</span></button></div><small class="icohelp"></small><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>'
-    + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole.</small>'
+    + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
     + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
@@ -6619,6 +6635,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [126, 'Enregistrement « Musique » : l\'app vérifie que le micro ne baisse pas le volume tout seul. Sur iPhone/iPad : Centre de contrôle › Mode micro › Standard.'],
   [124, 'Audios synchronisés sur tous tes appareils : un envoi raté est renvoyé tout seul. État et bouton dans Réglages › Données.'],
   [123, 'Enregistrements envoyés sur WhatsApp : durée et curseur corrects (fichier M4A standard, même qualité).'],
   [122, 'Notes : appui long sur un enregistrement puis glisser pour le déplacer dans la note.'],
