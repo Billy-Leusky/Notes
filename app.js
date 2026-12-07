@@ -998,7 +998,7 @@ async function shareReady(id) {
 async function bulkShare(chips, title) {
   chips = chips.filter(c => c.dataset.id);
   if (!chips.length) { toast('Aucun enregistrement à envoyer.'); return; }
-  const sh = sheet('<p></p><small>Coche les enregistrements à envoyer ensemble (WhatsApp, e-mail…).</small><div class="bulkall"><button type="button" class="ball">Tout cocher</button><button type="button" class="bnone">Tout décocher</button></div><div class="bulklist"></div><button class="ok go">Envoyer</button><button class="alt dl">Enregistrer les fichiers</button><button class="cancel">Annuler</button>');
+  const sh = sheet('<p></p><small>Coche les enregistrements à envoyer ensemble (WhatsApp, e-mail…).</small><div class="bulkall"><button type="button" class="ball">Tout cocher</button><button type="button" class="bnone">Tout décocher</button></div><div class="bulklist"></div><button class="ok go">Envoyer</button><button class="alt dl">Enregistrer les fichiers</button><small class="rqh">WhatsApp renomme les audios envoyés « comme audio ». Pour garder les noms : « Enregistrer les fichiers », puis dans WhatsApp 📎 › Document › choisis-les.</small><button class="cancel">Annuler</button>');
   sh.querySelector('p').textContent = title || 'Envoyer plusieurs enregistrements';
   const box = sh.querySelector('.bulklist');
   box.innerHTML = chips.map((c, i) => `<label class="brow2"><input type="checkbox" data-i="${i}" checked><span><b></b><em>${fmt(+c.dataset.d || 0)}</em></span><i class="st"></i></label>`).join('');
@@ -1026,7 +1026,10 @@ async function bulkShare(chips, title) {
       if (variant < 2) { variant++; return go(); }
       toast('Envoi groupé indisponible ici : utilise « Enregistrer les fichiers ».'); variant = 0; return;
     }
-    navigator.share({ files }).then(() => sh.remove()).catch(e => {
+    // Android : la liste des noms part aussi en message, pour savoir quel audio est lequel
+    const names = picked().map(c => '🎙 ' + (c.dataset.title || 'Enregistrement')).join('\n');
+    const data = /Android/i.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files, text: names }) ? { files, text: names } : { files };
+    navigator.share(data).then(() => sh.remove()).catch(e => {
       if (e.name === 'AbortError') return;
       variant = (variant + 1) % 3;
       toast('Erreur ' + e.name + ' : touche encore « Envoyer » pour essayer un autre format, ou « Enregistrer les fichiers ».');
@@ -6756,6 +6759,7 @@ function helpSheet() {
       <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (bouton 🎙 en haut de chaque page) : lie-le à un chant, à un chant de set en répétition, ou fais-en une note.</li>
       <li><b>Écouter un set</b> : bouton « Écouter » d'un set pour lire les vidéos YouTube des chants dans l'app.</li>
       <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe ; un minuteur affiche la durée.</li>
+      <li><b>Écouteurs Bluetooth</b> : si le son devient faible et de mauvaise qualité après un enregistrement (Android), ferme complètement l'app puis rouvre-la : le téléphone était resté en « mode appel ».</li>
       <li><b>Hors ligne</b> : bouton « Hors ligne » d'un set pour tout télécharger avant le culte.</ul></details>
     <details class="hdet"><summary>Confidentialité</summary><ul>
       <li>Tes chants, sets et notes perso ne sont visibles que par toi.</li>
