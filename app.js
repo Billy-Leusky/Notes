@@ -916,7 +916,7 @@ function remuxFmp4(ab) {
 function recFiles(c) {
   const blob = blobs[c.dataset.id]; if (!blob) return [];
   const type = baseType(blob.type);
-  const base = ((c.dataset.title || 'Enregistrement').replace(/[\/\\:*?"<>|]+/g, '-').trim().slice(0, 80) || 'Enregistrement');
+  const base = ((c.dataset.title || 'Enregistrement').replace(/[\/\\:*?"<>|]+/g, '-').trim().slice(0, 80).replace(/[.\s]+$/, '') || 'Enregistrement');
   // Android (Chrome) n'accepte au partage que certaines extensions : .m4a en « audio/x-m4a »,
   // .weba (pas .webm) pour l'audio WebM… Un type refusé y donne « NotAllowedError: Permission denied ».
   const android = /Android/i.test(navigator.userAgent);
@@ -942,7 +942,7 @@ function download(f) {
 }
 function shareRec(c) {
   const all = recFiles(c);
-  if (!all.length) { toast('Audio pas encore chargé : réessaie dans un instant.'); loadAudio(c.dataset.id); return; }
+  if (!all.length) { toast('Préparation de l\'audio…'); shareReady(c.dataset.id).then(ok => toast(ok ? 'Prêt : touche encore « Partager »' : 'Audio pas encore arrivé : il est encore sur l\'appareil qui l\'a enregistré.')); return; }
   if (!all[0].size) { toast('Cet enregistrement est vide'); return; }
   const f = recFile(c);
   if (!f || !navigator.share) {
@@ -982,6 +982,19 @@ function bulkFiles(chips, variant) {
     return f;
   }).filter(Boolean);
 }
+// Prépare un audio pour le partage : récupéré du cloud s'il n'est pas sur l'appareil, puis mis au
+// format lu partout (M4A classique) ; vrai si le fichier est prêt.
+async function shareReady(id) {
+  try {
+    let a = await getAudio(id);
+    if (!a && user) { const r = recDocs.get(id); await fetchAudioFile(id, (r && (r.owner || r.uid)) || user.id).catch(() => {}); a = await getAudio(id); }
+    if (!a || !a.blob) return false;
+    const bl = await playableBlob(a);
+    if (!urls[id]) urls[id] = URL.createObjectURL(bl);
+    await memBlob(id, bl);
+    return !!blobs[id];
+  } catch (e) { return false; }
+}
 async function bulkShare(chips, title) {
   chips = chips.filter(c => c.dataset.id);
   if (!chips.length) { toast('Aucun enregistrement à envoyer.'); return; }
@@ -999,8 +1012,10 @@ async function bulkShare(chips, title) {
   // les fichiers doivent être prêts AVANT le toucher « Envoyer » (le partage doit partir aussitôt)
   sh.querySelector('.go').textContent = 'Préparation…';
   for (const [i, c] of chips.entries()) {
-    if (!blobs[c.dataset.id]) await loadAudio(c.dataset.id);
-    if (!blobs[c.dataset.id]) { const inp = box.querySelector(`[data-i="${i}"]`); inp.checked = false; inp.disabled = true; box.querySelectorAll('.st')[i].textContent = 'pas encore sur cet appareil'; }
+    box.querySelectorAll('.st')[i].textContent = '…';
+    const ok = await shareReady(c.dataset.id);
+    box.querySelectorAll('.st')[i].textContent = ok ? '' : 'pas encore arrivé (encore sur l\'appareil qui l\'a enregistré)';
+    if (!ok) { const inp = box.querySelector(`[data-i="${i}"]`); inp.checked = false; inp.disabled = true; }
   }
   ready = true; upd();
   let variant = 0;
@@ -1077,6 +1092,29 @@ function audioMissingSheet(c) {
   sh.classList.add('amiss');
   sh.querySelector('.amretry').onclick = () => { sh.remove(); audioFail.delete(c.dataset.id); togglePlay(c); };
 }
+// Lecture déclarée au téléphone (Media Session) : titre sur l'écran verrouillé, et boutons des
+// écouteurs Bluetooth / du casque (lecture, pause, ±10 s, chant suivant / précédent) qui pilotent l'app.
+function mediaSess(a, title, ex) {
+  const ms = navigator.mediaSession; if (!ms || !a) return;
+  try {
+    ms.metadata = new MediaMetadata({ title: title || 'Enregistrement', artist: 'Sets & Notes', artwork: [{ src: 'icon-noir-192.png', sizes: '192x192', type: 'image/png' }] });
+    const set = (k, f) => { try { ms.setActionHandler(k, f); } catch (e) {} };
+    set('play', () => a.play().catch(() => {}));
+    set('pause', () => a.pause());
+    set('stop', () => { a.pause(); if (ex && ex.stop) ex.stop(); });
+    set('seekbackward', d => { a.currentTime = Math.max(0, a.currentTime - ((d && d.seekOffset) || 10)); });
+    set('seekforward', d => { a.currentTime = Math.min(a.duration || 1e9, a.currentTime + ((d && d.seekOffset) || 10)); });
+    set('seekto', d => { if (d && d.seekTime != null) a.currentTime = d.seekTime; });
+    set('nexttrack', ex && ex.next ? () => ex.next() : null);
+    set('previoustrack', ex && ex.prev ? () => ex.prev() : null);
+    const pos = () => { try { if (isFinite(a.duration) && a.duration > 0) ms.setPositionState({ duration: a.duration, playbackRate: a.playbackRate || 1, position: Math.min(a.currentTime, a.duration) }); } catch (e) {} };
+    if (!a.__ms) { // lecteur réutilisé (répétition, écoute du set) : écouteurs ajoutés une seule fois
+      a.__ms = 1;
+      a.addEventListener('loadedmetadata', pos); a.addEventListener('seeked', pos); a.addEventListener('ratechange', pos);
+      a.addEventListener('play', () => { ms.playbackState = 'playing'; pos(); }); a.addEventListener('pause', () => { ms.playbackState = 'paused'; });
+    }
+  } catch (e) {}
+}
 function togglePlay(c) {
   if (playing && playing.chip === c) { playing.a.paused ? playing.a.play() : playing.a.pause(); return; }
   stopPlay();
@@ -1090,6 +1128,7 @@ function togglePlay(c) {
   }
   const a = new Audio(url), d = +c.dataset.d || 1;
   playing = { a, chip: c };
+  mediaSess(a, c.dataset.title, { stop: () => stopPlay() });
   a.onplay = () => c.querySelector('.pl').innerHTML = I.pause;
   a.onpause = () => c.querySelector('.pl').innerHTML = I.play;
   a.ontimeupdate = () => { if (c.querySelector('.tr.scrub')) return; c.querySelector('.tr i').style.width = Math.min(100, a.currentTime / d * 100) + '%'; c.querySelector('.t').textContent = fmt(a.currentTime) + ' / ' + fmt(d); };
@@ -4711,11 +4750,21 @@ function printSet(set, withCp) {
     }).join('') : ''));
   setTimeout(() => window.print(), 80);
 }
+// Envoi groupé des enregistrements d'un set (chant par chant), à cocher
+function setRecsShare(set) {
+  const chips = [];
+  itemsOf(set.id).forEach((it, i) => {
+    for (const r of recsOf(it.id).filter(x => !x.deleted)) chips.push({ dataset: { id: r.id, d: String(r.d || 0), title: (i + 1) + '. ' + (clean(r.title || '') || itemTitle(it)) } });
+  });
+  if (!chips.length) { toast('Aucun enregistrement dans ce set pour l\'instant.'); return; }
+  bulkShare(chips, 'Envoyer les enregistrements du set');
+}
 $('#set-share').onclick = () => {
   const set = curSet(); if (!set) return;
   let wa = pref('shareFmt', 'wa') === 'wa';
-  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><div class="rolink"></div><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt recsall">🎙 Envoyer des enregistrements du set</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><div class="rolink"></div><button class="cancel">Fermer</button>');
   drawRoLink(sh.querySelector('.rolink'), set);
+  sh.querySelector('.recsall').onclick = () => { sh.remove(); setRecsShare(set); };
   const text = () => setText(set, wa);
   const draw = () => {
     sh.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', (x.dataset.f === 'wa') === wa));
@@ -4876,6 +4925,8 @@ function metroClick(t, acc) {
 }
 function metroStop() {
   clearInterval(M.timer); M.timer = null; M.on = false; M.onBeat = null; M.src = '';
+  // moteur son mis en veille : il ne garde pas la sortie audio (écouteurs Bluetooth) occupée
+  try { if (M.ctx && M.ctx.state === 'running') M.ctx.suspend(); } catch (e) {}
   document.querySelectorAll('.beats i, .stbeat i').forEach(i => i.classList.remove('on'));
   drawMetroBtns();
 }
@@ -5043,6 +5094,7 @@ function listenSheet(set) {
         return play(i, null);
       }
       audio.src = url; audio.currentTime = 0;
+      mediaSess(audio, (i + 1) + '. ' + itemTitle(es[i].it), { next: () => next(), prev: i > 0 ? () => play(i - 1, null) : null, stop: () => stopAll() });
       audio.play().catch(() => { toast('Touche ▶ pour lancer la lecture.'); });
       sh.querySelector('.at').innerHTML = esc(itemTitle(es[i].it)) + ' <em>· ' + SRC_NAME[src.k] + '</em>';
     }
@@ -5218,7 +5270,7 @@ function rehearsal(set) {
     sh.querySelector('.rhst').classList.toggle('ro', !canEdit(it.team));
     stReadMode(sh.querySelector('.rhsted'), it.id); stEd.draw(); drawWho(); rhArr.draw();
     if (!cur) { a.removeAttribute('src'); sh.querySelector('.st').textContent = part ? 'Pas encore d\'enregistrement pour ' + part + ' : touche Enregistrer' : 'Pas d\'enregistrement pour ce chant'; draw(); return; }
-    const go = () => { a.src = urls[cur.id]; a.playbackRate = speed; sh.querySelector('.st').textContent = (cur.part ? partLabel(cur.part) + ' · ' : '') + (clean(cur.title || '') || ''); if (autoplay) a.play().catch(() => {}); draw(); };
+    const go = () => { a.src = urls[cur.id]; a.playbackRate = speed; mediaSess(a, (i + 1) + '. ' + itemTitle(its[i]) + (part ? ' – ' + part : ''), { next: i < its.length - 1 ? () => sh.querySelector('.rnext').click() : null, prev: i > 0 ? () => sh.querySelector('.rprev').click() : null }); sh.querySelector('.st').textContent = (cur.part ? partLabel(cur.part) + ' · ' : '') + (clean(cur.title || '') || ''); if (autoplay) a.play().catch(() => {}); draw(); };
     if (urls[cur.id]) go();
     else {
       sh.querySelector('.st').textContent = 'Téléchargement…'; draw();
@@ -6647,6 +6699,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [128, 'Set › Partager › « Envoyer des enregistrements du set » : plusieurs audios d\'un coup. Boutons des écouteurs Bluetooth pris en charge.'],
   [127, 'Audios enregistrés sur iPad/iPhone : lecture corrigée sur Android (le volume ne baisse plus tout seul).'],
   [126, 'Enregistrement « Musique » : l\'app vérifie que le micro ne baisse pas le volume tout seul. Sur iPhone/iPad : Centre de contrôle › Mode micro › Standard.'],
   [124, 'Audios synchronisés sur tous tes appareils : un envoi raté est renvoyé tout seul. État et bouton dans Réglages › Données.'],
