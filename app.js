@@ -120,6 +120,7 @@ const newNote = () => openNote({ id: uid(), title: '', html: '', text: '', recs:
 
 // ---------- Éditeur ----------
 async function openNote(n) {
+  if (n && (n.title || n.html)) rememberPlace({ v: 'note', id: n.id });
   cur = n; dirty = false; touched = false; range = null; noteUndo = []; noteSnapT = 0;
   setTimeout(undoUI);
   setTheme(null);
@@ -135,7 +136,8 @@ async function openNote(n) {
   for (const old of body.querySelectorAll('.rec')) {
     // Reconstruit le lecteur (met aussi à jour les anciens enregistrements sans titre)
     const c = chip(old.dataset.id, +old.dataset.d || 0, old.dataset.title);
-    old.replaceWith(c);
+    if (old.dataset.marks) { c.dataset.marks = old.dataset.marks; }
+    old.replaceWith(c); if (c.dataset.marks) drawTicks(c);
     const a = await getAudio(c.dataset.id);
     if (a) { const bl = await playableBlob(a); urls[c.dataset.id] = URL.createObjectURL(bl); memBlob(c.dataset.id, bl); }
   }
@@ -703,6 +705,7 @@ function chip(id, d, title) {
   c.className = 'rec'; c.contentEditable = 'false'; c.dataset.id = id; c.dataset.d = d.toFixed(1);
   c.innerHTML = `<button class="pl" type="button" aria-label="Lire">${I.play}</button><span class="mid"><span class="tl"><button class="nm" type="button" aria-label="Renommer"></button><button class="rn" type="button" aria-label="Renommer l'enregistrement"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg></button></span><span class="row"><span class="tr"><i></i></span><span class="t">${fmt(d)}</span></span></span><button class="wk" type="button" aria-label="Travailler (vitesse, boucle)"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></button><button class="sh" type="button" aria-label="Partager">${I.share}</button><button class="x" type="button" aria-label="Supprimer">${I.x}</button>`;
   setTitle(c, title);
+  const r = recDocs.get(id); if (r && r.marks && r.marks.length) drawTicks(c);
   return c;
 }
 function setTitle(c, t) {
@@ -2132,7 +2135,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
-    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
+    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
   if (user && isAdmin && s.querySelector('.adminbtn')) { const ab = s.querySelector('.adminbtn'); ab.classList.remove('hidden'); ab.onclick = () => { s.remove(); adminSheet(); }; }
@@ -2162,7 +2165,7 @@ function cloudSheet() {
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
-    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet })[b.dataset.nav](); return; }
+    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, tuner: tunerSheet })[b.dataset.nav](); return; }
     if (b.classList.contains('forgot')) { forgotPassword(s.querySelector('.em').value.trim()); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
@@ -2951,6 +2954,7 @@ function render(fresh) {
   $('#' + t.v).querySelectorAll('.form input, .form textarea, .form select, .form .fld').forEach(e => { if (!e.closest('.mine')) e.disabled = !ed; });
   ({ song: renderSong, set: renderSet, item: renderItem, stage: renderStage, chords: renderChords, cpedit: renderCpEdit })[t.v](t);
   if (fresh) scrollerOf(t.v).scrollTop = 0;
+  rememberPlace(t.v === 'stage' ? { v: 'set', id: t.id } : t.v === 'cpedit' ? null : { v: t.v, id: t.id, item: t.item || null });
   undoUI();
 }
 
@@ -4092,7 +4096,7 @@ function renderSet(t) {
   $('#set-tplbar').classList.toggle('hidden', !s.template);
   $('#set [data-back] span').textContent = s.template ? 'Modèles' : $('#set [data-back] span').textContent;
   $('#set-mod').textContent = modLine(s);
-  drawItems(s);
+  drawItems(s); drawRecapCard(s);
   if (t.focus) { t.focus = false; setTimeout(() => $('#set-name').focus(), 60); }
   drawOfflineBtn(sets.get(t.id));
 }
@@ -5230,15 +5234,68 @@ $('#set-rep').onclick = () => { const s = curSet(); if (s) rehearsal(s); };
 // Pour chaque chant du set : l'enregistrement de référence (🎧 choisi, sinon ★ officiel, sinon
 // le dernier) et les enregistrements par partie (I, C1, R…). On peut boucler une partie,
 // un passage A-B, ralentir sans changer la tonalité, et enchaîner les chants.
+$('#st-tune').onclick = () => tunerSheet();
+// ---------- Pense-bête de répétition (privé) ----------
+// Un par set : chants « à retravailler » avec une note, notes générales, enregistrements du jour.
+const recapId = set => 'rp-' + (user ? user.id : 'local') + '-' + set.id;
+const recapOf = set => { const o = pnotes.get(recapId(set)); return o && !o.deleted && o.type === 'recap' ? o : null; };
+const shareText = async t => { try { if (navigator.share) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); toast('Copié : à coller dans WhatsApp'); } } catch (x) {} };
+function saveRecap(set, f) {
+  const id = recapId(set);
+  let o = pnotes.get(id);
+  if (!o) { o = { id, parentId: set.id, type: 'recap', team: null, _ts: {}, ver: 0, seq: 0 }; pnotes.set(id, o); }
+  edit('pnote', o, { ...f, type: 'recap', parentId: set.id });
+}
+const recapText = (set, o) => {
+  const ws = itemsOf(set.id).filter(it => o.work && o.work[it.id]);
+  return ['📝 Pense-bête – ' + (clean(set.name || '') || 'Set') + (o.at ? ' (' + dLong(o.at) + ')' : ''),
+    ws.length ? '\nÀ retravailler :\n' + ws.map(it => '• ' + itemTitle(it) + (o.work[it.id].n ? ' : ' + o.work[it.id].n : '')).join('\n') : '',
+    clean(o.text || '') ? '\n' + o.text.trim() : ''].filter(Boolean).join('\n');
+};
+function drawRecapCard(set) {
+  const box = $('#set-recap'); if (!box) return;
+  const o = recapOf(set), n = o ? Object.keys(o.work || {}).filter(k => items.get(k)).length : 0;
+  html(box, o ? `<button type="button" class="recapcard"><span>📝</span><span><b>Pense-bête de répétition</b><small>${n ? n + ' chant' + (n > 1 ? 's' : '') + ' à retravailler' : 'Notes'}${o.at ? ' · ' + esc(dLong(o.at)) : ''}</small></span></button>` : '');
+  const b = box.querySelector('.recapcard'); if (b) b.onclick = () => recapSheet(set);
+}
+function recapSheet(set, sess, auto) {
+  if (document.querySelector('.sheet.recapsh')) return;
+  const o = recapOf(set) || {}, work = { ...(o.work || {}) }, its = itemsOf(set.id);
+  const sessRecs = sess ? [...sess.recs].map(id => recDocs.get(id)).filter(Boolean) : [];
+  const sh = sheet(`<p>📝 Pense-bête — ${esc(clean(set.name || '') || 'Set')}</p><small class="rcsum">${auto ? 'Fin de répétition : coche ce qu\'il faut retravailler.' : 'Visible par toi seul. Coche ce qu\'il faut retravailler.'}${sessRecs.length ? ' ' + sessRecs.length + ' enregistrement' + (sessRecs.length > 1 ? 's' : '') + ' aujourd\'hui.' : ''}</small>`
+    + '<div class="rclist">' + its.map(it => `<div class="rcrow${work[it.id] ? ' w' : ''}" data-it="${esc(it.id)}"><label><input type="checkbox"${work[it.id] ? ' checked' : ''}> ${esc(itemTitle(it))}</label><input class="fld rcn" placeholder="Quoi ? (ex. transition pont → refrain)" value="${esc((work[it.id] || {}).n || '')}" enterkeyhint="done"><div class="recs"></div></div>`).join('') + '</div>'
+    + '<small>Notes générales</small><textarea class="fld rct" rows="3" placeholder="Ex. mieux se caler sur le clic, revoir les fins…"></textarea>'
+    + '<label class="rhauto"><input type="checkbox" class="rcauto"> Proposer à la fin de chaque répétition</label>'
+    + '<button type="button" class="ok rcok">Enregistrer</button><button type="button" class="alt rcsh">Partager (texte)</button>' + (o.type ? '<button type="button" class="alt rcdel">Effacer le pense-bête</button>' : '') + '<button class="cancel">Fermer</button>');
+  sh.classList.add('recapsh');
+  sh.querySelector('.rct').value = o.text || '';
+  sh.querySelector('.rcauto').checked = pref('recapAuto', '1') === '1';
+  sh.querySelector('.rcauto').onchange = e => setPref('recapAuto', e.target.checked ? '1' : '0');
+  // les enregistrements faits pendant la répétition, sous leur chant
+  for (const r of sessRecs) { const row = sh.querySelector(`.rcrow[data-it="${CSS.escape(r.parentId)}"] .recs`); if (row) { loadAudio(r.id); row.append(chip(r.id, r.d || 0, r.title)); } }
+  sh.querySelector('.rclist').addEventListener('change', e => {
+    const row = e.target.closest('.rcrow'); if (!row || e.target.type !== 'checkbox') return;
+    row.classList.toggle('w', e.target.checked);
+    if (e.target.checked) { work[row.dataset.it] = work[row.dataset.it] || { n: '' }; setTimeout(() => row.querySelector('.rcn').focus(), 30); } else delete work[row.dataset.it];
+  });
+  sh.querySelector('.rclist').addEventListener('input', e => { const row = e.target.closest('.rcrow'); if (row && e.target.classList.contains('rcn')) work[row.dataset.it] = { n: e.target.value }; });
+  sh.querySelector('.rclist').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('rcn')) { e.preventDefault(); e.target.blur(); } });
+  const collect = () => { const w = {}; for (const k in work) w[k] = { n: clean(work[k].n || '') }; return { work: w, text: sh.querySelector('.rct').value.trim(), at: todayISO() }; };
+  sh.querySelector('.rcok').onclick = () => { saveRecap(set, collect()); sh.remove(); haptic(); toast('📝 Pense-bête enregistré (sur la page du set)'); if (curSet() === set) drawRecapCard(set); };
+  sh.querySelector('.rcsh').onclick = () => { const f = collect(); saveRecap(set, f); if (curSet() === set) drawRecapCard(set); shareText(recapText(set, f)); };
+  const del = sh.querySelector('.rcdel');
+  if (del) del.onclick = () => { const x = pnotes.get(recapId(set)); if (x) edit('pnote', x, { type: 'recap0', work: {}, text: '' }); sh.remove(); if (curSet() === set) drawRecapCard(set); toast('Pense-bête effacé'); };
+}
 function rehearsal(set) {
-  const its = itemsOf(set.id); if (!its.length) { toast('Ajoute des chants au set pour répéter.'); return; }
+  let its = itemsOf(set.id);
+  const sess = { t0: Date.now(), recs: new Set(), noRecap: false }; if (!its.length) { toast('Ajoute des chants au set pour répéter.'); return; }
   const fullOf = it => listenRecOf(it) || officialOf(it.songId) || fullRecs(it.songId).slice(-1)[0] || null;
   let voice = '';
   const partRecOf = (it, p, v = voice) => { let all = [...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.part && partList(r.part).includes(p)); if (v) all = all.filter(r => r.voice === v); return all.filter(r => r.part === p).slice(-1)[0] || all.slice(-1)[0] || null; };
   const voicesOf = (it, p) => [...new Set([...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.voice && (!p || (r.part && partList(r.part).includes(p)))).map(r => r.voice))];
-  const sh = sheet('<p class="rhtitle"></p><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div><div class="rhquick"></div>'
+  const sh = sheet('<p class="rhtitle"></p><div class="rhtools"><button type="button" class="rord">⇅ Ordre</button><button type="button" class="rtun">🎚 Accordeur</button><button type="button" class="rrecap">📝 Pense-bête</button></div><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div><div class="rhquick"></div>'
     + '<div class="rhparts"></div><div class="rhinfo"></div>'
-    + '<div class="rhplayer"><div class="wkbar rhbar"><span class="wkab"></span><span class="wkfill"></span><span class="wkm wka">A</span><span class="wkm wkb">B</span></div><div class="wktime"><span class="cur">0:00</span><span class="st"></span><span class="dur"></span></div>'
+    + '<div class="rhplayer"><div class="wkbar rhbar"><span class="wkab"></span><span class="wkfill"></span><span class="wkm wka">A</span><span class="wkm wkb">B</span></div><div class="wktime"><span class="cur">0:00</span><span class="st"></span><span class="dur"></span></div><div class="rhmarks"></div>'
     + '<div class="rhctl"><button class="m5" type="button">−5 s</button><button class="rpl" type="button" aria-label="Lecture / pause"></button><button class="p5" type="button">+5 s</button></div>'
     + '<div class="rhopts"><button class="lp" type="button">↻ Boucle</button><button class="sa" type="button">A</button><button class="sb" type="button">B</button><button class="clr" type="button">Effacer A-B</button></div>'
     + '<small>Vitesse (la tonalité ne change pas)</small><div class="seg speeds">' + [0.7, 0.85, 1, 1.1].map(v => `<button data-sp="${v}">${Math.round(v * 100)} %</button>`).join('') + '</div>'
@@ -5260,6 +5317,7 @@ function rehearsal(set) {
   for (const it of its) { const f = fullOf(it); if (f) loadAudio(f.id); }
   const dur = () => (isFinite(a.duration) && a.duration) || (cur && cur.d) || 0;
   let cur = null; // enregistrement en cours
+  const drawMarks = marksUI(sh.querySelector('.rhmarks'), sh.querySelector('.rhbar'), () => cur && urls[cur.id] ? cur.id : null, a, () => dur());
   const src = () => { const it = its[i]; return part ? partRecOf(it, part) : fullOf(it); };
   function load(autoplay) {
     cancelAnimationFrame(raf); a.pause(); A = B = null;
@@ -5352,6 +5410,7 @@ function rehearsal(set) {
     if (A != null) wa.style.left = pct(A) + '%'; if (B != null) wb.style.left = pct(B) + '%';
     ab.classList.toggle('hidden', !loop || !d); ab.style.left = pct(A || 0) + '%'; ab.style.width = Math.max(0, pct(B != null ? B : d) - pct(A || 0)) + '%';
     sh.querySelector('.rpl').innerHTML = a.paused ? I.play : I.pause;
+    drawMarks();
     sh.querySelector('.lp').classList.toggle('on', loop);
     sh.querySelector('.sa').classList.toggle('on', A != null); sh.querySelector('.sb').classList.toggle('on', B != null);
     sh.querySelector('.clr').classList.toggle('hidden', A == null && B == null);
@@ -5375,7 +5434,7 @@ function rehearsal(set) {
         if (it.team && r.team !== it.team) r.team = it.team; // il rejoint l'espace du set
         const f = { parentId: it.id, title: withVoice(withPart(itemRecTitles(c)[0], p), v), part: p || null };
         if (v) f.voice = v;
-        edit('rec', r, f);
+        edit('rec', r, f); sess.recs.add(r.id);
         s2.remove(); haptic(); refreshUI(true);
         part = p || ''; load(false); // il devient la référence affichée, prêt à réécouter
         toast('Ajouté à « ' + itemTitle(it) + ' »' + (p ? ' (' + p + ')' : ''));
@@ -5389,7 +5448,7 @@ function rehearsal(set) {
     const start = (p, v = voice) => {
       a.pause();
       recToggle(withVoice(withPart(itemRecTitles(c)[0], p), v), (id, d, t) => {
-        newRec(it.id, it.team, '', p, v)(id, d, t);
+        newRec(it.id, it.team, '', p, v)(id, d, t); sess.recs.add(id);
         if (!sh.isConnected) return;
         part = p || ''; load(false); // le nouvel enregistrement devient la référence affichée
         toast('Enregistré : prêt à réécouter.');
@@ -5412,7 +5471,10 @@ function rehearsal(set) {
   const seek = t => { setTime(a, Math.max(0, Math.min(dur() || 0, t))); draw(); };
   sh.querySelector('.rhbar').addEventListener('pointerdown', e => { if (e.target.closest('.wkm')) return; scrub(e, sh.querySelector('.rhbar'), f => { if (dur()) seek(f * dur()); }); });
   sh.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button'); if (!b || b.closest('.rhmarks')) return;
+    if (b.classList.contains('rtun')) { a.pause(); tunerSheet(); return; }
+    if (b.classList.contains('rrecap')) { recapSheet(set, sess); return; }
+    if (b.classList.contains('rord')) { orderSheet(); return; }
     if (b.dataset.rv != null) { voice = b.dataset.rv; load(true); return; }
     if (b.dataset.part != null && !b.disabled && b.closest('.rhparts')) { part = b.dataset.part; loop = !!part || loop; load(true); return; }
     if (b.dataset.sp) { speed = +b.dataset.sp; a.playbackRate = speed; setPref('repSpeed', String(speed)); draw(); return; }
@@ -5428,12 +5490,30 @@ function rehearsal(set) {
     else if (c.contains('clr')) { A = B = null; draw(); }
     else if (c.contains('rrec')) { recordHere(); return; }
     else if (c.contains('rwild')) { wildToItem(); return; }
-    else if (c.contains('cpb')) { const it = its[i]; if (!songs.get(it.songId)) return; a.pause(); sh.remove(); go('chords', { id: it.songId, item: it.id }); }
+    else if (c.contains('cpb')) { const it = its[i]; if (!songs.get(it.songId)) return; a.pause(); sess.noRecap = true; sh.remove(); go('chords', { id: it.songId, item: it.id }); }
     else return;
     try { navigator.vibrate && navigator.vibrate(6); } catch (er) {}
   });
   // fermer la fenêtre arrête la lecture
-  new MutationObserver((m, o) => { if (!sh.isConnected) { a.pause(); cancelAnimationFrame(raf); o.disconnect(); } }).observe(document.body, { childList: true });
+  // … et propose le pense-bête si la répétition a duré ou si on a enregistré
+  new MutationObserver((m, o) => { if (!sh.isConnected) { a.pause(); cancelAnimationFrame(raf); o.disconnect();
+    if (!sess.noRecap && pref('recapAuto', '1') === '1' && (sess.recs.size || Date.now() - sess.t0 > 10 * 60000)) setTimeout(() => recapSheet(set, sess, true), 250); } }).observe(document.body, { childList: true });
+  // Changer l'ordre des chants pendant la répétition (glisser), en restant sur le chant en cours
+  function orderSheet() {
+    if (!canEdit(set.team)) { toast('Seuls les responsables changent l\'ordre du set.'); return; }
+    const s2 = sheet('<p>Ordre des chants</p><small>Fais glisser un chant pour le déplacer.</small><div class="ordlist"></div><button class="ok cancel">Terminé</button>');
+    const box = s2.querySelector('.ordlist'), curId = () => its[i] && its[i].id;
+    const fill = () => { box.innerHTML = itemsOf(set.id).map((it, k) => `<div class="ordrow${it.id === curId() ? ' curr' : ''}" data-it="${esc(it.id)}"><span class="gr">≡</span><b>${k + 1}. ${esc(itemTitle(it))}</b>${itemKey(it) ? '<small>' + esc(keyLabel(itemKey(it))) + '</small>' : ''}</div>`).join(''); };
+    fill();
+    sortable(box, '.ordrow', (from, to, el) => {
+      const keep = curId(); moveItemTo(set, el.dataset.it, to);
+      its = itemsOf(set.id); i = Math.max(0, its.findIndex(x => x.id === keep));
+      fill(); sh.querySelector('.rhsong b').textContent = (i + 1) + '. ' + itemTitle(its[i]);
+      sh.querySelector('.rhsong span').textContent = (i + 1) + ' / ' + its.length;
+      sh.querySelector('.rprev').disabled = i === 0; sh.querySelector('.rnext').disabled = i === its.length - 1;
+      haptic();
+    }, { axis: 'y' });
+  }
   // balayer la fenêtre : chant suivant / précédent
   swipeNav(sh.firstElementChild, dx => {
     const b = sh.querySelector(dx < 0 ? '.rnext' : '.rprev');
@@ -5527,6 +5607,66 @@ importAudio($('#it-file'), () => (curItem() || {}).it, () => { const c = curItem
 // Lecteur pour apprendre : vitesse réduite sans changer la tonalité, boucle d'un passage (A → B)
 // ou de tout l'enregistrement, ±5 s, barre de position avec le passage marqué.
 let workSpeed = 1;
+// ---------- Repères dans un audio (📍 « Refrain », « Solo »…) ----------
+// Rangés avec l'enregistrement (fiche synchronisée) ou, dans une note, sur le lecteur lui-même.
+const recChipIn = (root, id) => root.querySelector('.rec[data-id="' + CSS.escape(id) + '"]');
+function marksOf(id) {
+  const r = recDocs.get(id); if (r) return Array.isArray(r.marks) ? r.marks : [];
+  const c = recChipIn(body, id);
+  try { return c && c.dataset.marks ? JSON.parse(c.dataset.marks) : []; } catch (e) { return []; }
+}
+function setMarks(id, ms) {
+  ms = ms.filter(m => m && isFinite(m.t)).sort((x, y) => x.t - y.t);
+  const r = recDocs.get(id);
+  if (r) edit('rec', r, { marks: ms });
+  else { const c = recChipIn(body, id); if (!c) return; if (ms.length) c.dataset.marks = JSON.stringify(ms); else delete c.dataset.marks; recChanged(body); }
+  document.querySelectorAll('.rec[data-id="' + CSS.escape(id) + '"]').forEach(drawTicks);
+}
+// petits traits sur la barre du lecteur
+function drawTicks(c) {
+  const tr = c.querySelector('.tr'); if (!tr) return;
+  tr.querySelectorAll('.tk').forEach(x => x.remove());
+  const d = +c.dataset.d || 0; if (!d) return;
+  for (const m of marksOf(c.dataset.id)) { const k = document.createElement('b'); k.className = 'tk'; k.style.left = Math.min(100, m.t / d * 100) + '%'; tr.append(k); }
+}
+const MARK_SUGG = ['Intro', 'Couplet', 'Pré-refrain', 'Refrain', 'Pont', 'Solo', 'Instrumental', 'Fin', 'À revoir'];
+// Barre de repères d'un lecteur : traits sur la barre, pastilles (toucher = y aller, appui long = renommer/supprimer)
+// et bouton « 📍 Repère ici ». getId() = enregistrement affiché, a = lecteur, dur() = durée.
+function marksUI(box, bar, getId, a, dur) {
+  const draw = () => {
+    const id = getId(), ms = id ? marksOf(id) : [], d = dur(), sig = id + '|' + d + '|' + JSON.stringify(ms);
+    if (bar.__mk === sig) return; bar.__mk = sig;
+    bar.querySelectorAll('.wktk').forEach(x => x.remove());
+    if (d) for (const m of ms) { const k = document.createElement('b'); k.className = 'wktk'; k.style.left = Math.min(100, m.t / d * 100) + '%'; bar.append(k); }
+    html(box, !id ? '' : '<div class="mkrow">' + ms.map((m, k) => `<button type="button" class="mk" data-mk="${k}"><i>${fmt(m.t)}</i> ${esc(m.l || 'Repère')}</button>`).join('')
+      + '<button type="button" class="mkadd">📍 Repère ici</button></div>');
+  };
+  let lp = null;
+  box.addEventListener('pointerdown', e => { const b = e.target.closest('.mk'); if (!b) return; clearTimeout(lp); lp = setTimeout(() => { lp = 'done'; editMark(+b.dataset.mk); }, 550); });
+  const cancelLp = () => { if (lp !== 'done') clearTimeout(lp); };
+  box.addEventListener('pointerup', cancelLp); box.addEventListener('pointercancel', cancelLp); box.addEventListener('pointerleave', cancelLp);
+  box.addEventListener('contextmenu', e => { if (e.target.closest('.mk')) e.preventDefault(); });
+  function editMark(k) {
+    const id = getId(), ms = marksOf(id).slice(), m = ms[k]; if (!m) return;
+    valueSheet('Repère à ' + fmt(m.t), m.l || '', { placeholder: 'Nom du repère', sugg: MARK_SUGG, clear: 'Supprimer le repère' }, v => {
+      if (v) ms[k] = { ...m, l: v.slice(0, 40) }; else ms.splice(k, 1);
+      setMarks(id, ms); draw();
+    });
+  }
+  box.addEventListener('click', e => {
+    if (lp === 'done') { lp = null; return; }
+    const id = getId(); if (!id) return;
+    const b = e.target.closest('.mk');
+    if (b) { const m = marksOf(id)[+b.dataset.mk]; if (!m) return; setTime(a, m.t); if (a.paused) a.play().catch(() => {}); haptic(); return; }
+    if (e.target.closest('.mkadd')) {
+      const t = Math.round((a.currentTime || 0) * 10) / 10;
+      valueSheet('Repère à ' + fmt(t), '', { placeholder: 'Ex. Refrain, solo, changement de ton…', sugg: MARK_SUGG }, v => {
+        setMarks(id, [...marksOf(id), { t, l: (v || 'Repère').slice(0, 40) }]); draw(); toast('📍 Repère ajouté à ' + fmt(t));
+      });
+    }
+  });
+  return draw;
+}
 async function workSheet(id, title) {
   await loadAudio(id);
   if (!urls[id]) { toast('Audio pas encore disponible sur cet appareil.'); return; }
@@ -5538,10 +5678,12 @@ async function workSheet(id, title) {
     + '<div class="mrow wkmain"><button class="m5">−5 s</button><button class="ok wpl"></button><button class="p5">+5 s</button></div>'
     + '<small>Vitesse (la tonalité ne change pas)</small><div class="seg speeds">' + [0.5, 0.6, 0.75, 0.9, 1, 1.1].map(v => `<button data-sp="${v}">${Math.round(v * 100)} %</button>`).join('') + '</div>'
     + '<small>Boucle</small><div class="mrow"><button class="sa">Début A</button><button class="sb">Fin B</button><button class="lp">Boucle</button></div><small class="abinfo"></small>'
-    + '<button class="alt clr hidden">Effacer le passage A-B</button><button class="cancel">Fermer</button>');
+    + '<button class="alt clr hidden">Effacer le passage A-B</button><small>Repères (appui long pour renommer ou supprimer)</small><div class="wkmarks"></div><button class="cancel">Fermer</button>');
   sh.querySelector('p').textContent = 'Travailler — ' + title;
   const bar = sh.querySelector('.wkbar');
   const dur = () => (isFinite(a.duration) && a.duration) || 0;
+  const drawMarks = marksUI(sh.querySelector('.wkmarks'), bar, () => id, a, dur);
+  a.addEventListener('loadedmetadata', () => drawMarks());
   const draw = () => {
     const d = dur(), pct = t => d ? Math.max(0, Math.min(100, t / d * 100)) : 0;
     sh.querySelector('.wkfill').style.width = pct(a.currentTime) + '%';
@@ -5573,7 +5715,7 @@ async function workSheet(id, title) {
   const seek = t => { a.currentTime = Math.max(0, Math.min(dur() || 0, t)); draw(); };
   bar.addEventListener('pointerdown', e => { if (e.target.closest('.wkm')) return; scrub(e, bar, f => { if (dur()) seek(f * dur()); }); });
   sh.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b || b.classList.contains('cancel')) return;
+    const b = e.target.closest('button'); if (!b || b.classList.contains('cancel') || b.closest('.wkmarks')) return;
     if (b.classList.contains('wpl')) { if (a.paused) { if (loop && B != null && a.currentTime >= B) a.currentTime = A || 0; a.play().catch(() => toast('Lecture impossible')); } else a.pause(); }
     else if (b.classList.contains('m5')) seek(a.currentTime - 5);
     else if (b.classList.contains('p5')) seek(a.currentTime + 5);
@@ -6753,6 +6895,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [132, 'Accordeur intégré (Réglages, répétition, scène 🎚). Répétition : changer l\'ordre des chants (⇅) et pense-bête de fin de répétition (📝). Repères 📍 dans les audios. À l\'ouverture : « Reprendre là où j\'en étais ».'],
   [130, 'Enregistrements sauvages : bouton « 🎵 Dans un set » pour les mettre dans un chant d\'un set.'],
   [128, 'Set › Partager › « Envoyer des enregistrements du set » : plusieurs audios d\'un coup. Boutons des écouteurs Bluetooth pris en charge.'],
   [127, 'Audios enregistrés sur iPad/iPhone : lecture corrigée sur Android (le volume ne baisse plus tout seul).'],
@@ -6773,6 +6916,39 @@ const NEWS = [
   [102, 'Mes répétitions (calendrier en haut à droite), à partager sur WhatsApp avec un lien Google Agenda.'],
   [101, 'Import des partitions NoteWorthy (.nwc).']
 ];
+// ---------- « Reprendre là où j'en étais » ----------
+// L'app retient le dernier set, chant ou note ouvert ; à la réouverture, une pastille propose d'y revenir.
+function rememberPlace(p) { try { if (!p || roToken) return; p.at = Date.now(); setPref('lastPlace', JSON.stringify(p)); } catch (e) {} }
+async function resumeOffer() {
+  let p; try { p = JSON.parse(pref('lastPlace', '') || 'null'); } catch (e) { p = null; }
+  if (!p || !p.id || Date.now() - (p.at || 0) > 7 * 864e5 || topNav() || document.querySelector('.sheet')) return;
+  let label = '', open = null;
+  if (p.v === 'note') {
+    const n = await get('notes', p.id); if (!n || n.deleted) return;
+    label = clean(n.title || '') || 'Note sans titre'; open = () => { tab = 'notes'; setPref('tab', tab); nav = []; openNote(n); };
+  } else if (p.v === 'set') {
+    const st = sets.get(p.id); if (!st) return;
+    label = clean(st.name || '') || 'Set'; open = () => { nav = []; go('set', { id: st.id }); };
+  } else if (p.v === 'item') {
+    const st = sets.get(p.id), it = items.get(p.item); if (!st || !it) return;
+    label = itemTitle(it) + ' · ' + (clean(st.name || '') || 'Set'); open = async () => { nav = []; await go('set', { id: st.id }); go('item', { id: st.id, item: it.id }); };
+  } else if (p.v === 'song' || p.v === 'chords') {
+    const sg = songs.get(p.id); if (!sg) return;
+    const it = p.item && items.get(p.item), st = it && sets.get(it.setId);
+    label = (clean(sg.title || '') || 'Chant') + (p.v === 'chords' ? ' (accords)' : '');
+    open = async () => { nav = []; if (st) { await go('set', { id: st.id }); } go(p.v, p.item ? { id: sg.id, item: p.item } : { id: sg.id }); };
+  } else return;
+  const el = document.createElement('div'); el.className = 'resume';
+  el.innerHTML = '<button type="button" class="rsgo"><span>↩</span><span><small>Reprendre là où j\'en étais</small><b></b></span></button><button type="button" class="rsx" aria-label="Fermer">' + I.x + '</button>';
+  el.querySelector('b').textContent = label;
+  const bye = () => { el.classList.add('out'); setTimeout(() => el.remove(), 300); clearTimeout(tm); removeEventListener('popstate', bye); };
+  el.querySelector('.rsgo').onclick = () => { bye(); haptic(); open(); };
+  el.querySelector('.rsx').onclick = bye;
+  const tm = setTimeout(bye, 15000);
+  document.body.append(el);
+  // on part ailleurs : la pastille s'efface
+  const watch = setInterval(() => { if (!el.isConnected) { clearInterval(watch); return; } if (topNav() || !$('#editor').classList.contains('hidden')) { clearInterval(watch); bye(); } }, 400);
+}
 function newsCheck() {
   const cur = parseInt(APP_VER.replace(/\D/g, ''), 10) || 0, seen = parseInt(pref('seenVer', pref('toured', '') ? '114' : '0'), 10) || 0; // déjà utilisateur avant cette fenêtre : on annonce depuis la v114
   setPref('seenVer', String(cur));
@@ -6784,7 +6960,7 @@ function newsCheck() {
 const TOUR = [
   ['🎵', 'Bienvenue', 'Sets & Notes réunit tes chants, tes sets de culte, tes répétitions et tes enregistrements, pour toi et ton équipe.'],
   ['♪', 'Les chants', 'Onglet Chants : touche + pour créer une fiche (tonalité, structure, paroles et accords). Importe des fichiers ChordPro, OnSong, des partitions NoteWorthy (.nwc) ou une photo de grille. La recherche trouve les titres en premier, puis les paroles.'],
-  ['📅', 'Les sets', 'Onglet Sets : prépare la liste du culte (le prochain est mis en avant en haut), puis lance le mode scène (gros affichage) ou la répétition (boucle, vitesse, enregistrement par partie).'],
+  ['📅', 'Les sets', 'Onglet Sets : prépare la liste du culte (le prochain est mis en avant en haut), puis lance le mode scène (gros affichage) ou la répétition (boucle, vitesse, enregistrement par partie, accordeur, pense-bête).'],
   ['✅', 'Mes répétitions', 'Bouton calendrier en haut à droite : note tes répétitions (date, heure, lieu, avec qui), liées à un set ou à une note. Partage-les sur WhatsApp avec un lien « Ajouter à Google Agenda ».'],
   ['🎙', 'Enregistrer vite', 'Appui long sur +, ou le raccourci choisi dans les Réglages (bouton micro, deux doigts, secouer) : ça enregistre sans quitter l\'écran. Tu ranges ensuite dans « Enregistrements sauvages » (bouton 🎙 en haut de chaque page).'],
   ['👥', 'En équipe', 'Crée une équipe depuis le sélecteur d\'espace, puis invite les musiciens avec le lien ou le code (onglet Membres).']
@@ -6804,6 +6980,9 @@ function helpSheet() {
       <li><b>Bouton retour</b> du téléphone : il ferme la fenêtre ou revient en arrière ; sur l'accueil, appuie deux fois pour quitter l'app.</li>
       <li><b>Appui long</b> sur une pastille, un chant ou un enregistrement dans une note pour le déplacer.</li>
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
+      <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basse, ukulélé ou chromatique, La = 440 Hz réglable.</li>
+      <li><b>Répétition</b> : « ⇅ Ordre » pour déplacer les chants en glissant ; « 📝 Pense-bête » pour noter ce qu'il faut retravailler (proposé aussi en fin de répétition, retrouvé sur la page du set).</li>
+      <li><b>Repères 📍</b> : dans « Travailler » (⇄ sur un enregistrement) ou le lecteur de répétition, « Repère ici » marque un moment (Refrain, Solo…) ; touche-le pour y revenir, appui long pour le renommer ou le supprimer.</li>
       <li><b>Recherche</b> : les chants dont le titre correspond passent avant ceux trouvés dans les paroles.</li>
       <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li>
       <li><b>Mes répétitions</b> (calendrier en haut à droite) : la pastille dorée compte celles des 7 prochains jours. « 📅 Agenda / partager » envoie une ou plusieurs répétitions (cochées) sur WhatsApp, SMS… avec un lien Google Agenda pour chacune.</li>
@@ -7084,6 +7263,98 @@ function rehEdit(r, preset) {
   });
 }
 $('#rehb').onclick = () => { haptic(); rehSheet(); };
+// =====================================================================
+// =====================  Accordeur (micro)  ===========================
+// =====================================================================
+// Détection de hauteur reprise de l'app « Musique » : méthode de McLeod (NSDF) sur un signal
+// sous-échantillonné, puis affinage sur la fondamentale isolée par un passe-bas. Plage élargie
+// (≈ 30 à 1 200 Hz) pour les basses, guitares, claviers et voix.
+const TUNINGS = [['Chromatique (voix, clavier, vents…)', null], ['Guitare (Mi La Ré Sol Si Mi)', [40, 45, 50, 55, 59, 64]], ['Basse 4 cordes (Mi La Ré Sol)', [28, 33, 38, 43]], ['Basse 5 cordes (Si Mi La Ré Sol)', [23, 28, 33, 38, 43]], ['Ukulélé (Sol Do Mi La)', [67, 60, 64, 69]]];
+const PCN = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const midiName = m => keyLabel(PCN[((m % 12) + 12) % 12]);
+function pitchDetect(b, sr) {
+  const D = Math.max(1, Math.round(sr / 12000)), N = Math.floor(b.length / D), x = new Float32Array(N); let mean = 0, rms = 0;
+  for (let i = 0; i < b.length; i++) mean += b[i]; mean /= b.length;
+  for (let i = 0; i < N; i++) { let s = 0; for (let k = 0; k < D; k++) s += b[i * D + k]; x[i] = s / D - mean; rms += x[i] * x[i]; }
+  rms = Math.sqrt(rms / N); if (rms < 0.004) return null;
+  const s2 = sr / D, minL = Math.max(2, Math.floor(s2 / 1200)), maxL = Math.min(Math.ceil(s2 / 28), (N >> 1) - 1), n = N - maxL - 1, r = new Float32Array(maxL + 2);
+  for (let l = 1; l <= maxL + 1; l++) { let s = 0, e = 0; for (let i = 0; i < n; i++) { const p = x[i], q = x[i + l]; s += p * q; e += p * p + q * q; } r[l] = e ? 2 * s / e : 0; }
+  let l = 1; while (l <= maxL && r[l] > 0) l++;
+  const pk = []; let best = 0, bl = 0;
+  for (; l <= maxL; l++) { if (r[l] > 0) { if (r[l] > best) { best = r[l]; bl = l; } } else if (best) { if (bl >= minL) pk.push([bl, best]); best = 0; } }
+  if (best && bl >= minL && bl < maxL) pk.push([bl, best]);
+  if (!pk.length) return null; const mx = Math.max(...pk.map(p => p[1])); if (mx < 0.5) return null;
+  const L = pk.find(p => p[1] >= 0.9 * mx)[0], a = r[L - 1], c = r[L], d = r[L + 1], dn = a - 2 * c + d, P = (L + (dn ? (a - d) / (2 * dn) : 0)) * D;
+  const w = Math.tan(Math.PI * Math.min(0.45, 1.4 / P)), k1 = 1 / (1 + Math.SQRT2 * w + w * w), g = w * w * k1, z = new Float32Array(b.length);
+  for (let pass = 0; pass < 2; pass++) { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < z.length; i++) { const x0 = pass ? z[i] : b[i] - mean, y = g * (x0 + 2 * x1 + x2) - 2 * (w * w - 1) * k1 * y1 - (1 - Math.SQRT2 * w + w * w) * k1 * y2; x2 = x1; x1 = x0; y2 = y1; y1 = y; z[i] = y; } }
+  const y = z.subarray(Math.min(z.length >> 2, Math.round(3 * P))), lo = Math.max(2, Math.round(P) - D - 1), hi = Math.round(P) + D + 1, m = y.length - hi - 2;
+  if (m < hi) return { f: sr / P, clarity: mx };
+  const q = []; for (let k = lo - 1; k <= hi + 1; k++) { let s = 0, e = 0; for (let i = 0; i < m; i++) { const u = y[i], v = y[i + k]; s += u * v; e += u * u + v * v; } q.push([k, e ? 2 * s / e : 0]); }
+  let j = 1; for (let i = 2; i < q.length - 1; i++) if (q[i][1] > q[j][1]) j = i;
+  const A_ = q[j - 1][1], C = q[j][1], B = q[j + 1][1], dd = A_ - 2 * C + B;
+  return { f: sr / (q[j][0] + (dd ? (A_ - B) / (2 * dd) : 0)), clarity: mx };
+}
+function tunerSheet() {
+  let ti = +pref('tunerMode', '0'); if (!TUNINGS[ti]) ti = 0;
+  let A4 = +pref('tunerA4', '440'); if (!(A4 >= 430 && A4 <= 450)) A4 = 440;
+  const sh = sheet(`<p>Accordeur</p><div class="row2 tunopts"><select class="fld tmode">${TUNINGS.map(([n], j) => `<option value="${j}">${esc(n)}</option>`).join('')}</select><select class="fld tref">${Array.from({ length: 21 }, (_, j) => `<option value="${430 + j}">La = ${430 + j} Hz</option>`).join('')}</select></div>
+    <div class="tuner idle"><div class="tstr"></div><div class="tnote">–</div><div class="thz">Touche « Activer le micro », puis joue une note</div>
+    <div class="tmeter"><div class="tzone"></div><div class="tneedle"></div></div><div class="tscale"><span>−50</span><span>−25</span><span>0</span><span>+25</span><span>+50</span></div>
+    <div class="tstrobe" aria-hidden="true"></div><div class="tdir" aria-live="polite"></div></div>
+    <div class="tstrings"></div><button type="button" class="ok tmic">🎤 Activer le micro</button><small class="rqh">Joue la note fort puis laisse-la sonner. Les bandes défilent vers la droite si c'est trop haut, vers la gauche si c'est trop bas, et s'arrêtent quand c'est juste.</small><button class="cancel">Fermer</button>`);
+  sh.classList.add('tunsheet');
+  const $t = q => sh.querySelector(q), el = $t('.tuner');
+  $t('.tmode').value = ti; $t('.tref').value = A4;
+  const fq = m => A4 * 2 ** ((m - 69) / 12), dec = v => v.toFixed(1).replace('.', ',');
+  const drawStrings = () => { const st = TUNINGS[ti][1]; html($t('.tstrings'), st ? st.map((m, j) => `<span data-j="${j}">${esc(midiName(m))}</span>`).join('') : ''); };
+  drawStrings();
+  const T = { on: false, ctx: null, an: null, buf: null, stream: null, hist: [], last: 0, hit: 0, prev: 0, note: null, cents: 0, shown: 0, phase: 0, raf: 0 };
+  const reset = msg => { T.hist = []; T.hit = 0; T.note = null; T.cents = T.shown = 0; el.classList.remove('ok'); el.classList.add('idle'); $t('.tnote').textContent = '–'; $t('.tstr').textContent = ''; $t('.tdir').textContent = ''; $t('.thz').textContent = msg; $t('.tneedle').style.left = '50%'; sh.querySelectorAll('.tstrings span').forEach(b => b.classList.remove('tgt')); };
+  $t('.tmode').onchange = e => { ti = +e.target.value; setPref('tunerMode', String(ti)); drawStrings(); reset(T.on ? 'Joue une note' : 'Touche « Activer le micro »'); };
+  $t('.tref').onchange = e => { A4 = +e.target.value; setPref('tunerA4', String(A4)); };
+  const loop = t => {
+    if (!T.on) return; T.raf = requestAnimationFrame(loop);
+    const dt = Math.min(0.1, (t - (T.prev || t)) / 1000); T.prev = t; const live = T.hit && t - T.hit < 1500;
+    if (live) { T.shown += (T.cents - T.shown) * Math.min(1, dt * 10); const c = Math.max(-50, Math.min(50, T.shown)); $t('.tneedle').style.left = (50 + c) + '%'; if (Math.abs(T.shown) > 1) T.phase += c * dt * 3; $t('.tstrobe').style.backgroundPosition = T.phase.toFixed(1) + 'px 0'; }
+    el.classList.toggle('idle', !live);
+    if (t - T.last < 50) return; T.last = t;
+    T.an.getFloatTimeDomainData(T.buf); const r = pitchDetect(T.buf, T.ctx.sampleRate);
+    if (!r || r.f < 28 || r.f > 1200) { if (t - T.hit > 250) T.hist = []; return; }
+    const mf = 69 + 12 * Math.log2(r.f / A4);
+    if (T.hist.length && Math.abs(mf - T.hist[T.hist.length - 1]) > 0.7) T.hist = [];
+    T.hist.push(mf); if (T.hist.length > 7) T.hist.shift(); if (T.hist.length < 2 && !T.hit) return;
+    const md = [...T.hist].sort((a, b) => a - b)[T.hist.length >> 1];
+    const st = TUNINGS[ti][1]; let tgt, label, sub = '';
+    if (st) { let jb = 0; st.forEach((m, j) => { if (Math.abs(m - md) < Math.abs(st[jb] - md)) jb = j; }); tgt = st[jb]; label = midiName(tgt); sub = (st.length - jb) + (st.length - jb === 1 ? 're' : 'e') + ' corde'; sh.querySelectorAll('.tstrings span').forEach((b, j) => b.classList.toggle('tgt', j === jb)); }
+    else { if (T.note == null || Math.abs(md - T.note) > 0.6) T.note = Math.round(md); tgt = T.note; label = midiName(tgt); sub = 'Octave ' + (Math.floor(tgt / 12) - 1); }
+    const c = (md - tgt) * 100, ok = Math.abs(c) <= 3; if (!T.hit || Math.abs(c - T.cents) > 25) T.shown = c; T.cents = c; T.hit = t;
+    $t('.tnote').textContent = label; $t('.tstr').textContent = sub;
+    $t('.thz').textContent = Math.abs(c) > 50 ? `Tu joues ${midiName(Math.round(md))} (${dec(fq(md))} Hz) · cible ${label} ${dec(fq(tgt))} Hz` : `${dec(fq(md))} Hz · cible ${dec(fq(tgt))} Hz · ${c > 0 ? '+' : c < 0 ? '−' : ''}${Math.abs(Math.round(c))} cents`;
+    el.classList.toggle('ok', ok);
+    $t('.tdir').textContent = ok ? '✓ Juste' : st ? (c < 0 ? '↑ Serre la corde (trop bas)' : '↓ Desserre la corde (trop haut)') : (c < 0 ? '↑ Trop bas' : '↓ Trop haut');
+  };
+  const stop = () => {
+    if (!T.on) return; T.on = false; cancelAnimationFrame(T.raf);
+    try { T.stream && T.stream.getTracks().forEach(x => x.stop()); } catch (e) {}
+    try { T.ctx && T.ctx.close(); } catch (e) {} // micro et moteur son libérés (écouteurs Bluetooth)
+    T.ctx = T.stream = null; $t('.tmic').textContent = '🎤 Activer le micro'; keepAwake(awakeWanted()); reset('Touche « Activer le micro »');
+  };
+  $t('.tmic').onclick = async () => {
+    if (T.on) { stop(); return; }
+    if (rec) { toast('Un enregistrement est en cours : arrête-le d\'abord.'); return; }
+    try {
+      T.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const AC = window.AudioContext || window.webkitAudioContext; T.ctx = new AC();
+      const src = T.ctx.createMediaStreamSource(T.stream), hp = T.ctx.createBiquadFilter(), lp = T.ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 24; lp.type = 'lowpass'; lp.frequency.value = 1500;
+      T.an = T.ctx.createAnalyser(); T.an.fftSize = 8192; src.connect(hp); hp.connect(lp); lp.connect(T.an);
+      T.buf = new Float32Array(T.an.fftSize); T.on = true; T.prev = 0; $t('.tmic').textContent = '■ Arrêter le micro'; keepAwake(true); reset('Joue une note');
+      T.raf = requestAnimationFrame(loop); haptic();
+    } catch (e) { toast('Accès au micro refusé ou indisponible.'); stop(); }
+  };
+  // fermer la fenêtre coupe le micro
+  new MutationObserver((ms, ob) => { if (!sh.isConnected) { stop(); ob.disconnect(); } }).observe(document.body, { childList: true });
+}
 // Champs date et heure : affichage à la française (jj/mm/aaaa, 24 h) quel que soit le réglage de
 // langue du téléphone. Le champ d'origine reste dessous (calendrier et roue du téléphone), seul le
 // texte affiché est remplacé ; pendant la saisie au clavier (ordinateur), le champ normal réapparaît.
@@ -7111,7 +7382,7 @@ applySeason(); render(); recFabSync(); warmLyrics(); syncBarColor(); rehBadge();
 { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
 if (!pref('toured', '') && !songs.size && !sets.size && !(await all('notes')).length && !roToken) setTimeout(tourSheet, 600);
-else if (!roToken) setTimeout(newsCheck, 1200);
+else if (!roToken) { setTimeout(newsCheck, 1200); if (!new URLSearchParams(location.search).has('rec') && !location.hash.slice(1)) setTimeout(() => resumeOffer().catch(() => {}), 900); }
 openRecLink(); // ouverte par le raccourci « Note vocale »
 if (sb) {
   sb.auth.onAuthStateChange((ev, session) => {

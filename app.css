@@ -1707,3 +1707,64 @@ body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-sele
 #body .rec{-webkit-touch-callout:none}
 .dsync{font-size:14px;margin:2px 0 8px;color:var(--ink)}.dsync .warn{color:#e5484d}
 .ibres .ibh{display:block;margin:8px 0 4px;color:var(--mute)}.ibres .ibback{color:var(--acc)!important;font-weight:600}
+/* Accordeur */
+.tunsheet .tunopts{gap:8px;margin-bottom:6px}
+.tunsheet .tunopts select{flex:1;min-width:0;height:42px;font-size:14px}
+.tuner{text-align:center;padding:6px 0 2px;--okc:#1f9a55}
+@media(prefers-color-scheme:dark){.tuner{--okc:#3ccf7d}}
+.tuner .tstr{font-size:14px;font-weight:600;color:var(--mute);min-height:20px}
+.tuner .tnote{font:800 clamp(56px,18vw,84px)/1 var(--disp);color:var(--ink)}
+.tuner .thz{color:var(--mute);font-size:13px;margin:6px 0 10px;font-variant-numeric:tabular-nums}
+.tuner .tmeter{position:relative;height:34px;background:var(--fill);border-radius:10px;overflow:hidden}
+.tuner .tzone{position:absolute;top:0;bottom:0;left:47%;width:6%;background:var(--okc);opacity:.22}
+.tuner .tmeter::before{content:"";position:absolute;left:50%;top:4px;bottom:4px;width:2px;background:var(--mute)}
+.tuner .tneedle{position:absolute;top:2px;bottom:2px;width:6px;margin-left:-3px;border-radius:3px;background:var(--acc);left:50%}
+.tuner .tscale{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:3px}
+.tuner .tstrobe{height:20px;margin-top:8px;border-radius:8px;background:repeating-linear-gradient(90deg,var(--ink) 0 10px,transparent 10px 20px);opacity:.16}
+.tuner .tdir{font-weight:800;font-size:17px;margin-top:8px;min-height:26px}
+.tuner.ok .tnote,.tuner.ok .tdir{color:var(--okc)}.tuner.ok .tneedle{background:var(--okc)}
+.tuner.ok .tstrobe{background-image:repeating-linear-gradient(90deg,var(--okc) 0 10px,transparent 10px 20px);opacity:.5}
+.tuner.idle .tnote,.tuner.idle .tneedle,.tuner.idle .tdir{opacity:.35}
+.tunsheet .tstrings{display:flex;gap:6px;justify-content:center;margin:10px 0 4px;flex-wrap:wrap}
+.tunsheet .tstrings span{min-width:44px;padding:6px 8px;border-radius:10px;background:var(--fill2);font-weight:700;font-size:14px}
+.tunsheet .tstrings span.tgt{background:var(--acc);color:#fff}
+.tunsheet .tmic{margin-top:10px}
+/* Repères dans un audio */
+.rec .tr .tk{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--acc);border-radius:1px;opacity:.85;pointer-events:none}
+.rec .tr{position:relative}
+.wkbar .wktk{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--acc);opacity:.9;pointer-events:none;z-index:1}
+.mkrow{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.mkrow button{min-height:36px;padding:4px 11px;border-radius:18px;background:var(--fill2);font-size:14px;font-weight:600;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.mkrow .mk i{font-style:normal;color:var(--acc);font-variant-numeric:tabular-nums;font-size:12.5px;margin-right:2px}
+.mkrow .mkadd{background:transparent;border:1px dashed var(--line);color:var(--mute)}
+/* Outils de la répétition */
+.rhtools{display:flex;gap:6px;justify-content:center;margin:-2px 0 8px;flex-wrap:wrap}
+.rhtools button{min-height:34px;padding:4px 12px;border-radius:17px;background:var(--fill2);font-size:13.5px;font-weight:600}
+.ordlist{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.ordrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--fill2);touch-action:none;-webkit-user-select:none;user-select:none}
+.ordrow .gr{color:var(--mute);font-size:18px}
+.ordrow b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.ordrow.curr{box-shadow:inset 0 0 0 2px var(--acc)}
+/* Pense-bête de répétition */
+.rcrow{padding:10px 0;border-bottom:1px solid var(--line)}
+.rcrow label{display:flex;align-items:center;gap:10px;font-weight:600}
+.rcrow label input{width:22px;height:22px;accent-color:var(--acc);flex:none}
+.rcrow .fld{margin-top:6px;font-size:14px}
+.rcrow .recs{margin-top:6px}
+.rcrow:not(.w) .fld{display:none}
+.rcsum{color:var(--mute);font-size:13px}
+.recapcard{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 14px;margin:8px 0;border-radius:14px;background:var(--fill2);font-size:14.5px}
+.recapcard b{display:block}.recapcard small{color:var(--mute)}
+/* Pastille « Reprendre là où j'en étais » */
+.resume{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:2px;max-width:min(440px,calc(100vw - 32px));background:var(--mat,var(--card));-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-radius:18px;box-shadow:var(--sh2,0 6px 24px rgba(0,0,0,.18));animation:pop .3s var(--ease,ease);transition:opacity .25s,transform .25s}
+.resume.out{opacity:0;transform:translate(-50%,12px)}
+.resume .rsgo{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 6px 10px 14px;text-align:left}
+.resume .rsgo>span:first-child{font-size:20px;color:var(--acc)}
+.resume .rsgo small{display:block;color:var(--mute);font-size:12px}
+.resume .rsgo b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60vw}
+.resume .rsx{width:40px;height:40px;flex:none;color:var(--mute)}
+.resume .rsx svg{width:16px;height:16px}
+.sheet .mkrow button{display:inline-flex;align-items:center;gap:4px;width:auto;height:auto;margin:0;min-height:36px;padding:4px 12px;border-radius:18px;font-size:14px}
+.sheet .rhtools button{display:inline-flex;align-items:center;width:auto;height:auto;margin:0;min-height:34px;padding:4px 12px;border-radius:17px;font-size:13.5px}
+.tunsheet .tmic{margin-top:12px}.tunsheet .rqh{display:block;margin-top:8px}
+.sheet .recapcard{height:auto}

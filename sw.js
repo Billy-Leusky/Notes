@@ -2,8 +2,8 @@
 // - Fichiers de l'app : réseau d'abord (pour avoir la dernière version), sinon la copie gardée.
 // - Bibliothèque Supabase (version figée) : copie gardée d'abord.
 // - Données (Supabase) : jamais interceptées, l'app gère elle-même le hors-ligne.
-const CACHE = 'sets-v131';
-const CORE = ['./', './index.html', './app.css?v=131', './app.js?v=131', './nwc.js?v=1', './saisons.js?v=1', './vendor/diff_match_patch.js?v=1',
+const CACHE = 'sets-v132';
+const CORE = ['./', './index.html', './app.css?v=132', './app.js?v=132', './nwc.js?v=1', './saisons.js?v=1', './vendor/diff_match_patch.js?v=1',
   './manifest.webmanifest', './icon-noir-180.png', './icon-noir-192.png', './icon-blanc-180.png', './icon-blanc-192.png', './manifest-blanc.webmanifest', './logo-mark.png'];
 const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
 
