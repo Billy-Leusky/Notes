@@ -1706,3 +1706,4 @@ body.xmas .vday{border-left-color:var(--acc2)}
 body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-select:none!important;cursor:grabbing}
 #body .rec{-webkit-touch-callout:none}
 .dsync{font-size:14px;margin:2px 0 8px;color:var(--ink)}.dsync .warn{color:#e5484d}
+.ibres .ibh{display:block;margin:8px 0 4px;color:var(--mute)}.ibres .ibback{color:var(--acc)!important;font-weight:600}

@@ -6471,7 +6471,7 @@ function drawInbox() {
   list.forEach((r, k) => {
     const c = chip(r.id, r.d || 0, r.title); if (k < 6) loadAudio(r.id);
     const w = document.createElement('div'); w.className = 'inbitem'; w.append(c);
-    w.insertAdjacentHTML('beforeend', `<div class="inbact"><button type="button" data-ib="song" data-id="${esc(r.id)}">♪ Lier à un chant</button><button type="button" data-ib="note" data-id="${esc(r.id)}">📝 En note</button><button type="button" class="ibdel" data-ib="del" data-id="${esc(r.id)}" aria-label="Supprimer">🗑</button></div>`);
+    w.insertAdjacentHTML('beforeend', `<div class="inbact"><button type="button" data-ib="song" data-id="${esc(r.id)}">♪ Lier à un chant</button><button type="button" data-ib="set" data-id="${esc(r.id)}">🎵 Dans un set</button><button type="button" data-ib="note" data-id="${esc(r.id)}">📝 En note</button><button type="button" class="ibdel" data-ib="del" data-id="${esc(r.id)}" aria-label="Supprimer">🗑</button></div>`);
     box.append(w);
   });
   const sub = document.querySelector('.sheet .inbox') && document.querySelector('.sheet .inbox').previousElementSibling;
@@ -6481,7 +6481,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('.inbox [data-ib]'); if (!b) return;
   const r = recDocs.get(b.dataset.id); if (!r) return;
   if (b.dataset.ib === 'del') { inboxDelete(r, b.closest('.inbitem')); return; }
-  if (b.dataset.ib === 'song') inboxToSong(r); else inboxToNote(r);
+  if (b.dataset.ib === 'song') inboxToSong(r); else if (b.dataset.ib === 'set') inboxToSetItem(r); else inboxToNote(r);
 });
 // Suppression en un toucher : l'élément se replie, puis la liste et le compteur se mettent à jour
 function inboxDelete(r, w) {
@@ -6491,6 +6491,49 @@ function inboxDelete(r, w) {
   if (!w || matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
   w.style.height = w.offsetHeight + 'px'; void w.offsetHeight;
   w.classList.add('gone'); setTimeout(done, 230);
+}
+// Mettre dans un chant d'un set : choix du set (les prochains d'abord), puis du chant, puis de ce
+// qu'est l'enregistrement (chant complet, partie, voix) — comme en mode répétition
+function inboxToSetItem(r) {
+  const today = todayISO();
+  const all = [...sets.values()].filter(s => !s.template && !s.deleted && (!s.team || teamOf(s.team)) && itemsOf(s.id).length);
+  const up = all.filter(s => (s.date || '') >= today).sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
+  const past = all.filter(s => (s.date || '') < today).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const sh = sheet('<p>Mettre dans un chant d\'un set</p><input class="fld ibq" placeholder="Chercher un set…" autocomplete="off" enterkeyhint="search"><div class="ibres"></div><button class="cancel">Annuler</button>');
+  const q = sh.querySelector('.ibq');
+  const label = s => { const d = dParse(s.date); return (d ? d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' : '') + itemsOf(s.id).length + ' chants' + (s.team ? ' · ' + spaceName(s.team) : ''); };
+  let pickedSet = null;
+  const draw = () => {
+    if (pickedSet) {
+      const its = itemsOf(pickedSet.id);
+      sh.querySelector('p').textContent = clean(pickedSet.name || '') || 'Set';
+      q.classList.add('hidden');
+      html(sh.querySelector('.ibres'), '<button type="button" class="ibback">‹ Autres sets</button>' + its.map((it, i) => `<button type="button" data-it="${esc(it.id)}"><b>${i + 1}. ${esc(itemTitle(it))}</b><small>${esc([itemKey(it) && keyLabel(itemKey(it)), recsOf(it.id).length ? recsOf(it.id).length + ' enregistrement(s)' : ''].filter(Boolean).join(' · '))}</small></button>`).join(''));
+      return;
+    }
+    sh.querySelector('p').textContent = 'Mettre dans un chant d\'un set'; q.classList.remove('hidden');
+    const f = fold(q.value.trim()), m = s => !f || fold(s.name || '').includes(f);
+    const a = up.filter(m), b = past.filter(m).slice(0, 25);
+    html(sh.querySelector('.ibres'), (a.length ? '<small class="ibh">À venir</small>' + a.map(s => `<button type="button" data-set="${esc(s.id)}"><b>${esc(clean(s.name || '') || 'Set sans nom')}</b><small>${esc(label(s))}</small></button>`).join('') : '')
+      + (b.length ? '<small class="ibh">Passés</small>' + b.map(s => `<button type="button" data-set="${esc(s.id)}"><b>${esc(clean(s.name || '') || 'Set sans nom')}</b><small>${esc(label(s))}</small></button>`).join('') : '')
+      || '<p class="empty-st">Aucun set avec des chants.</p>');
+  };
+  q.addEventListener('input', draw); draw();
+  sh.querySelector('.ibres').addEventListener('click', e => {
+    if (e.target.closest('.ibback')) { pickedSet = null; draw(); return; }
+    const sb2 = e.target.closest('[data-set]'); if (sb2) { pickedSet = sets.get(sb2.dataset.set); draw(); return; }
+    const ib = e.target.closest('[data-it]'); if (!ib) return;
+    const it = items.get(ib.dataset.it); if (!it) return;
+    partSheet(itemSt(it), 'Cet enregistrement est…', (p, v) => {
+      if (playing && playing.chip && playing.chip.dataset.id === r.id) stopPlay();
+      if (it.team && r.team !== it.team) r.team = it.team; // il rejoint l'espace du set
+      const f = { parentId: it.id, title: withVoice(withPart(itemRecTitles({ set: pickedSet, it })[0], p), v), part: p || null };
+      if (v) f.voice = v;
+      edit('rec', r, f);
+      sh.remove(); drawInbox(); refreshUI(true); haptic();
+      toast('Ajouté à « ' + itemTitle(it) + ' » (' + (clean(pickedSet.name || '') || 'set') + ')' + (p ? ' · ' + p : ''));
+    });
+  });
 }
 // Lier à un chant : l'enregistrement rejoint les enregistrements de la fiche
 function inboxToSong(r) {
@@ -6702,6 +6745,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [130, 'Enregistrements sauvages : bouton « 🎵 Dans un set » pour les mettre dans un chant d\'un set.'],
   [128, 'Set › Partager › « Envoyer des enregistrements du set » : plusieurs audios d\'un coup. Boutons des écouteurs Bluetooth pris en charge.'],
   [127, 'Audios enregistrés sur iPad/iPhone : lecture corrigée sur Android (le volume ne baisse plus tout seul).'],
   [126, 'Enregistrement « Musique » : l\'app vérifie que le micro ne baisse pas le volume tout seul. Sur iPhone/iPad : Centre de contrôle › Mode micro › Standard.'],
@@ -6756,7 +6800,7 @@ function helpSheet() {
       <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li>
       <li><b>Mes répétitions</b> (calendrier en haut à droite) : la pastille dorée compte celles des 7 prochains jours. « 📅 Agenda / partager » envoie une ou plusieurs répétitions (cochées) sur WhatsApp, SMS… avec un lien Google Agenda pour chacune.</li>
       <li><b>Importer</b> : fichiers ChordPro, OnSong, partitions NoteWorthy (.nwc, .nwctxt) ou archives .zip, depuis l'onglet Chants ou la fiche d'un chant.</li>
-      <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (bouton 🎙 en haut de chaque page) : lie-le à un chant, à un chant de set en répétition, ou fais-en une note.</li>
+      <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (bouton 🎙 en haut de chaque page) : lie-le à un chant, mets-le dans un chant d'un set (« 🎵 Dans un set »), ou fais-en une note.</li>
       <li><b>Écouter un set</b> : bouton « Écouter » d'un set pour lire les vidéos YouTube des chants dans l'app.</li>
       <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe ; un minuteur affiche la durée.</li>
       <li><b>Écouteurs Bluetooth</b> : si le son devient faible et de mauvaise qualité après un enregistrement (Android), ferme complètement l'app puis rouvre-la : le téléphone était resté en « mode appel ».</li>
