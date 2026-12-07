@@ -137,7 +137,7 @@ async function openNote(n) {
     const c = chip(old.dataset.id, +old.dataset.d || 0, old.dataset.title);
     old.replaceWith(c);
     const a = await getAudio(c.dataset.id);
-    if (a) { urls[c.dataset.id] = URL.createObjectURL(a.blob); memBlob(c.dataset.id, a.blob); }
+    if (a) { const bl = await playableBlob(a); urls[c.dataset.id] = URL.createObjectURL(bl); memBlob(c.dataset.id, bl); }
   }
 }
 function showList() {
@@ -3776,7 +3776,19 @@ function renderRecs(host, parentId, suggest, extra = [], opts = {}) {
 async function loadAudio(id) {
   if (urls[id]) return;
   const a = await getAudio(id);
-  if (a) { urls[id] = URL.createObjectURL(a.blob); memBlob(id, a.blob); }
+  if (a) { const bl = await playableBlob(a); if (!urls[id]) { urls[id] = URL.createObjectURL(bl); memBlob(id, bl); } }
+}
+// Audio en MP4 « en flux » (fragmenté, ex. enregistré sur iPad/iPhone) : réécrit une fois en MP4
+// classique sur l'appareil (même son, sans réencodage). Le lecteur de Chrome sur Android lit parfois
+// mal le format fragmenté (volume qui baisse, durée fausse) ; le format classique est lu partout.
+async function playableBlob(a) {
+  if (!a || !a.blob || a.norm || a.backup || !/mp4|m4a|aac|^$/.test(baseType(a.blob.type) || '')) return a && a.blob;
+  try {
+    const fixed = remuxFmp4(await a.blob.arrayBuffer());
+    const blob = fixed ? new Blob([fixed], { type: 'audio/mp4' }) : a.blob;
+    await putAudio({ ...a, blob, norm: 1 });
+    return blob;
+  } catch (e) { return a.blob; }
 }
 // Renommer / supprimer depuis un lecteur d'une fiche
 function recOp(c, op, title) {
@@ -6635,6 +6647,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [127, 'Audios enregistrés sur iPad/iPhone : lecture corrigée sur Android (le volume ne baisse plus tout seul).'],
   [126, 'Enregistrement « Musique » : l\'app vérifie que le micro ne baisse pas le volume tout seul. Sur iPhone/iPad : Centre de contrôle › Mode micro › Standard.'],
   [124, 'Audios synchronisés sur tous tes appareils : un envoi raté est renvoyé tout seul. État et bouton dans Réglages › Données.'],
   [123, 'Enregistrements envoyés sur WhatsApp : durée et curseur corrects (fichier M4A standard, même qualité).'],
