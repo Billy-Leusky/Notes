@@ -1781,3 +1781,17 @@ body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-sele
 .mrowi em{font-style:normal;font-size:12.5px;color:var(--acc);min-width:30px}
 .sheet .mrowi .mgo{width:auto;height:36px;margin:0;padding:0 12px;border-radius:18px;font-size:13.5px}
 .mhelp{padding-left:18px;font-size:13.5px;color:var(--mute)}.mhelp li{margin:6px 0}
+/* Ableton : transport, partie en cours, fiche séquence */
+.sttr{display:flex;gap:8px;justify-content:center;padding:6px 12px 2px}
+.sttr button{height:40px;padding:0 16px;border-radius:20px;background:rgba(255,255,255,.1);color:#e9dfd0;font-weight:700;font-size:14.5px}
+.sttr button[data-tr="play"]{background:linear-gradient(135deg,#f0d29c,#c9964d);color:#2a1d10}
+.stpills .pill.now{box-shadow:0 0 0 3px #fff,0 0 18px 4px var(--c);transform:scale(1.12);transition:transform .2s,box-shadow .2s}
+.stpills .pill{transition:transform .2s,box-shadow .2s}
+.stmeta .stseq{background:rgba(201,150,77,.18);color:#f0d29c}
+.seqbtn{display:block;width:100%;text-align:left;margin-top:10px;min-height:44px;padding:10px 14px;border-radius:14px;border:1px dashed var(--line);background:transparent;color:var(--mute);font-weight:600;font-size:14.5px}
+.seqbtn.has{border-style:solid;background:var(--card);color:var(--ink)}
+.midish .mcc{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.sheet .midish .mcc button,.midish .mcc button{display:inline-flex;align-items:center;gap:4px;width:auto;height:auto;min-height:34px;margin:0;padding:4px 11px;border-radius:17px;background:var(--fill2);font-size:13px}
+.midish .mcc button small{color:var(--mute);font-size:11px}
+.sheet .mseq{display:block;width:100%;height:auto;min-height:32px;margin:0 0 4px;padding:4px 10px;text-align:left;background:transparent;color:var(--acc);font-size:13px;border-radius:10px}
+.seqsh .chips button.on{background:var(--acc);color:#fff}

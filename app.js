@@ -4033,6 +4033,8 @@ function renderSong(t) {
   renderRecs($('#s-recs'), s.id, songSuggest(s), [officialOf(s.id)], { st: s.struct });
   $('#s-bulk').classList.toggle('hidden', $('#s-recs').querySelectorAll('.rec').length < 2);
   drawCpInfo(s);
+  $('#s-seq').textContent = seqSummary(s) ? '🎛 Séquence : ' + seqSummary(s) : '🎛 + Fiche séquence (Ableton)';
+  $('#s-seq').classList.toggle('has', !!s.abseq);
   drawVideos(s);
   drawPnote('#s-mine', '#s-pnote', s);
   drawSongStats(s); drawVersions(s); songArr.draw(); songFolds(s);
@@ -4495,7 +4497,8 @@ function openStage(set, i = 0) {
   go('stage', { id: set.id, i });
   stageJoin(set);
   keepAwake(true);
-  if (pref('midiOn', '') === '1') midiInit().then(() => midiSendSong(set.id, i)).catch(() => {});
+  stagePart = null;
+  if (pref('midiOn', '') === '1') midiInit().then(() => { midiSendSong(set.id, i); drawMidiTransport(); }).catch(() => {});
   try { const d = document.documentElement; if (d.requestFullscreen && !document.fullscreenElement) d.requestFullscreen().catch(() => {}); } catch (e) {}
 }
 function closeStage() {
@@ -4523,9 +4526,10 @@ function renderStage(t) {
   $('#st-orig').textContent = [sv && 'version ' + (sv.name || ''), it.key && song && song.key && it.key !== song.key ? 'orig. ' + keyLabel(song.key) : ''].filter(Boolean).join(' · ');
   // arrangement : ma ligne (selon mes rôles) et courbe d'intensité
   if (song) { const a = arrOf(song, sv), mine = myRows(song.team, arrRows(song, a)), st0 = itemSt(it); html($('#st-arr'), (mine.length ? `<div class="stmy">${myLineHTML(st0, a, mine)}</div>` : '') + (lvlCurve(st0, a.lvl) ? `<div class="stcurve">${lvlCurve(st0, a.lvl, { h: 64 })}</div>` : '')); } else html($('#st-arr'), '');
-  html($('#st-meta'), [song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join(''));
+  html($('#st-meta'), [song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')
+    + (song && seqSummary(song) ? `<span class="stseq">🎛 ${esc(seqSummary(song))}</span>` : '') + (song && song.abseq && clean(song.abseq.note || '') ? `<span class="stseq">↳ ${esc(song.abseq.note)}</span>` : ''));
   html($('#st-prog'), its.map((x, i) => `<button class="${i < t.i ? 'done' : i === t.i ? 'on' : ''}" data-sti="${i}" type="button" aria-label="${esc(itemTitle(x))}"></button>`).join(''));
-  html($('#st-pills'), pillsHTML(itemSt(it)) || '');
+  html($('#st-pills'), pillsHTML(itemSt(it)) || ''); markStagePart();
   const dg = it.degs || {}, dparts = partsOf(itemSt(it)).filter(p => clean(dg[p] || ''));
   html($('#st-degs'), dparts.map(p => { const nm = degsToNames(dg[p], k); return `<div><span class="pill" style="--c:${partColor(p)}">${esc(p)}</span><span><b>${esc(dg[p])}</b>${nm ? `<small>${esc(nm)}</small>` : ''}</span></div>`; }).join(''));
   $('#st-lead-name').textContent = it.lead ? 'Lead : ' + it.lead : '';
@@ -4606,7 +4610,7 @@ function stageGo(d, abs) {
   const n = itemsOf(t.id).length; if (!n) return;
   const i = Math.max(0, Math.min(n - 1, abs != null ? abs : (t.i || 0) + d));
   if (i === t.i) return;
-  t.i = i; stageScroll(false);
+  t.i = i; stageScroll(false); stagePart = null;
   midiSendSong(t.id, i);
   const m = document.querySelector('.stmain'); m.classList.add('fade');
   setTimeout(() => { render(); m.classList.remove('fade'); m.scrollTop = 0; }, 120);
@@ -4641,10 +4645,11 @@ function stageJoin(set) {
       // repère du leader : affiché tout de suite (sans recalculer l'écran), puis accusé de réception
       .on('broadcast', { event: 'cue' }, ({ payload }) => {
         if (!payload || !payload.c) return;
-        showCue(payload);
+        showCue(payload); midiCue(payload.c);
         try { stageCh.send({ type: 'broadcast', event: 'ack', payload: { id: payload.id, by: user.id } }); } catch (e) {}
       })
       .on('broadcast', { event: 'ack' }, ({ payload }) => { if (payload) cueAck(payload); })
+      .on('broadcast', { event: 'part' }, ({ payload }) => { if (payload && stageFollow) showStagePart(payload.item, payload.k); })
       .on('broadcast', { event: 'pos' }, ({ payload }) => {
         const t = topNav(); if (!t || t.v !== 'stage' || t.id !== set.id || !payload) return;
         leaderSeen = { by: payload.by, at: Date.now() };
@@ -4674,6 +4679,7 @@ function drawCues() {
 }
 function sendCue(k) {
   const c = CUES.find(x => x[0] === k); if (!c || !stageCh) return;
+  midiCue(k);
   const id = uid(), t = topNav();
   cueSent.clear(); cueSent.set(id, { at: performance.now(), acks: new Map(), label: c[2] });
   const m = members.find(x => user && x.user_id === user.id && t && sets.get(t.id) && x.team_id === sets.get(t.id).team);
@@ -5249,6 +5255,31 @@ $('#set-rep').onclick = () => { const s = curSet(); if (s) rehearsal(s); };
 // le dernier) et les enregistrements par partie (I, C1, R…). On peut boucler une partie,
 // un passage A-B, ralentir sans changer la tonalité, et enchaîner les chants.
 $('#st-tune').onclick = () => tunerSheet();
+// ---------- Fiche « séquence » d'un chant (Ableton) ----------
+// Ce que joue la séquence : nom de la scène, clic, pads, décompte, durée, consigne. Visible en mode scène.
+const seqSummary = s => { const q = s && s.abseq; if (!q) return ''; return [clean(q.name || ''), q.click && 'clic', q.pads && 'pads', q.count && 'décompte', q.guide && 'voix guide', clean(q.dur || '')].filter(Boolean).join(' · '); };
+function seqSheet(song, done) {
+  const q = song.abseq || {}, ed = canEdit(song.team);
+  const sh = sheet(`<p>🎛 Séquence — ${esc(clean(song.title || '') || 'Chant')}</p><small>Ce que joue la séquence Ableton pour ce chant (visible par les musiciens en mode scène)</small>
+    <label class="mlab">Nom de la scène / du fichier<input class="fld sqn" placeholder="Ex. Adonaï – Ab – 72" autocomplete="off"></label>
+    <div class="chips sqf">${[['click', 'Clic'], ['pads', 'Pads'], ['count', 'Décompte'], ['guide', 'Voix guide']].map(([k, l]) => `<button type="button" data-f="${k}" class="${q[k] ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="row2"><label class="mlab">Durée<input class="fld sqd" placeholder="4:30" inputmode="numeric" autocomplete="off"></label><label class="mlab">Démarrage<select class="fld sqs"><option value="">—</option><option>Séquence seule</option><option>Avec le groupe</option><option>Après l'intro</option></select></label></div>
+    <label class="mlab">Consigne<input class="fld sqx" placeholder="Ex. pas de clic dans les retours, fin coupée au 2e refrain" autocomplete="off"></label>
+    ${ed ? '<button type="button" class="ok sqok">Enregistrer</button>' + (song.abseq ? '<button type="button" class="alt sqdel">Pas de séquence pour ce chant</button>' : '') : ''}<button class="cancel">${ed ? 'Annuler' : 'Fermer'}</button>`);
+  sh.classList.add('seqsh');
+  const $q = x => sh.querySelector(x), f = { click: !!q.click, pads: !!q.pads, count: !!q.count, guide: !!q.guide };
+  $q('.sqn').value = q.name || ''; $q('.sqd').value = q.dur || ''; $q('.sqs').value = q.start || ''; $q('.sqx').value = q.note || '';
+  sh.querySelectorAll('input,select').forEach(x => { x.disabled = !ed; });
+  $q('.sqf').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b || !ed) return; f[b.dataset.f] = !f[b.dataset.f]; b.classList.toggle('on', f[b.dataset.f]); haptic(); });
+  if (ed) {
+    $q('.sqok').onclick = () => {
+      const v = { name: clean($q('.sqn').value), dur: clean($q('.sqd').value).slice(0, 8), start: $q('.sqs').value, note: clean($q('.sqx').value), ...f };
+      edit('song', song, { abseq: v }); sh.remove(); toast('🎛 Fiche séquence enregistrée'); refreshUI(true); done && done();
+    };
+    if ($q('.sqdel')) $q('.sqdel').onclick = () => { edit('song', song, { abseq: null }); sh.remove(); refreshUI(true); done && done(); };
+  }
+}
+$('#s-seq').onclick = () => { const s = curSong(); if (s) seqSheet(s); };
 // ---------- Ableton Live (MIDI, Chrome sur Mac) ----------
 // Le Mac qui lance les séquences ouvre l'app dans Chrome, en mode scène. Chaque chant du set
 // correspond à une scène Ableton (n° = place dans le set, ou n° choisi) et à une note MIDI
@@ -5286,6 +5317,15 @@ function midiListen() {
     if (st === 0xFC) { MIDI.clk = []; return; }
     if ((st & 0xF0) !== 0x90 || !v || (st & 0x0F) !== midiCh() - 1) return;
     const t = topNav(); if (!t || t.v !== 'stage') return;
+    if (n >= midiPartBase()) { // début d'une partie de la structure (1re = note de départ des parties)
+      const it = itemsOf(t.id)[t.i]; if (!it) return;
+      const pk = n - midiPartBase(); if (pk >= itemSt(it).length) return;
+      showStagePart(it.id, pk);
+      if (stageCh) { try { const r = stageCh.send({ type: 'broadcast', event: 'part', payload: { item: it.id, k: pk, by: user && user.id } }); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+      MIDI.last = 'Reçu d\'Ableton : ' + midiNoteName(n) + ' → partie ' + (pk + 1) + ' (' + secLabel(itemSt(it)[pk]) + ')';
+      const sl = document.querySelector('.midish .mlast'); if (sl) sl.textContent = MIDI.last;
+      return;
+    }
     const its = itemsOf(t.id), k = its.findIndex((it, j) => midiBase() + sceneOf(it, j) - 1 === n);
     if (k < 0 || k === t.i) return;
     MIDI.from = true; stageGo(0, k); MIDI.from = false;
@@ -5299,6 +5339,36 @@ function midiNote(n) {
   const ch = midiCh() - 1;
   try { out.send([0x90 | ch, n, 100]); out.send([0x80 | ch, n, 0], performance.now() + 120); return true; } catch (e) { return false; }
 }
+const midiPartBase = () => Math.max(midiBase() + 1, Math.min(127, +pref('midiPartBase', '96') || 96));
+// Commandes envoyées en CC (valeur 127) : à assigner une fois dans Ableton (Cmd+M)
+const MIDI_CC = { play: 102, stop: 103, stopclips: 104 }, cueCC = k => 105 + Math.max(0, CUES.findIndex(x => x[0] === k));
+function midiCC(cc) {
+  const out = midiPort('out'); if (!out) return false;
+  const ch = midiCh() - 1;
+  try { out.send([0xB0 | ch, cc, 127]); out.send([0xB0 | ch, cc, 0], performance.now() + 80); return true; } catch (e) { return false; }
+}
+function midiCue(k) { if (MIDI.acc && pref('midiOn', '') === '1' && pref('midiCues', '1') === '1' && CUES.some(x => x[0] === k)) midiCC(cueCC(k)); }
+function midiTransport(what) {
+  if (!MIDI.acc || pref('midiOn', '') !== '1') { midiSheet(); return; }
+  if (!midiCC(MIDI_CC[what])) { toast('Aucune sortie MIDI : vérifie le bus IAC du Mac.'); return; }
+  haptic(); toast({ play: '▶ Lecture envoyée à Ableton', stop: '■ Stop envoyé à Ableton', stopclips: '⏹ Clips arrêtés dans Ableton' }[what]);
+}
+// Partie en cours (envoyée par Ableton) : la pastille s'allume chez tous
+let stagePart = null;
+function showStagePart(itemId, k) { stagePart = { item: itemId, k, at: Date.now() }; markStagePart(); }
+function markStagePart() {
+  const t = topNav(); if (!t || t.v !== 'stage') return;
+  const it = itemsOf(t.id)[t.i], on = stagePart && it && stagePart.item === it.id;
+  $('#st-pills').querySelectorAll('.pill').forEach(p => p.classList.toggle('now', !!on && +p.dataset.i === stagePart.k));
+  const cur = on && $('#st-pills').querySelector('.pill.now');
+  if (cur) try { cur.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); } catch (e) {}
+}
+// Transport Ableton dans le mode scène (sur le Mac relié)
+function drawMidiTransport() {
+  const on = !!(MIDI.acc && pref('midiOn', '') === '1');
+  $('#st-tr').classList.toggle('hidden', !on);
+}
+$('#st-tr').addEventListener('click', e => { const b = e.target.closest('[data-tr]'); if (b) midiTransport(b.dataset.tr); });
 function midiSendSong(setId, i) {
   if (MIDI.from || !MIDI.acc || pref('midiOn', '') !== '1' || pref('midiSend', '1') !== '1') return;
   const it = itemsOf(setId)[i]; if (it) midiNote(midiBase() + sceneOf(it, i) - 1);
@@ -5315,6 +5385,10 @@ async function midiSheet() {
     <div class="row2"><label class="mlab">Canal<select class="fld mch">${Array.from({ length: 16 }, (_, k) => `<option value="${k + 1}">${k + 1}</option>`).join('')}</select></label><label class="mlab">Scène 1 =<select class="fld mbase">${Array.from({ length: 97 }, (_, k) => `<option value="${k + 24}">${midiNoteName(k + 24)} (${k + 24})</option>`).join('')}</select></label></div>
     <label class="rhauto"><input type="checkbox" class="msend"> Changer de chant lance la scène dans Ableton</label>
     <label class="rhauto"><input type="checkbox" class="mfol"> Suivre Ableton (un clip MIDI au début de chaque scène fait passer au bon chant)</label>
+    <label class="rhauto"><input type="checkbox" class="mcues"> Envoyer aussi les repères du leader à Ableton (« Encore le refrain »…)</label>
+    <div class="row2"><label class="mlab">Partie 1 de la structure =<select class="fld mpbase"></select></label></div>
+    <small>Commandes à assigner dans Ableton (Cmd+M, clique la commande dans Ableton, puis touche le bouton ici)</small>
+    <div class="mcc">${[['play', '▶ Lecture'], ['stop', '■ Stop'], ['stopclips', '⏹ Arrêter les clips']].map(([k, l]) => `<button type="button" data-cc="${MIDI_CC[k]}">${l} <small>CC ${MIDI_CC[k]}</small></button>`).join('')}${CUES.map(([k, ic, l]) => `<button type="button" data-cc="${cueCC(k)}">${ic} ${esc(l)} <small>CC ${cueCC(k)}</small></button>`).join('')}</div>
     <small class="mtempo"></small><small class="mlast"></small>
     ${set ? '<small>Chants du set → scène Ableton (touche « Envoyer » en mode MIDI Map d\'Ableton pour assigner)</small><div class="mlist"></div>' : ''}
     <details class="hdet"><summary>Préparer le Mac et Ableton (une seule fois)</summary><ol class="mhelp">
@@ -5322,27 +5396,35 @@ async function midiSheet() {
       <li>Ableton › Réglages › Link, Tempo et MIDI : pour « IAC Bus 1 », en entrée active <b>Piste</b> et <b>Télécommande</b> ; en sortie active <b>Piste</b> (et <b>Sync</b> pour envoyer le tempo à l'app).</li>
       <li>App → Ableton : dans Ableton, Cmd+M (MIDI Map), clique sur le bouton de lancement d'une scène, puis touche « Envoyer » du chant ici. Recommence pour chaque scène, puis Cmd+M.</li>
       <li>Ableton → app : crée une piste MIDI sortant vers « IAC Bus 1 », canal ${'<span class="mchn"></span>'} ; dans chaque scène, un petit clip avec la note indiquée ici au tout début.</li>
+      <li>Lecture, Stop et repères : en mode MIDI Map, clique le bouton Lecture d'Ableton (ou un clip, un repère…), puis touche la commande correspondante ici.</li>
+      <li>Partie en cours : dans chaque scène, ajoute sur la piste MIDI une note au début de chaque partie de la structure (partie 1 = la note indiquée, partie 2 = la suivante…). La pastille s'allume chez tous les musiciens.</li>
       <li>Pour que les musiciens suivent sur leurs appareils : sur ce Mac, touche « Diriger » en mode scène. Si la personne n\'est pas responsable, un responsable l\'autorise dans Membres › sa fiche › « Peut diriger le mode scène ».</li></ol></details></div>
     <button class="cancel">Fermer</button>`);
   sh.classList.add('midish');
   const $m = q => sh.querySelector(q);
   $m('.mon').checked = pref('midiOn', '') === '1'; $m('.msend').checked = pref('midiSend', '1') === '1'; $m('.mfol').checked = pref('midiFollow', '1') === '1';
   $m('.mch').value = midiCh(); $m('.mbase').value = midiBase();
+  $m('.mcues').checked = pref('midiCues', '1') === '1';
+  $m('.mcues').onchange = e => setPref('midiCues', e.target.checked ? '1' : '0');
+  const drawPb = () => { html($m('.mpbase'), Array.from({ length: 128 - midiBase() - 1 }, (_, k) => k + midiBase() + 1).map(n => `<option value="${n}">${midiNoteName(n)} (${n})</option>`).join('')); $m('.mpbase').value = midiPartBase(); };
+  drawPb();
+  $m('.mpbase').onchange = e => setPref('midiPartBase', e.target.value);
+  sh.querySelector('.mcc').addEventListener('click', e => { const b = e.target.closest('[data-cc]'); if (!b) return; if (!MIDI.acc) { toast('Active d\'abord « Relier le mode scène à Ableton ».'); return; } toast(midiCC(+b.dataset.cc) ? 'Envoyé : CC ' + b.dataset.cc + ' (canal ' + midiCh() + ')' : 'Aucune sortie MIDI : active le bus IAC du Mac.'); });
   const draw = sh.__draw = () => {
-    const on = $m('.mon').checked; $m('.mbody').classList.toggle('off', !on);
+    const on = $m('.mon').checked; $m('.mbody').classList.toggle('off', !on); drawMidiTransport();
     $m('.mchn').textContent = midiCh();
     if (MIDI.acc) {
       const op = midiPort('out'), ip = midiPort('in'), opts = (l, cur) => [...l.values()].map(p => `<option${cur && p.id === cur.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('') || '<option value="">Aucun port MIDI</option>';
       html($m('.mout'), opts(MIDI.acc.outputs, op)); html($m('.min'), opts(MIDI.acc.inputs, ip));
     }
-    if (set) html($m('.mlist'), itemsOf(set.id).map((it, k) => { const sc = sceneOf(it, k); return `<div class="mrowi" data-it="${esc(it.id)}"><b>${k + 1}. ${esc(itemTitle(it))}</b><label>Scène <input type="number" class="fld mabl" min="1" max="96" value="${sc}"${canEdit(it.team) ? '' : ' disabled'}></label><em>${midiNoteName(midiBase() + sc - 1)}</em><button type="button" class="mgo">Envoyer</button></div>`; }).join(''));
+    if (set) html($m('.mlist'), itemsOf(set.id).map((it, k) => { const sc = sceneOf(it, k); return `<div class="mrowi" data-it="${esc(it.id)}"><b>${k + 1}. ${esc(itemTitle(it))}</b><label>Scène <input type="number" class="fld mabl" min="1" max="96" value="${sc}"${canEdit(it.team) ? '' : ' disabled'}></label><em>${midiNoteName(midiBase() + sc - 1)}</em><button type="button" class="mgo">Envoyer</button></div>${songs.get(it.songId) ? `<button type="button" class="mseq" data-song="${esc(it.songId)}">🎛 ${esc(seqSummary(songs.get(it.songId)) || '+ Fiche séquence')}</button>` : ''}`; }).join(''));
   };
   const start = () => midiInit().then(draw).catch(() => { toast('MIDI refusé : autorise-le dans Chrome (icône à gauche de l\'adresse).'); $m('.mon').checked = false; setPref('midiOn', ''); draw(); });
   $m('.mon').onchange = e => { setPref('midiOn', e.target.checked ? '1' : ''); if (e.target.checked) start(); else draw(); };
   $m('.msend').onchange = e => setPref('midiSend', e.target.checked ? '1' : '0');
   $m('.mfol').onchange = e => { setPref('midiFollow', e.target.checked ? '1' : '0'); midiListen(); };
   $m('.mch').onchange = e => { setPref('midiCh', e.target.value); draw(); };
-  $m('.mbase').onchange = e => { setPref('midiBase', e.target.value); draw(); };
+  $m('.mbase').onchange = e => { setPref('midiBase', e.target.value); draw(); drawPb(); };
   $m('.mout').onchange = e => setPref('midiOutName', e.target.value);
   $m('.min').onchange = e => { setPref('midiInName', e.target.value); midiListen(); };
   sh.addEventListener('change', e => {
@@ -5351,6 +5433,7 @@ async function midiSheet() {
     const v = parseInt(e.target.value, 10); edit('item', it, { abl: v > 0 && v !== k + 1 ? v : null }); draw();
   });
   sh.addEventListener('click', e => {
+    const sq = e.target.closest('.mseq'); if (sq) { const sg = songs.get(sq.dataset.song); if (sg) seqSheet(sg, draw); return; }
     const b = e.target.closest('.mgo'); if (!b) return;
     const it = items.get(b.closest('.mrowi').dataset.it), k = itemsOf(set.id).indexOf(it), n = midiBase() + sceneOf(it, k) - 1;
     if (!MIDI.acc) { toast('Active d\'abord « Relier le mode scène à Ableton ».'); return; }
@@ -7022,6 +7105,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [135, 'Ableton : Lecture / Stop depuis le mode scène, repères du leader envoyés à Ableton, partie en cours allumée chez tous les musiciens, et fiche « séquence » par chant (clic, pads, durée, consigne).'],
   [134, 'Membres : un responsable peut autoriser un musicien à diriger le mode scène (fiche du membre › « Peut diriger le mode scène »), par exemple la personne qui lance les séquences sur Ableton.'],
   [133, 'Ableton Live : sur le Mac qui lance les séquences (app ouverte dans Chrome), le bouton « Ableton » du mode scène relie les chants aux scènes Ableton, dans les deux sens, et affiche le tempo d\'Ableton.'],
   [132, 'Accordeur intégré (Réglages, répétition, scène 🎚). Répétition : changer l\'ordre des chants (⇅) et pense-bête de fin de répétition (📝). Repères 📍 dans les audios. À l\'ouverture : « Reprendre là où j\'en étais ».'],
@@ -7112,6 +7196,7 @@ function helpSheet() {
       <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basse, ukulélé ou chromatique, La = 440 Hz réglable.</li>
       <li><b>Répétition</b> : « ⇅ Ordre » pour déplacer les chants en glissant ; « 📝 Pense-bête » pour noter ce qu'il faut retravailler (proposé aussi en fin de répétition, retrouvé sur la page du set).</li>
       <li><b>Ableton Live</b> : sur le Mac des séquences, ouvre l'app dans Chrome, mode scène › « Ableton ». Changer de chant lance la scène dans Ableton, et un clip MIDI dans Ableton fait changer de chant ; touche « Diriger » pour que tous les musiciens suivent (il faut être responsable, ou autorisé dans Membres › fiche du membre). Le guide pas à pas est dans la fenêtre.</li>
+      <li><b>Séquences</b> : sur la fiche d'un chant, « 🎛 Fiche séquence » note ce que joue Ableton (clic, pads, décompte, durée, consigne) ; c'est affiché en mode scène. Sur le Mac relié : boutons Lecture / Stop, repères envoyés à Ableton, et la partie en cours s'allume chez tous les musiciens.</li>
       <li><b>Repères 📍</b> : dans « Travailler » (⇄ sur un enregistrement) ou le lecteur de répétition, « Repère ici » marque un moment (Refrain, Solo…) ; touche-le pour y revenir, appui long pour le renommer ou le supprimer.</li>
       <li><b>Recherche</b> : les chants dont le titre correspond passent avant ceux trouvés dans les paroles.</li>
       <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li>
