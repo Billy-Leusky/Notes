@@ -374,3 +374,16 @@ create table if not exists public.cal_tokens (
 alter table public.cal_tokens enable row level security;
 -- (voir la migration « calendar_subscription » : fonctions my_cal_token(p_reset) pour l'app,
 --  et cal_feed_rows(p_token), réservée au serveur, qui liste les répétitions du compte)
+
+-- Membres autorisés à diriger le mode scène (choisis par un responsable)
+alter table public.team_members add column if not exists can_lead boolean not null default false;
+create or replace function public.set_member_lead(p_team uuid, p_user uuid, p_on boolean)
+returns void language plpgsql security definer set search_path to ''
+as $$
+begin
+  if not (p_team in (select private.my_admin_team_ids())) then raise exception 'reserve_responsable'; end if;
+  update public.team_members set can_lead = coalesce(p_on, false) where team_id = p_team and user_id = p_user;
+  if not found then raise exception 'membre_introuvable'; end if;
+end $$;
+revoke all on function public.set_member_lead(uuid, uuid, boolean) from public, anon;
+grant execute on function public.set_member_lead(uuid, uuid, boolean) to authenticated;

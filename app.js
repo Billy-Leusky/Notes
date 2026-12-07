@@ -2515,7 +2515,7 @@ const memberName = (team, id) => { const m = members.find(x => x.team_id === tea
 async function loadTeams(membership) {
   if (!sb || !user) return;
   const [{ data: ms, error: e1 }, { data: ts, error: e2 }] = await Promise.all([
-    sb.from('team_members').select('team_id,user_id,role,name,joined_at,tags'), sb.from('teams').select('id,name,code')]);
+    sb.from('team_members').select('team_id,user_id,role,name,joined_at,tags,can_lead'), sb.from('teams').select('id,name,code')]);
   if (e1 || e2) { console.warn('équipes', e1 || e2); return; }
   const had = teams.map(t => t.id).sort().join();
   // administrateur de l'app : il voit toutes les équipes, comme responsable (sup = sans en être membre)
@@ -2991,7 +2991,7 @@ function renderMembers() {
   const since = d => d ? new Date(d).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : '';
   const hue = id => AVC[[...String(id)].reduce((n, c) => n + c.charCodeAt(0), 0) % AVC.length];
   html($('#grid'), `<div class="memhead"><div><b>${esc(t.name)}</b><small>Code d'invitation : <span class="code">${esc(t.code)}</span></small></div><button type="button" class="ok memshare">Inviter</button>${t.role === 'admin' ? '<button type="button" class="alt memmanage">Gérer</button>' : ''}</div>${t.role === 'admin' ? '<button type="button" class="memstats"><span>📊</span><b>Statistiques de l\'équipe</b><small>Enregistrements, chants à compléter, prochains sets</small><i>›</i></button>' : ''}`
-    + (list.length ? list.map(m => { const n = recN(m.user_id); return `<button type="button" class="memc" data-u="${esc(m.user_id)}"><span class="av" style="--c:${hue(m.user_id)}">${esc(initials(m.name))}</span><span class="mi"><b>${esc(m.name || 'Sans nom')}${user && m.user_id === user.id ? ' <i>(toi)</i>' : ''}</b>${(m.tags || []).length ? '<span class="rtags">' + m.tags.map(x => `<em style="--c:${roleColor(x)}">${esc(x)}</em>`).join('') + '</span>' : ''}<small>${[since(m.joined_at) && 'depuis ' + since(m.joined_at), n && n + ' enregistrement' + (n > 1 ? 's' : '')].filter(Boolean).join(' · ')}</small></span><span class="rb${m.role === 'admin' ? ' adm' : ''}">${m.role === 'admin' ? 'Responsable' : 'Musicien'}</span></button>`; }).join('')
+    + (list.length ? list.map(m => { const n = recN(m.user_id); return `<button type="button" class="memc" data-u="${esc(m.user_id)}"><span class="av" style="--c:${hue(m.user_id)}">${esc(initials(m.name))}</span><span class="mi"><b>${esc(m.name || 'Sans nom')}${user && m.user_id === user.id ? ' <i>(toi)</i>' : ''}</b>${(m.tags || []).length ? '<span class="rtags">' + m.tags.map(x => `<em style="--c:${roleColor(x)}">${esc(x)}</em>`).join('') + '</span>' : ''}<small>${[m.can_lead && m.role !== 'admin' && '🎛 dirige le mode scène', since(m.joined_at) && 'depuis ' + since(m.joined_at), n && n + ' enregistrement' + (n > 1 ? 's' : '')].filter(Boolean).join(' · ')}</small></span><span class="rb${m.role === 'admin' ? ' adm' : ''}">${m.role === 'admin' ? 'Responsable' : 'Musicien'}</span></button>`; }).join('')
       : emptyHTML(q ? 'search' : 'members', q ? 'Aucun membre trouvé' : 'Aucun membre.'))
     + (t.sup ? '<p class="memsup">Tu vois cette équipe en tant qu\'administrateur de l\'app (tu n\'en es pas membre).</p>' : ''));
 }
@@ -3318,6 +3318,7 @@ function memberSheet(teamId, uid) {
   let tags = [...(m.tags || [])];
   const sh = sheet('<p></p><small class="mrole"></small><small>Rôles dans l\'équipe</small><div class="rtags big"></div>'
     + (can ? '<small>Touche un rôle pour l\'ajouter ou le retirer</small><div class="chips rolechips"></div><div class="row2 radd"><input class="fld rnew" maxlength="24" placeholder="Autre rôle…" autocomplete="off" enterkeyhint="done"><button type="button" class="alt raddb">Ajouter</button></div><button class="ok rsave">Enregistrer</button>' : '')
+    + (t.role === 'admin' && m.role !== 'admin' ? '<label class="rhauto mlead"><input type="checkbox" class="mleadc"> Peut diriger le mode scène <small>(fait défiler les chants pour tous et envoie les repères ; utile pour la personne qui lance les séquences)</small></label>' : '')
     + (t.role === 'admin' ? '<button class="alt rmanage">Gérer l\'équipe (rôle, retirer…)</button>' : '') + '<button class="cancel">' + (can ? 'Annuler' : 'Fermer') + '</button>');
   sh.querySelector('p').textContent = (m.name || 'Sans nom') + (me ? ' (toi)' : '');
   sh.querySelector('.mrole').textContent = (m.role === 'admin' ? 'Responsable' : 'Musicien') + ' · ' + t.name;
@@ -3328,6 +3329,15 @@ function memberSheet(teamId, uid) {
   const toggle = r => { const i = tags.findIndex(x => x.toLowerCase() === r.toLowerCase()); if (i >= 0) tags.splice(i, 1); else if (tags.length < 12) tags.push(r); else toast('12 rôles maximum.'); haptic(); draw(); };
   const addNew = () => { const inp = sh.querySelector('.rnew'), v = clean(inp.value).slice(0, 24); if (!v) return; if (!tags.some(x => x.toLowerCase() === v.toLowerCase())) toggle(v); inp.value = ''; };
   draw();
+  const lc = sh.querySelector('.mleadc');
+  if (lc) { lc.checked = !!m.can_lead; lc.onchange = async () => {
+    lc.disabled = true;
+    const { error } = await sb.rpc('set_member_lead', { p_team: teamId, p_user: uid, p_on: lc.checked });
+    lc.disabled = false;
+    if (error) { lc.checked = !lc.checked; toast('Erreur : ' + errText(error)); return; }
+    m.can_lead = lc.checked; setPref('teams', JSON.stringify({ teams, members })); renderTab(); haptic();
+    toast(lc.checked ? '🎛 ' + (m.name || 'Ce membre') + ' peut diriger le mode scène' : (m.name || 'Ce membre') + ' ne dirige plus');
+  }; }
   if (can) sh.querySelector('.rnew').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addNew(); } });
   sh.addEventListener('click', async e => {
     const rm = e.target.closest('[data-rm]'); if (rm) { toggle(rm.dataset.rm); return; }
@@ -4528,7 +4538,7 @@ function renderStage(t) {
   stageTimerTick();
   drawStageCp(set, it, song);
   const team = !!(set.team && user && stageCh);
-  $('#st-lead').classList.toggle('hidden', !(team && canEdit(set.team)));
+  $('#st-lead').classList.toggle('hidden', !(team && canLead(set)));
   $('#st-lead').classList.toggle('on', stageLead);
   drawCues();
   $('#st-lead').textContent = stageLead ? 'Je dirige ✓' : 'Diriger';
@@ -4620,6 +4630,8 @@ document.addEventListener('keydown', e => {
   else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); stageGo(-1); }
   else if (e.key === 'Escape') goBack();
 });
+// Peut diriger le mode scène : les responsables, et les membres choisis par un responsable
+const canLead = set => !!(set && set.team && user && (canEdit(set.team) || (members || []).some(m => m.team_id === set.team && m.user_id === user.id && m.can_lead)));
 // Diriger / suivre (diffusion en temps réel entre les membres de l'équipe en mode scène)
 function stageJoin(set) {
   stageLeave();
@@ -5310,7 +5322,7 @@ async function midiSheet() {
       <li>Ableton › Réglages › Link, Tempo et MIDI : pour « IAC Bus 1 », en entrée active <b>Piste</b> et <b>Télécommande</b> ; en sortie active <b>Piste</b> (et <b>Sync</b> pour envoyer le tempo à l'app).</li>
       <li>App → Ableton : dans Ableton, Cmd+M (MIDI Map), clique sur le bouton de lancement d'une scène, puis touche « Envoyer » du chant ici. Recommence pour chaque scène, puis Cmd+M.</li>
       <li>Ableton → app : crée une piste MIDI sortant vers « IAC Bus 1 », canal ${'<span class="mchn"></span>'} ; dans chaque scène, un petit clip avec la note indiquée ici au tout début.</li>
-      <li>Pour que les musiciens suivent sur leurs appareils : sur ce Mac, touche « Diriger » en mode scène.</li></ol></details></div>
+      <li>Pour que les musiciens suivent sur leurs appareils : sur ce Mac, touche « Diriger » en mode scène. Si la personne n\'est pas responsable, un responsable l\'autorise dans Membres › sa fiche › « Peut diriger le mode scène ».</li></ol></details></div>
     <button class="cancel">Fermer</button>`);
   sh.classList.add('midish');
   const $m = q => sh.querySelector(q);
@@ -7010,6 +7022,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [134, 'Membres : un responsable peut autoriser un musicien à diriger le mode scène (fiche du membre › « Peut diriger le mode scène »), par exemple la personne qui lance les séquences sur Ableton.'],
   [133, 'Ableton Live : sur le Mac qui lance les séquences (app ouverte dans Chrome), le bouton « Ableton » du mode scène relie les chants aux scènes Ableton, dans les deux sens, et affiche le tempo d\'Ableton.'],
   [132, 'Accordeur intégré (Réglages, répétition, scène 🎚). Répétition : changer l\'ordre des chants (⇅) et pense-bête de fin de répétition (📝). Repères 📍 dans les audios. À l\'ouverture : « Reprendre là où j\'en étais ».'],
   [130, 'Enregistrements sauvages : bouton « 🎵 Dans un set » pour les mettre dans un chant d\'un set.'],
@@ -7098,7 +7111,7 @@ function helpSheet() {
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
       <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basse, ukulélé ou chromatique, La = 440 Hz réglable.</li>
       <li><b>Répétition</b> : « ⇅ Ordre » pour déplacer les chants en glissant ; « 📝 Pense-bête » pour noter ce qu'il faut retravailler (proposé aussi en fin de répétition, retrouvé sur la page du set).</li>
-      <li><b>Ableton Live</b> : sur le Mac des séquences, ouvre l'app dans Chrome, mode scène › « Ableton ». Changer de chant lance la scène dans Ableton, et un clip MIDI dans Ableton fait changer de chant ; touche « Diriger » pour que tous les musiciens suivent. Le guide pas à pas est dans la fenêtre.</li>
+      <li><b>Ableton Live</b> : sur le Mac des séquences, ouvre l'app dans Chrome, mode scène › « Ableton ». Changer de chant lance la scène dans Ableton, et un clip MIDI dans Ableton fait changer de chant ; touche « Diriger » pour que tous les musiciens suivent (il faut être responsable, ou autorisé dans Membres › fiche du membre). Le guide pas à pas est dans la fenêtre.</li>
       <li><b>Repères 📍</b> : dans « Travailler » (⇄ sur un enregistrement) ou le lecteur de répétition, « Repère ici » marque un moment (Refrain, Solo…) ; touche-le pour y revenir, appui long pour le renommer ou le supprimer.</li>
       <li><b>Recherche</b> : les chants dont le titre correspond passent avant ceux trouvés dans les paroles.</li>
       <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li>
