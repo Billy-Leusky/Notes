@@ -387,3 +387,28 @@ begin
 end $$;
 revoke all on function public.set_member_lead(uuid, uuid, boolean) from public, anon;
 grant execute on function public.set_member_lead(uuid, uuid, boolean) to authenticated;
+
+-- Rappels (notifications push) : abonnements par appareil, journal anti-doublon, rendez-vous à rappeler.
+-- Clés VAPID et clé d'appel programmé rangées dans le Vault (push_vapid_public, push_vapid_private,
+-- push_cron_key) : jamais dans ce fichier. Fonction d'envoi : supabase/functions/push (verify_jwt = false).
+create extension if not exists pg_net;
+create extension if not exists pg_cron;
+create table if not exists public.push_subs (
+  endpoint text primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  p256dh text not null, auth text not null, tz text not null default 'Europe/Paris',
+  want_reh boolean not null default true, want_set boolean not null default true,
+  created_at timestamptz not null default now()
+);
+alter table public.push_subs enable row level security;
+create policy "mes abonnements (lire)" on public.push_subs for select to authenticated using (user_id = (select auth.uid()));
+create policy "mes abonnements (ajouter)" on public.push_subs for insert to authenticated with check (user_id = (select auth.uid()));
+create policy "mes abonnements (modifier)" on public.push_subs for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy "mes abonnements (retirer)" on public.push_subs for delete to authenticated using (user_id = (select auth.uid()));
+create table if not exists public.push_log (user_id uuid not null, doc_id text not null, slot text not null, sent_at timestamptz not null default now(), primary key (user_id, doc_id, slot));
+alter table public.push_log enable row level security;
+-- push_due_rows() et push_keys() : voir la migration « push_reminders » / « push_keys_fn » (service_role seulement).
+-- Envoi toutes les 15 minutes :
+-- select cron.schedule('push-rappels', '*/15 * * * *', $$ select net.http_post(url := '<URL du projet>/functions/v1/push',
+--   headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-key', (select decrypted_secret from vault.decrypted_secrets where name = 'push_cron_key')),
+--   body := '{}'::jsonb, timeout_milliseconds := 30000); $$);

@@ -2135,7 +2135,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
-    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
+    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels</b><small>Notifications la veille et le jour des répétitions et des sets</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
   if (user && isAdmin && s.querySelector('.adminbtn')) { const ab = s.querySelector('.adminbtn'); ab.classList.remove('hidden'); ab.onclick = () => { s.remove(); adminSheet(); }; }
@@ -2165,7 +2165,7 @@ function cloudSheet() {
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
-    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, tuner: tunerSheet })[b.dataset.nav](); return; }
+    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, tuner: tunerSheet, notif: notifSheet })[b.dataset.nav](); return; }
     if (b.classList.contains('forgot')) { forgotPassword(s.querySelector('.em').value.trim()); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
@@ -7105,6 +7105,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [136, 'Rappels : Réglages › Rappels pour recevoir une notification la veille et le jour de chaque répétition et de chaque set (sur iPhone/iPad, l\'app doit être ajoutée à l\'écran d\'accueil).'],
   [135, 'Ableton : Lecture / Stop depuis le mode scène, repères du leader envoyés à Ableton, partie en cours allumée chez tous les musiciens, et fiche « séquence » par chant (clic, pads, durée, consigne).'],
   [134, 'Membres : un responsable peut autoriser un musicien à diriger le mode scène (fiche du membre › « Peut diriger le mode scène »), par exemple la personne qui lance les séquences sur Ableton.'],
   [133, 'Ableton Live : sur le Mac qui lance les séquences (app ouverte dans Chrome), le bouton « Ableton » du mode scène relie les chants aux scènes Ableton, dans les deux sens, et affiche le tempo d\'Ableton.'],
@@ -7129,6 +7130,76 @@ const NEWS = [
   [102, 'Mes répétitions (calendrier en haut à droite), à partager sur WhatsApp avec un lien Google Agenda.'],
   [101, 'Import des partitions NoteWorthy (.nwc).']
 ];
+// ---------- Rappels (notifications) ----------
+// L'appareil s'abonne (clé publique ci-dessous) ; le serveur envoie la veille à 19h et le jour même
+// (2 h avant, ou 8h) un rappel des répétitions et des sets de mes équipes. Rien la nuit.
+const VAPID_PUB = 'BOd6EaH68k7GX9pwBy0G38aH0tTF2J_ktaVfAqXSTH9-wBIFZ3RMxIRlXUzwH-2nAC6rsVkus7xjTFDoCi04mEA';
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const b64u = s => { const b = atob((s + '==='.slice((s.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function pushSub() { try { const r = await navigator.serviceWorker.ready; return await r.pushManager.getSubscription(); } catch (e) { return null; } }
+async function pushSave(sub, f) {
+  const j = sub.toJSON(), tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris');
+  const row = { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, tz, want_reh: f.reh, want_set: f.set };
+  const { error } = await sb.from('push_subs').upsert(row, { onConflict: 'endpoint' });
+  return error;
+}
+async function notifSheet() {
+  const sh = sheet(`<p>🔔 Rappels</p><small class="calsum nfst"></small>
+    <label class="rhauto"><input type="checkbox" class="nfreh"> Répétitions (personnelles et de mes équipes)</label>
+    <label class="rhauto"><input type="checkbox" class="nfset"> Sets (cultes, concerts…)</label>
+    <small class="nfwhen">La veille à 19h, puis le jour même 2 h avant (ou à 8h s'il n'y a pas d'heure). Pas de rappel si tu as répondu « absent », ni la nuit.</small>
+    <button type="button" class="ok nfon">Activer les rappels sur cet appareil</button><button type="button" class="alt nftest hidden">Envoyer une notification de test</button><button type="button" class="alt nfoff hidden">Couper les rappels sur cet appareil</button><button class="cancel">Fermer</button>`);
+  sh.classList.add('notifsh');
+  const $n = q => sh.querySelector(q);
+  $n('.nfreh').checked = pref('nfReh', '1') === '1'; $n('.nfset').checked = pref('nfSet', '1') === '1';
+  const f = () => ({ reh: $n('.nfreh').checked, set: $n('.nfset').checked });
+  const say = t => { $n('.nfst').innerHTML = t; };
+  const draw = async () => {
+    const sub = pushOk() ? await pushSub() : null, on = !!(sub && Notification.permission === 'granted');
+    $n('.nfon').classList.toggle('hidden', on); $n('.nftest').classList.toggle('hidden', !on); $n('.nfoff').classList.toggle('hidden', !on);
+    if (!user) { say('Connecte-toi (Réglages › Compte) pour recevoir les rappels.'); $n('.nfon').disabled = true; return; }
+    if (!pushOk()) { say(isIOS() && !standalone() ? 'Sur iPhone et iPad, ajoute d\'abord l\'app à l\'écran d\'accueil : bouton Partager › « Sur l\'écran d\'accueil », puis ouvre-la depuis son icône et reviens ici.' : 'Ce navigateur ne permet pas les notifications. Utilise Chrome (Android, ordinateur) ou l\'app ajoutée à l\'écran d\'accueil (iPhone, iPad).'); $n('.nfon').disabled = true; return; }
+    if (Notification.permission === 'denied') { say('Les notifications sont bloquées pour l\'app. Autorise-les dans les réglages du téléphone (Notifications › Sets & Notes) ou du navigateur, puis reviens ici.'); return; }
+    say(on ? '✓ Rappels actifs sur cet appareil.' : 'Les rappels arrivent même quand l\'app est fermée.');
+  };
+  $n('.nfon').onclick = async () => {
+    const b = $n('.nfon'); b.disabled = true;
+    try {
+      const p = await Notification.requestPermission();
+      if (p !== 'granted') { b.disabled = false; draw(); return; }
+      const r = await navigator.serviceWorker.ready;
+      const sub = (await r.pushManager.getSubscription()) || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUB) });
+      const err = await pushSave(sub, f());
+      if (err) { toast('Erreur : ' + errText(err)); b.disabled = false; return; }
+      setPref('nfOn', '1'); haptic(); toast('🔔 Rappels activés'); draw();
+      sb.functions.invoke('push', { body: { test: true } }).catch(() => {});
+    } catch (e) { toast('Activation impossible sur cet appareil.'); b.disabled = false; }
+  };
+  $n('.nftest').onclick = async () => {
+    const { data, error } = await sb.functions.invoke('push', { body: { test: true } });
+    toast(error ? 'Envoi impossible : ' + errText(error) : data && data.sent ? 'Notification envoyée' : 'Aucun appareil abonné : touche « Activer ».');
+  };
+  $n('.nfoff').onclick = async () => {
+    const sub = await pushSub();
+    if (sub) { await sb.from('push_subs').delete().eq('endpoint', sub.endpoint); try { await sub.unsubscribe(); } catch (e) {} }
+    setPref('nfOn', ''); toast('Rappels coupés sur cet appareil'); draw();
+  };
+  const savePrefs = async () => { setPref('nfReh', $n('.nfreh').checked ? '1' : '0'); setPref('nfSet', $n('.nfset').checked ? '1' : '0'); const sub = await pushSub(); if (sub && user) pushSave(sub, f()); };
+  $n('.nfreh').onchange = savePrefs; $n('.nfset').onchange = savePrefs;
+  draw();
+}
+// Abonnement remis à jour à chaque ouverture (fuseau, appareil réabonné par le navigateur)
+async function pushRefresh() { if (!user || !sb || pref('nfOn', '') !== '1' || !pushOk() || Notification.permission !== 'granted') return; const sub = await pushSub(); if (sub) pushSave(sub, { reh: pref('nfReh', '1') === '1', set: pref('nfSet', '1') === '1' }); }
+// Toucher une notification : ouvre le set, ou Mes répétitions
+function openFromNotif(o) {
+  const m = /^(set|reh):(.+)$/.exec(o || ''); if (!m) return;
+  if (m[1] === 'set' && sets.get(m[2])) { document.querySelectorAll('.sheet').forEach(x => x.remove()); nav = []; tab = 'sets'; setPref('tab', tab); go('set', { id: m[2] }); }
+  else if (m[1] === 'reh') { document.querySelectorAll('.sheet').forEach(x => x.remove()); rehSheet(); }
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open') openFromNotif(e.data.open); });
+addEventListener('hashchange', () => { const o = (location.hash.match(/ouvrir=([^&]+)/) || [])[1]; if (!o) return; try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} openFromNotif(decodeURIComponent(o)); });
 // ---------- « Reprendre là où j'en étais » ----------
 // L'app retient le dernier set, chant ou note ouvert ; à la réouverture, une pastille propose d'y revenir.
 function rememberPlace(p) { try { if (!p || roToken) return; p.at = Date.now(); setPref('lastPlace', JSON.stringify(p)); } catch (e) {} }
@@ -7193,6 +7264,7 @@ function helpSheet() {
       <li><b>Bouton retour</b> du téléphone : il ferme la fenêtre ou revient en arrière ; sur l'accueil, appuie deux fois pour quitter l'app.</li>
       <li><b>Appui long</b> sur une pastille, un chant ou un enregistrement dans une note pour le déplacer.</li>
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
+      <li><b>Rappels</b> : Réglages › Rappels. Une notification la veille à 19h et le jour même (2 h avant) pour les répétitions et les sets. Sur iPhone et iPad, ajoute d'abord l'app à l'écran d'accueil (Partager › Sur l'écran d'accueil).</li>
       <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basse, ukulélé ou chromatique, La = 440 Hz réglable.</li>
       <li><b>Répétition</b> : « ⇅ Ordre » pour déplacer les chants en glissant ; « 📝 Pense-bête » pour noter ce qu'il faut retravailler (proposé aussi en fin de répétition, retrouvé sur la page du set).</li>
       <li><b>Ableton Live</b> : sur le Mac des séquences, ouvre l'app dans Chrome, mode scène › « Ableton ». Changer de chant lance la scène dans Ableton, et un clip MIDI dans Ableton fait changer de chant ; touche « Diriger » pour que tous les musiciens suivent (il faut être responsable, ou autorisé dans Membres › fiche du membre). Le guide pas à pas est dans la fenêtre.</li>
@@ -7597,7 +7669,12 @@ applySeason(); render(); recFabSync(); warmLyrics(); syncBarColor(); rehBadge();
 { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
 if (!pref('toured', '') && !songs.size && !sets.size && !(await all('notes')).length && !roToken) setTimeout(tourSheet, 600);
-else if (!roToken) { setTimeout(newsCheck, 1200); if (!new URLSearchParams(location.search).has('rec') && !location.hash.slice(1)) setTimeout(() => resumeOffer().catch(() => {}), 900); }
+else if (!roToken) {
+  const ouv = (location.hash.match(/ouvrir=([^&]+)/) || [])[1];
+  if (ouv) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} setTimeout(() => openFromNotif(decodeURIComponent(ouv)), 600); }
+  else { setTimeout(newsCheck, 1200); if (!new URLSearchParams(location.search).has('rec') && !location.hash.slice(1)) setTimeout(() => resumeOffer().catch(() => {}), 900); }
+}
+setTimeout(() => pushRefresh().catch(() => {}), 4000);
 openRecLink(); // ouverte par le raccourci « Note vocale »
 if (sb) {
   sb.auth.onAuthStateChange((ev, session) => {
