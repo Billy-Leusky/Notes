@@ -1795,3 +1795,15 @@ body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-sele
 .midish .mcc button small{color:var(--mute);font-size:11px}
 .sheet .mseq{display:block;width:100%;height:auto;min-height:32px;margin:0 0 4px;padding:4px 10px;text-align:left;background:transparent;color:var(--acc);font-size:13px;border-radius:10px}
 .seqsh .chips button.on{background:var(--acc);color:#fff}
+/* Parties d'un set */
+.addrow{display:flex;gap:8px}.addrow .addbtn{flex:1}.addrow #set-sec{flex:0 0 auto;width:auto;padding:0 16px}
+.itsec{display:flex;align-items:baseline;gap:10px;margin:18px 2px 6px;padding-bottom:5px;border-bottom:1.5px solid var(--acc);color:var(--acc);font-size:13px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
+.itsec:first-child{margin-top:4px}
+.itsec span{flex:1;min-width:0}
+.itsec i{font-style:normal;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--mute)}
+.secsh .scl{display:flex;flex-direction:column;gap:4px;max-height:38vh;overflow:auto;margin:4px 0 6px}
+.sheet .secsh .scit,.secsh .scit{display:block;width:100%;height:auto;min-height:40px;margin:0;padding:8px 12px;text-align:left;border-radius:10px;background:var(--fill2);font-size:14.5px;font-weight:500}
+.secsh .scit.on{background:var(--acc);color:#fff}
+.secsh .scit i{font-style:normal;font-size:12px;opacity:.7}
+.ordsec{margin:10px 2px 0;color:var(--acc);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+@media print{#print .psec{font-size:11pt;letter-spacing:.12em;text-transform:uppercase;margin:14pt 0 2pt;border-bottom:1.5px solid #000;padding-bottom:2pt}}

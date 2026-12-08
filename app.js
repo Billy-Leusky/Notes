@@ -4120,9 +4120,43 @@ function drawItems(s) {
     const song = songs.get(it.songId), k = itemKey(it), changed = it.key && song && song.key && it.key !== song.key;
     const n = recsOf(it.id).length;
     const meta = [song && song.bpm && song.bpm + ' BPM', song && song.style, it.lead && 'Lead : ' + it.lead, n && '🎙 ' + n].filter(Boolean).join(' · ');
-    return `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
+    return (clean(it.sec || '') ? `<div class="itsec" data-sec="${esc(it.id)}"><span>${esc(it.sec)}</span>${ed ? '<i>Modifier</i>' : ''}</div>` : '') + `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
   }).join('') || '<p class="empty-st">Aucun chant pour l\'instant.</p>');
 }
+// ---------- Parties d'un set (Réception, Cérémonie…) ----------
+// Une partie commence à un chant (it.sec = nom). Quand on déplace les chants, l'intitulé reste à sa
+// place dans la liste (il passe au chant qui prend la place).
+const SEC_SUGG = ['Réception', 'Cérémonie', 'Louange', 'Adoration', 'Offrande', 'Sainte-Cène', 'Après le message', 'Envoi', 'Sortie', 'Cocktail', 'Repas'];
+const secOf = (its, i) => { for (let k = i; k >= 0; k--) if (clean(its[k].sec || '')) return clean(its[k].sec); return ''; };
+function secStay(list, it, to) {
+  const from = list.indexOf(it); if (from < 0 || from === to) return;
+  const order = list.filter(x => x !== it); order.splice(to, 0, it);
+  // intitulés aux mêmes rangs qu'avant
+  const at = list.map(x => clean(x.sec || '')), want = order.map((x, k) => at[k] || '');
+  order.forEach((x, k) => { if ((clean(x.sec || '')) !== want[k]) edit('item', x, { sec: want[k] || null }); });
+}
+function secSheet(s, it) {
+  const its = itemsOf(s.id); if (!its.length) { toast('Ajoute d\'abord des chants au set.'); return; }
+  const cur = it ? clean(it.sec || '') : '';
+  const sh = sheet(`<p>${it ? 'Partie « ' + esc(cur) + ' »' : 'Nouvelle partie du set'}</p><small>Ex. Réception, Cérémonie : un intitulé dans la liste, le mode scène, les partages et le PDF.</small>
+    <input class="fld scn" placeholder="Nom de la partie" autocomplete="off" enterkeyhint="next"><div class="chips vssug">${SEC_SUGG.map(v => `<button type="button" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>
+    <small>Commence au chant :</small><div class="scl">${its.map((x, k) => `<button type="button" class="scit${x === it || (!it && k === 0) ? ' on' : ''}${clean(x.sec || '') && x !== it ? ' has' : ''}" data-it="${esc(x.id)}"><b>${k + 1}.</b> ${esc(itemTitle(x))}${clean(x.sec || '') && x !== it ? ` <i>${esc(x.sec)}</i>` : ''}</button>`).join('')}</div>
+    <button type="button" class="ok scok">Enregistrer</button>${it ? '<button type="button" class="alt scdel">Retirer cette partie</button>' : ''}<button class="cancel">Annuler</button>`);
+  sh.classList.add('secsh');
+  const inp = sh.querySelector('.scn'); inp.value = cur; setTimeout(() => { try { inp.focus(); } catch (e) {} }, 60);
+  let target = it || its[0];
+  sh.addEventListener('click', e => {
+    const v = e.target.closest('[data-v]'); if (v) { inp.value = v.dataset.v; return; }
+    const b = e.target.closest('.scit'); if (b) { target = items.get(b.dataset.it); sh.querySelectorAll('.scit').forEach(x => x.classList.toggle('on', x === b)); }
+  });
+  sh.querySelector('.scok').onclick = () => {
+    const name = clean(inp.value).slice(0, 40); if (!name) { inp.focus(); return; }
+    if (it && it !== target) edit('item', it, { sec: null });
+    edit('item', target, { sec: name }); sh.remove(); haptic(); $('#set-items').__h = null; drawItems(s);
+  };
+  if (sh.querySelector('.scdel')) sh.querySelector('.scdel').onclick = () => { edit('item', it, { sec: null }); sh.remove(); $('#set-items').__h = null; drawItems(s); };
+}
+$('#set-sec').onclick = () => { const s = curSet(); if (s && canEdit(s.team)) secSheet(s); };
 // Déplacer un chant : on change seulement SA position (entre ses nouveaux voisins), ce qui
 // n'entre pas en conflit avec les modifications faites par d'autres sur le même set.
 function moveItem(s, id, dir) {
@@ -4130,6 +4164,7 @@ function moveItem(s, id, dir) {
   if (list.some((x, i) => i && x.pos === list[i - 1].pos)) { list.forEach((x, i) => edit('item', x, { pos: i })); list = itemsOf(s.id); }
   const i = list.findIndex(x => x.id === id), j = i + dir;
   if (i < 0 || j < 0 || j >= list.length) return;
+  secStay(list, list[i], j);
   const a = list[j], b = list[j + dir];
   edit('item', list[i], { pos: b ? (a.pos + b.pos) / 2 : a.pos + dir });
   drawItems(s);
@@ -4139,6 +4174,7 @@ function moveItemTo(s, id, to) {
   let list = itemsOf(s.id);
   if (list.some((x, i) => i && x.pos === list[i - 1].pos)) { list.forEach((x, i) => edit('item', x, { pos: i })); list = itemsOf(s.id); }
   const it = list.find(x => x.id === id); if (!it) return;
+  secStay(list, it, to);
   const rest = list.filter(x => x !== it), a = rest[to - 1], b = rest[to];
   const pos = a && b ? (a.pos + b.pos) / 2 : a ? a.pos + 1 : b ? b.pos - 1 : 0;
   if (pos !== it.pos) edit('item', it, { pos });
@@ -4146,6 +4182,8 @@ function moveItemTo(s, id, to) {
 }
 sortable($('#set-items'), '.itc', (from, to, el) => { const s = curSet(); if (s) moveItemTo(s, el.dataset.it, to); }, { axis: 'y', enabled: () => { const s = curSet(); return !!s && canEdit(s.team); } });
 $('#set-items').addEventListener('click', e => {
+  const sc = e.target.closest('.itsec'), s0 = curSet();
+  if (sc && s0) { if (canEdit(s0.team)) secSheet(s0, items.get(sc.dataset.sec)); return; }
   const card = e.target.closest('.itc'), s = curSet(); if (!card || !s) return;
   if (e.target.closest('[data-ikey]') && canEdit(s.team)) { itemKeyPick(items.get(card.dataset.it), () => drawItems(s)); return; }
   const mv = e.target.closest('[data-mv]');
@@ -4518,7 +4556,7 @@ function renderStage(t) {
   }
   t.i = Math.max(0, Math.min(t.i || 0, its.length - 1));
   const it = its[t.i], song = songs.get(it.songId), k = itemKey(it), nx = its[t.i + 1];
-  $('#st-pos').textContent = 'Chant ' + (t.i + 1) + ' / ' + its.length;
+  $('#st-pos').textContent = 'Chant ' + (t.i + 1) + ' / ' + its.length + (secOf(its, t.i) ? ' · ' + secOf(its, t.i) : '');
   $('#st-title').textContent = itemTitle(it);
   $('#st-key').textContent = k ? keyLabel(k) : canEdit(set.team) ? '+ Ton' : '';
   $('#st-key').classList.toggle('tap', canEdit(set.team));
@@ -4741,6 +4779,7 @@ function setText(set, wa = true) {
   its.forEach((it, i) => {
     const song = songs.get(it.songId), k = itemKey(it), st = itemSt(it);
     if (i) L.push('');
+    if (clean(it.sec || '')) L.push('▬▬ ' + B(clean(it.sec).toUpperCase()) + ' ▬▬', '');
     L.push(B((i + 1) + '. ' + itemTitle(it)));
     const keyTxt = k ? keyLabel(k) + (it.key && song && song.key && it.key !== song.key ? ' ' + It('(orig. ' + keyLabel(song.key) + ')') : '') : '';
     const meta = [keyTxt, song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style].filter(Boolean).join(' · ');
@@ -4761,7 +4800,7 @@ function printSet(set, withCp) {
     + its.map((it, i) => {
       const song = songs.get(it.songId), k = itemKey(it);
       const meta = [it.key && song && song.key && it.key !== song.key && 'orig. ' + keyLabel(song.key), song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style, it.lead && 'Lead : ' + it.lead].filter(Boolean).join(' · ');
-      return `<div class="it"><span class="n">${i + 1}</span><div class="b"><div><span class="t">${esc(itemTitle(it))}</span>${k ? `<span class="k">${esc(keyLabel(k))}</span>` : ''}</div>${meta ? `<div class="m">${esc(meta)}</div>` : ''}${pillsHTML(itemSt(it))}${it.note ? `<div class="m">↳ ${esc(it.note)}</div>` : ''}</div></div>`;
+      return (clean(it.sec || '') ? `<h3 class="psec">${esc(it.sec)}</h3>` : '') + `<div class="it"><span class="n">${i + 1}</span><div class="b"><div><span class="t">${esc(itemTitle(it))}</span>${k ? `<span class="k">${esc(keyLabel(k))}</span>` : ''}</div>${meta ? `<div class="m">${esc(meta)}</div>` : ''}${pillsHTML(itemSt(it))}${it.note ? `<div class="m">↳ ${esc(it.note)}</div>` : ''}</div></div>`;
     }).join('') + (clean(set.notes || '') ? `<div class="notes"><b>Notes :</b> ${esc(set.notes.trim())}</div>` : '')
     // PDF complet : ensuite une page par chant, avec paroles et accords dans la tonalité du jour
     + (withCp ? its.map((it, i) => {
@@ -4769,7 +4808,7 @@ function printSet(set, withCp) {
       const st = cpState({ id: song.id, item: it.id }), k = itemKey(it);
       const dg = it.degs || {}, dparts = partsOf(itemSt(it)).filter(p => clean(dg[p] || ''));
       const meta = [song.artist, k && 'Tonalité : ' + keyLabel(k) + (song.key && k !== song.key ? ' (orig. ' + keyLabel(song.key) + ')' : ''), song.bpm && song.bpm + ' BPM', song.sig, it.lead && 'Lead : ' + it.lead].filter(Boolean).join(' · ');
-      return `<section class="pcs"><h2><span>${i + 1}</span>${esc(itemTitle(it))}</h2>${meta ? `<p class="pm">${esc(meta)}</p>` : ''}${pillsHTML(itemSt(it)) || ''}`
+      return `<section class="pcs">${secOf(its, i) ? `<p class="pm">${esc(secOf(its, i))}</p>` : ''}<h2><span>${i + 1}</span>${esc(itemTitle(it))}</h2>${meta ? `<p class="pm">${esc(meta)}</p>` : ''}${pillsHTML(itemSt(it)) || ''}`
         + (it.note ? `<p class="pn">↳ ${esc(it.note)}</p>` : '')
         + (dparts.length ? `<div class="pdg">${dparts.map(p => `<div><b>${esc(p)}</b> ${esc(dg[p])}${degsToNames(dg[p], k) ? ` <i>(${esc(degsToNames(dg[p], k))})</i>` : ''}</div>`).join('')}</div>` : '')
         + (clean(st.text) ? `<div class="cpout">${renderChordPro(st.text, { semis: st.semis, flats: st.flats, mode: 'lyrics', key: st.base })}</div>` : '<p class="pm">Pas encore de paroles ni d\'accords pour ce chant.</p>')
@@ -5534,7 +5573,7 @@ function rehearsal(set) {
     cur = src();
     const it = its[i], song = songs.get(it.songId), k = itemKey(it);
     sh.querySelector('.rhsong b').textContent = (i + 1) + '. ' + itemTitle(it);
-    sh.querySelector('.rhsong span').textContent = (i + 1) + ' / ' + its.length;
+    sh.querySelector('.rhsong span').textContent = (i + 1) + ' / ' + its.length + (secOf(its, i) ? ' · ' + secOf(its, i) : '');
     drawQuick();
     sh.querySelector('.rprev').disabled = i === 0; sh.querySelector('.rnext').disabled = i === its.length - 1;
     drawParts();
@@ -5713,7 +5752,7 @@ function rehearsal(set) {
     if (!canEdit(set.team)) { toast('Seuls les responsables changent l\'ordre du set.'); return; }
     const s2 = sheet('<p>Ordre des chants</p><small>Fais glisser un chant pour le déplacer.</small><div class="ordlist"></div><button class="ok cancel">Terminé</button>');
     const box = s2.querySelector('.ordlist'), curId = () => its[i] && its[i].id;
-    const fill = () => { box.innerHTML = itemsOf(set.id).map((it, k) => `<div class="ordrow${it.id === curId() ? ' curr' : ''}" data-it="${esc(it.id)}"><span class="gr">≡</span><b>${k + 1}. ${esc(itemTitle(it))}</b>${itemKey(it) ? '<small>' + esc(keyLabel(itemKey(it))) + '</small>' : ''}</div>`).join(''); };
+    const fill = () => { box.innerHTML = itemsOf(set.id).map((it, k) => (clean(it.sec || '') ? `<div class="ordsec">${esc(it.sec)}</div>` : '') + `<div class="ordrow${it.id === curId() ? ' curr' : ''}" data-it="${esc(it.id)}"><span class="gr">≡</span><b>${k + 1}. ${esc(itemTitle(it))}</b>${itemKey(it) ? '<small>' + esc(keyLabel(itemKey(it))) + '</small>' : ''}</div>`).join(''); };
     fill();
     sortable(box, '.ordrow', (from, to, el) => {
       const keep = curId(); moveItemTo(set, el.dataset.it, to);
@@ -7105,6 +7144,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [137, 'Sets : « + Partie » sépare le set en parties (Réception, Cérémonie…), visibles dans la liste, le mode scène, la répétition, les partages et le PDF.'],
   [136, 'Rappels : Réglages › Rappels pour recevoir une notification la veille et le jour de chaque répétition et de chaque set (sur iPhone/iPad, l\'app doit être ajoutée à l\'écran d\'accueil).'],
   [135, 'Ableton : Lecture / Stop depuis le mode scène, repères du leader envoyés à Ableton, partie en cours allumée chez tous les musiciens, et fiche « séquence » par chant (clic, pads, durée, consigne).'],
   [134, 'Membres : un responsable peut autoriser un musicien à diriger le mode scène (fiche du membre › « Peut diriger le mode scène »), par exemple la personne qui lance les séquences sur Ableton.'],
@@ -7264,6 +7304,7 @@ function helpSheet() {
       <li><b>Bouton retour</b> du téléphone : il ferme la fenêtre ou revient en arrière ; sur l'accueil, appuie deux fois pour quitter l'app.</li>
       <li><b>Appui long</b> sur une pastille, un chant ou un enregistrement dans une note pour le déplacer.</li>
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
+      <li><b>Parties d'un set</b> : « + Partie » sous la liste des chants (Réception, Cérémonie…). Touche l'intitulé pour le renommer, le déplacer ou le retirer ; il reste à sa place quand tu réordonnes les chants.</li>
       <li><b>Rappels</b> : Réglages › Rappels. Une notification la veille à 19h et le jour même (2 h avant) pour les répétitions et les sets. Sur iPhone et iPad, ajoute d'abord l'app à l'écran d'accueil (Partager › Sur l'écran d'accueil).</li>
       <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basse, ukulélé ou chromatique, La = 440 Hz réglable.</li>
       <li><b>Répétition</b> : « ⇅ Ordre » pour déplacer les chants en glissant ; « 📝 Pense-bête » pour noter ce qu'il faut retravailler (proposé aussi en fin de répétition, retrouvé sur la page du set).</li>
