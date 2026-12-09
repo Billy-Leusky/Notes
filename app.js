@@ -2665,10 +2665,60 @@ const itemVer = it => verOf(songs.get(it.songId), it.vid); // vid : version choi
 const itemKey = it => it.key || (itemVer(it) || {}).key || (songs.get(it.songId) || {}).key || '';
 const itemSt = it => { if (it.struct) return it.struct; const v = itemVer(it); return v && (v.struct || []).length ? v.struct : (songs.get(it.songId) || {}).struct || []; };
 const pnoteOf = parentId => user ? pnotes.get('pn-' + user.id + '-' + parentId) : null;
+// Durée d'un chant du set : celle de la fiche, sinon celle de la fiche séquence, sinon une
+// estimation (tempo × structure : 8 mesures par partie, 4 pour intro, tag et fin ; 4 min par défaut).
+function itemDur(it) {
+  const song = songs.get(it.songId) || {};
+  if (song.dur) return { d: song.dur, est: false };
+  const q = song.abseq && parseDur(song.abseq.dur || ''); if (q) return { d: q, est: false };
+  const bpm = parseFloat(song.bpm) || 0, st = itemSt(it), beats = parseInt(song.sig, 10) || 4;
+  if (bpm >= 40 && st.length) { const bars = st.reduce((n, x) => n + (/^(I|Tag|Fin)$/.test(x.t) ? 4 : 8), 0); return { d: Math.max(90, Math.min(600, bars * beats * 60 / bpm)), est: true }; }
+  return { d: 240, est: true };
+}
+const minTxt = sec => Math.max(1, Math.round(sec / 60)) + ' min';
+// Parties du set avec leur durée : [{ name, its, d, est }] (la 1re peut être sans nom)
+function setGroups(set) {
+  const g = [];
+  itemsOf(set.id).forEach(it => { const n = clean(it.sec || ''); if (n || !g.length) g.push({ name: n, its: [], d: 0, est: false }); const x = itemDur(it), cur = g[g.length - 1]; cur.its.push(it); cur.d += x.d; cur.est = cur.est || x.est; });
+  return g;
+}
 function setSummary(set) {
-  const its = itemsOf(set.id); let tot = 0, miss = 0;
-  for (const it of its) { const d = (songs.get(it.songId) || {}).dur || 0; if (d) tot += d; else miss++; }
-  return its.length + (its.length > 1 ? ' chants' : ' chant') + (tot ? ' · ~' + Math.max(1, Math.round(tot / 60)) + ' min' + (miss ? ' (+' + miss + ' sans durée)' : '') : '');
+  const its = itemsOf(set.id); let tot = 0, est = false;
+  for (const it of its) { const x = itemDur(it); tot += x.d; est = est || x.est; }
+  const over = set.slot && tot > set.slot * 60 + 59;
+  return its.length + (its.length > 1 ? ' chants' : ' chant') + (its.length ? ' · ' + (est ? '≈ ' : '~') + minTxt(tot) + (set.slot ? ' / ' + set.slot + ' min prévues' + (over ? ' ⚠' : '') : '') : '');
+}
+// Détail des durées : par partie et par chant, heure de fin estimée, créneaux prévus
+function durSheet(set) {
+  const ed = canEdit(set.team);
+  const draw = () => {
+    const g = setGroups(set), tot = g.reduce((n, x) => n + x.d, 0), slots = set.slots || {};
+    const end = /^\d\d:\d\d$/.test(set.time || '') ? (() => { const [h, m] = set.time.split(':').map(Number), t = h * 60 + m + Math.round(tot / 60); return String(Math.floor(t / 60) % 24).padStart(2, '0') + 'h' + String(t % 60).padStart(2, '0'); })() : '';
+    html(sh.querySelector('.dulist'), g.map(x => {
+      const sl = x.name && slots[x.name], over = sl && x.d > sl * 60 + 59;
+      return (x.name ? `<div class="dusec${over ? ' over' : ''}"><b>${esc(x.name)}</b><span>${x.est ? '≈ ' : ''}${minTxt(x.d)}${sl ? ' / ' + sl + ' min' + (over ? ' ⚠' : '') : ''}</span>${ed ? `<button type="button" class="duslot" data-sec="${esc(x.name)}">${sl ? 'Créneau' : '+ Créneau'}</button>` : ''}</div>` : '')
+        + x.its.map(it => { const y = itemDur(it); return `<button type="button" class="durow${y.est ? ' est' : ''}" data-it="${esc(it.id)}"><span>${esc(itemTitle(it))}</span><i>${y.est ? '≈ ' : ''}${fmt(y.d)}</i></button>`; }).join('');
+    }).join(''));
+    const over = set.slot && tot > set.slot * 60 + 59;
+    html(sh.querySelector('.dutot'), `<b>Total : ${g.some(x => x.est) ? '≈ ' : ''}${minTxt(tot)}</b>${set.slot ? `<span class="${over ? 'over' : ''}">Prévu : ${set.slot} min${over ? ' · dépasse de ' + minTxt(tot - set.slot * 60) : ''}</span>` : ''}${end ? `<span>Début ${set.time.replace(':', 'h')} → fin vers ${end}</span>` : ''}`);
+  };
+  const sh = sheet(`<p>Durée du set</p><div class="dutot"></div><div class="dulist"></div>
+    <small class="rqh">≈ : durée estimée d'après le tempo et la structure. Touche un chant pour noter sa vraie durée (elle sert aussi au minuteur du mode scène).</small>
+    ${ed ? '<button type="button" class="alt duset">Durée prévue pour tout le set</button>' : ''}<button class="cancel">Fermer</button>`);
+  sh.classList.add('dursh'); draw();
+  const minSheet = (title, v, save) => valueSheet(title, v ? String(v) : '', { placeholder: 'en minutes, ex. 30', type: 'number', clear: 'Pas de créneau' }, val => { const n = Math.round(parseFloat(val) || 0); save(n > 0 ? Math.min(600, n) : null); draw(); drawItems(set); });
+  sh.addEventListener('click', e => {
+    const r = e.target.closest('.durow');
+    if (r) {
+      const it = items.get(r.dataset.it), song = it && songs.get(it.songId); if (!song) return;
+      if (!canEdit(song.team)) { toast('Seul un responsable peut changer la durée de ce chant.'); return; }
+      valueSheet('Durée de « ' + itemTitle(it) + ' »', song.dur ? fmt(song.dur) : '', { placeholder: 'ex. 4:30' }, val => { edit('song', song, { dur: parseDur(val) || 0 }); draw(); drawItems(set); });
+      return;
+    }
+    const b = e.target.closest('.duslot');
+    if (b) { const n = b.dataset.sec; minSheet('Créneau prévu : ' + n, (set.slots || {})[n], v => { const o = { ...(set.slots || {}) }; if (v) o[n] = v; else delete o[n]; edit('set', set, { slots: o }); }); return; }
+    if (e.target.closest('.duset')) minSheet('Durée prévue pour le set', set.slot, v => edit('set', set, { slot: v }));
+  });
 }
 const STYLES = ['Louange', 'Adoration', 'Gospel', 'Pop', 'Rock', 'Ballade', 'Shuffle', 'Reggae', 'Afro', 'Zouk', 'Kompa', 'Latino', 'Hymne', 'Acoustique', 'Soul', 'Funk', 'Rapide', 'Lent'];
 function refreshStyles() {
@@ -4115,12 +4165,13 @@ function renderSet(t) {
 const ARROW = d => `<svg viewBox="0 0 24 24"><path d="${d ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'}"/></svg>`;
 function drawItems(s) {
   $('#set-sum').textContent = setSummary(s);
-  const ed = canEdit(s.team);
+  const ed = canEdit(s.team), gd = new Map(setGroups(s).filter(x => x.name).map(x => [x.its[0].id, x])), slots = s.slots || {};
+  const secDur = it => { const x = gd.get(it.id); if (!x) return ''; const sl = slots[x.name], over = sl && x.d > sl * 60 + 59; return `<em class="secd${over ? ' over' : ''}">${x.est ? '≈ ' : ''}${minTxt(x.d)}${sl ? ' / ' + sl : ''}${over ? ' ⚠' : ''}</em>`; };
   html($('#set-items'), itemsOf(s.id).map((it, i) => {
     const song = songs.get(it.songId), k = itemKey(it), changed = it.key && song && song.key && it.key !== song.key;
     const n = recsOf(it.id).length;
     const meta = [song && song.bpm && song.bpm + ' BPM', song && song.style, it.lead && 'Lead : ' + it.lead, n && '🎙 ' + n].filter(Boolean).join(' · ');
-    return (clean(it.sec || '') ? `<div class="itsec" data-sec="${esc(it.id)}"><span>${esc(it.sec)}</span>${ed ? '<i>Modifier</i>' : ''}</div>` : '') + `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
+    return (clean(it.sec || '') ? `<div class="itsec" data-sec="${esc(it.id)}"><span>${esc(it.sec)}</span>${secDur(it)}${ed ? '<i>Modifier</i>' : ''}</div>` : '') + `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
   }).join('') || '<p class="empty-st">Aucun chant pour l\'instant.</p>');
 }
 // ---------- Parties d'un set (Réception, Cérémonie…) ----------
@@ -4156,6 +4207,7 @@ function secSheet(s, it) {
   };
   if (sh.querySelector('.scdel')) sh.querySelector('.scdel').onclick = () => { edit('item', it, { sec: null }); sh.remove(); $('#set-items').__h = null; drawItems(s); };
 }
+$('#set-sum').onclick = () => { const s = curSet(); if (s && itemsOf(s.id).length) durSheet(s); };
 $('#set-sec').onclick = () => { const s = curSet(); if (s && canEdit(s.team)) secSheet(s); };
 // Déplacer un chant : on change seulement SA position (entre ses nouveaux voisins), ce qui
 // n'entre pas en conflit avec les modifications faites par d'autres sur le même set.
@@ -4561,7 +4613,8 @@ function renderStage(t) {
   $('#st-key').textContent = k ? keyLabel(k) : canEdit(set.team) ? '+ Ton' : '';
   $('#st-key').classList.toggle('tap', canEdit(set.team));
   const sv = itemVer(it);
-  $('#st-orig').textContent = [sv && 'version ' + (sv.name || ''), it.key && song && song.key && it.key !== song.key ? 'orig. ' + keyLabel(song.key) : ''].filter(Boolean).join(' · ');
+  const tpi = instTr();
+  $('#st-orig').textContent = [sv && 'version ' + (sv.name || ''), it.key && song && song.key && it.key !== song.key ? 'orig. ' + keyLabel(song.key) : '', tpi && k && keyIdx(k) != null ? '🎷 ' + tpi[0] + ' : ' + keyLabel(ROOTS[(keyIdx(k) + tpi[1]) % 12] + (/m$/.test(k) ? 'm' : '')) : ''].filter(Boolean).join(' · ');
   // arrangement : ma ligne (selon mes rôles) et courbe d'intensité
   if (song) { const a = arrOf(song, sv), mine = myRows(song.team, arrRows(song, a)), st0 = itemSt(it); html($('#st-arr'), (mine.length ? `<div class="stmy">${myLineHTML(st0, a, mine)}</div>` : '') + (lvlCurve(st0, a.lvl) ? `<div class="stcurve">${lvlCurve(st0, a.lvl, { h: 64 })}</div>` : '')); } else html($('#st-arr'), '');
   html($('#st-meta'), [song && song.bpm && song.bpm + ' BPM', song && song.sig, song && song.style].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')
@@ -4828,7 +4881,7 @@ function setRecsShare(set) {
 $('#set-share').onclick = () => {
   const set = curSet(); if (!set) return;
   let wa = pref('shareFmt', 'wa') === 'wa';
-  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt recsall">🎙 Envoyer des enregistrements du set</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><div class="rolink"></div><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt recsall">🎙 Envoyer des enregistrements du set</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><button class="alt sndb">🎚 Fiche pour le son</button><div class="rolink"></div><button class="cancel">Fermer</button>');
   drawRoLink(sh.querySelector('.rolink'), set);
   sh.querySelector('.recsall').onclick = () => { sh.remove(); setRecsShare(set); };
   const text = () => setText(set, wa);
@@ -4849,6 +4902,7 @@ $('#set-share').onclick = () => {
       catch (er) { const r = document.createRange(); r.selectNodeContents(sh.querySelector('.preview')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Texte sélectionné : copie-le.'); }
     } else if (b.classList.contains('pdf')) { sh.remove(); printSet(set); }
     else if (b.classList.contains('pdfcp')) { sh.remove(); printSet(set, true); }
+    else if (b.classList.contains('sndb')) { sh.remove(); sndSheet(set); }
   });
 };
 
@@ -5488,6 +5542,55 @@ $('#st-midi').classList.toggle('hidden', !midiOk()); // iPad, iPhone, Safari : p
 // Un par set : chants « à retravailler » avec une note, notes générales, enregistrements du jour.
 const recapId = set => 'rp-' + (user ? user.id : 'local') + '-' + set.id;
 const recapOf = set => { const o = pnotes.get(recapId(set)); return o && !o.deleted && o.type === 'recap' ? o : null; };
+// ---------- Fiche pour le son ----------
+// Qui joue quoi sur ce set → liste des entrées de la console, besoins en retours et déroulé
+// (lead et séquence par chant), en texte à envoyer à la personne au son. Rangé dans set.snd.
+const SND_IN = [[/^(lead|chant)$/i, 'micro chant'], [/chœur|chori/i, 'micro chant'], [/piano|clavier/i, '2 DI (stéréo)'], [/basse/i, 'DI'],
+  [/guitare électrique/i, 'micro ampli (ou DI)'], [/guitare/i, 'DI (ou micro)'], [/batterie/i, 'micros batterie (grosse caisse, caisse claire, overheads)'],
+  [/percu/i, 'micro percussions'], [/sax|trompette|violon|flûte|clarinette/i, 'micro instrument'], [/direction/i, 'micro d\'ordre (pour parler à l\'équipe)']];
+function sndText(set) {
+  const o = set.snd || {}, who = (o.who || []).filter(w => !/^(son|projection)$/i.test(w.r || '')), its = itemsOf(set.id);
+  const rank = w => { const k = SND_IN.findIndex(([re]) => re.test(w.r || '')); return k < 0 ? 99 : k; };
+  const L = ['🎚 *Fiche son · ' + (clean(set.name || '') || 'Set') + '*', [set.date && dLong(set.date), set.time && set.time.replace(':', 'h'), set.place].filter(Boolean).join(' · '), ''];
+  let n = 0;
+  if (who.length) { L.push('*Entrées*'); [...who].sort((a, b) => rank(a) - rank(b)).forEach(w => { const x = SND_IN.find(([re]) => re.test(w.r || '')); L.push(++n + '. ' + (w.r || '?') + ' – ' + (w.n || '?') + ' : ' + (x ? x[1] : 'à voir')); }); }
+  const seq = its.filter(it => (songs.get(it.songId) || {}).abseq);
+  if (seq.length) L.push(++n + '. Séquences (Ableton) : 2 DI (stéréo)' + (seq.some(it => songs.get(it.songId).abseq.click) ? ' · clic à envoyer dans les retours' : ''));
+  L.push('', '*Retours* : ' + (who.length ? who.length + ' musicien' + (who.length > 1 ? 's' : '') : 'à préciser'));
+  if (clean(o.notes || '')) L.push('', '*Notes* : ' + o.notes.trim());
+  L.push('', '*Déroulé*');
+  its.forEach((it, i) => { const sq = (songs.get(it.songId) || {}).abseq; if (clean(it.sec || '')) L.push('— ' + it.sec + ' —'); L.push((i + 1) + '. ' + itemTitle(it) + [it.lead && 'lead : ' + it.lead, sq && 'séquence' + (sq.click ? ' + clic' : '')].filter(Boolean).map(x => ' · ' + x).join('')); });
+  return L.join('\n');
+}
+function sndSheet(set) {
+  const ed = canEdit(set.team);
+  if (!set.snd && ed) { const leads = [...new Set(itemsOf(set.id).map(it => clean(it.lead || '')).filter(Boolean))]; if (leads.length) edit('set', set, { snd: { who: leads.map(n => ({ n, r: 'Lead' })), notes: '' } }); }
+  const team = set.team ? members.filter(m => m.team_id === set.team && m.name) : [];
+  const sh = sheet(`<p>Fiche pour le son</p><small>Qui joue sur ce set : la liste des entrées et le déroulé sont prêts à envoyer à la personne au son.</small>
+    <div class="sndwho"></div>${ed ? `${team.length ? `<small>Ajouter depuis l'équipe :</small><div class="chips sndteam">${team.map(m => `<button type="button" data-n="${esc(m.name)}" data-r="${esc((m.tags || []).find(t => !/^(son|projection)$/i.test(t)) || '')}">${esc(m.name)}</button>`).join('')}</div>` : ''}<button type="button" class="alt sndadd">+ Ajouter quelqu'un</button>
+    <textarea class="fld sndnotes" rows="2" placeholder="Notes pour le son (micro sans fil pour le pasteur, retour en plus…)"></textarea>` : ''}
+    <pre class="preview sndprev"></pre><button class="ok sndsend">Envoyer</button><button class="alt sndcopy">Copier le texte</button><button class="cancel">Fermer</button>`);
+  sh.classList.add('sndsh');
+  const who = () => ((set.snd || {}).who || []);
+  const save = w => { edit('set', set, { snd: { ...(set.snd || {}), who: w } }); draw(); };
+  const draw = () => {
+    html(sh.querySelector('.sndwho'), who().map((w, i) => `<div class="sndrow"><b>${esc(w.n)}</b><button type="button" class="sndrole" data-i="${i}"${ed ? '' : ' disabled'}>${esc(w.r || 'Rôle ?')}</button>${ed ? `<button type="button" class="sndx" data-i="${i}" aria-label="Retirer">✕</button>` : ''}</div>`).join('') || '<small class="rqh">Personne pour l\'instant.</small>');
+    sh.querySelector('.sndprev').textContent = sndText(set);
+  };
+  const pickRole = (title, done) => { const r = sheet(`<p>${esc(title)}</p><div class="chips">${ROLES.filter(x => !/^(son|projection)$/i.test(x)).map(x => `<button type="button" data-r="${esc(x)}">${esc(x)}</button>`).join('')}</div><button class="cancel">Annuler</button>`); r.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) { r.remove(); done(b.dataset.r); } }); };
+  draw();
+  if (ed) { const ta = sh.querySelector('.sndnotes'); ta.value = (set.snd || {}).notes || ''; ta.addEventListener('change', () => { edit('set', set, { snd: { ...(set.snd || { who: [] }), notes: ta.value } }); draw(); }); }
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('sndsend')) { shareText(sndText(set)); return; }
+    if (b.classList.contains('sndcopy')) { navigator.clipboard.writeText(sndText(set)).then(() => toast('Fiche copiée'), () => {}); return; }
+    if (!ed) return;
+    if (b.classList.contains('sndx')) { const w = who().slice(); w.splice(+b.dataset.i, 1); save(w); }
+    else if (b.classList.contains('sndrole')) pickRole('Rôle de ' + who()[+b.dataset.i].n, r => { const w = who().map((x, k) => k === +b.dataset.i ? { ...x, r } : x); save(w); });
+    else if (b.dataset.n != null) { const add = r => save([...who(), { n: b.dataset.n, r }]); if (b.dataset.r) add(b.dataset.r); else pickRole('Rôle de ' + b.dataset.n, add); }
+    else if (b.classList.contains('sndadd')) valueSheet('Nom', '', { placeholder: 'ex. Yanis' }, n => { if (n) pickRole('Rôle de ' + n, r => save([...who(), { n, r }])); });
+  });
+}
 const shareText = async t => { try { if (navigator.share) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); toast('Copié : à coller dans WhatsApp'); } } catch (x) {} };
 function saveRecap(set, f) {
   const id = recapId(set);
@@ -6622,6 +6725,19 @@ function setNt(v) { if (v === 'deg') setPref('cpDeg', '1'); else { setPref('cpDe
 const ownCp = it => !!(it && clean(it.chordpro || ''));
 const cpText = (song, it) => ownCp(it) ? it.chordpro : (song && song.chordpro) || '';
 const itemCanEdit = it => !!it && canEdit((sets.get(it.setId) || {}).team);
+// Instruments transpositeurs : les accords sont écrits pour l'instrument (sax, trompette…).
+// Réglage propre à l'appareil, sans effet sur les partages, le PDF ni les autres musiciens.
+const TRANSP = { bb: ['Si♭', 2, 'trompette, sax ténor ou soprano, clarinette'], eb: ['Mi♭', 9, 'sax alto ou baryton'], f: ['Fa', 7, 'cor'] };
+const instTr = () => TRANSP[pref('transp', '')] || null;
+const transpRole = () => user && members.some(m => m.user_id === user.id && (m.tags || []).some(r => /sax|trompette|clarinette|\bcor\b|bugle/i.test(r)));
+function transpSheet(after) {
+  const cur = pref('transp', '');
+  const sh = sheet(`<p>Mon instrument</p><small>Les accords et la tonalité s'affichent tels que tu les lis sur ton instrument. Seulement sur cet appareil : les autres musiciens, les partages et le PDF restent en son réel.</small>
+    <div class="tplist"><button type="button" data-tp="" class="${cur ? 'alt' : 'ok'}">Son réel (Ut)<small>piano, guitare, basse, voix, flûte…</small></button>${Object.entries(TRANSP).map(([k, v]) => `<button type="button" data-tp="${k}" class="${cur === k ? 'ok' : 'alt'}">Instrument en ${v[0]}<small>${v[2]}</small></button>`).join('')}</div><button class="cancel">Fermer</button>`);
+  sh.addEventListener('click', e => { const b = e.target.closest('[data-tp]'); if (!b) return; setPref('transp', b.dataset.tp); haptic(); sh.remove(); toast(b.dataset.tp ? 'Accords écrits pour instrument en ' + TRANSP[b.dataset.tp][0] : 'Accords en son réel'); if (after) after(); });
+}
+const tpLabel = () => { const t = instTr(); return t ? '🎷 ' + t[0] : '🎷 Ut'; };
+const tpShow = () => !!instTr() || transpRole();
 function cpState(t) {
   const song = songs.get(t.id), it = t.item ? items.get(t.item) : null;
   const text = cpText(song, it);
@@ -6635,7 +6751,8 @@ function cpState(t) {
   const minor = /m$/.test(base || target || '');
   const sounding = base ? ROOTS[((keyIdx(base) + tr) % 12 + 12) % 12] + (minor ? 'm' : '') : '';
   const shapes = base ? ROOTS[((keyIdx(base) + tr - capo) % 12 + 12) % 12] + (minor ? 'm' : '') : '';
-  return { song, it, text, own: ownCp(it), base, tr, capo, sounding, shapes, semis: tr - capo, flats: useFlats(capo ? shapes : sounding || base) };
+  const ti = (instTr() || [])[1] || 0, written = ti && sounding ? ROOTS[(keyIdx(sounding) + ti) % 12] + (minor ? 'm' : '') : '';
+  return { song, it, text, own: ownCp(it), base, tr, capo, sounding, shapes, ti, written, semis: tr - capo + ti, flats: useFlats(written || (capo ? shapes : sounding || base)) };
 }
 function renderChords(t) {
   const st = cpState(t), mode = pref('cpMode', 'lyrics');
@@ -6643,9 +6760,11 @@ function renderChords(t) {
   $('#cp-sub').textContent = [st.song.artist,
     st.sounding && 'Tonalité : ' + keyLabel(st.sounding) + (st.base && st.sounding !== st.base ? ' (orig. ' + keyLabel(st.base) + ')' : ''),
     st.capo && 'Capo ' + st.capo + (st.shapes ? ' : accords joués en ' + keyLabel(st.shapes) : ''),
+    st.ti && '🎷 ' + instTr()[0] + (st.written ? ' : écrit en ' + keyLabel(st.written) : ''),
     st.song.bpm && st.song.bpm + ' BPM'].filter(Boolean).join(' · ');
   $('#cp-tr').textContent = (st.tr > 0 ? '+' : '') + st.tr;
   $('#cp-capo').textContent = st.capo;
+  $('#cp-tp').classList.toggle('hidden', !tpShow()); $('#cp-tp').textContent = tpLabel();
   document.querySelectorAll('[data-cpmode]').forEach(b => b.classList.toggle('on', b.dataset.cpmode === mode));
   document.querySelectorAll('#chords [data-nt]').forEach(b => b.classList.toggle('on', degOn() ? b.dataset.nt === 'deg' : b.dataset.nt === notation));
   $('#cp-out').style.setProperty('--cpfs', pref('cpSize', '17') + 'px');
@@ -6672,6 +6791,7 @@ $('#chords').addEventListener('click', e => {
   const b = e.target.closest('button'); const t = topNav(); if (!b || !t || t.v !== 'chords') return;
   if (b.dataset.cpmode) setPref('cpMode', b.dataset.cpmode);
   else if (b.dataset.inst) setPref('dgInst', b.dataset.inst);
+  else if (b.id === 'cp-tp') { transpSheet(() => renderChords(topNav())); return; }
   else if (b.dataset.tr) t.tr = (t.tr || 0) + +b.dataset.tr;
   else if (b.dataset.capo) t.capo = Math.max(0, Math.min(11, (t.capo || 0) + +b.dataset.capo));
   else if (b.dataset.nt) setNt(b.dataset.nt);
@@ -6778,6 +6898,7 @@ function drawStageCp(set, it, song) {
   document.querySelectorAll('#st-cptools [data-nt]').forEach(b => b.classList.toggle('on', degOn() ? b.dataset.nt === 'deg' : b.dataset.nt === notation));
   document.querySelectorAll('#st-cptools [data-inst]').forEach(b => b.classList.toggle('on', b.dataset.inst === inst));
   $('#st-inst').classList.toggle('hidden', mode !== 'diag');
+  $('#st-tp').classList.toggle('hidden', !tpShow()); $('#st-tp').textContent = tpLabel();
   html($('#st-cp'), mode === 'diag' ? renderDiagrams(text, { semis: st.semis, flats: st.flats, inst, key: st.base }) : renderChordPro(text, { semis: st.semis, flats: st.flats, mode, key: st.base }));
 }
 // Défilement automatique (vitesse 1 à 10)
@@ -6803,6 +6924,7 @@ $('#st-cpbtn').onclick = () => { setPref('stageCp', pref('stageCp', '1') === '1'
 $('#st-auto').onclick = () => stageScroll(!stageAuto);
 $('#st-cptools').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'st-tp') { transpSheet(render); return; }
   if (b.dataset.scm) setPref('stageCpMode', b.dataset.scm);
   else if (b.dataset.inst) setPref('dgInst', b.dataset.inst);
   else if (b.dataset.nt) setNt(b.dataset.nt);
@@ -7012,7 +7134,10 @@ function displaySheet() {
     <small class="rqh">Blanc, or et vert sapin, avec l'étoile de Bethléem.</small>
     <small>Verset du jour (onglet Sets)</small><div class="seg dvs"><button data-vs="1">Afficher</button><button data-vs="0">Masquer</button></div>
     <small>Taille du texte</small><div class="seg dts">${[[0.9, 'Petite'], [1, 'Normale'], [1.12, 'Grande'], [1.25, 'Très grande']].map(([v, l]) => `<button data-ts="${v}">${l}</button>`).join('')}</div>
-    <small>Garder l'écran allumé</small><div class="seg daw"><button data-aw="stage">Mode scène</button><button data-aw="work">+ répétition et notes</button><button data-aw="always">Toujours</button></div><small class="rqh">L'écran ne se met pas en veille pendant que tu joues.</small><button class="cancel">OK</button>`);
+    <small>Garder l'écran allumé</small><div class="seg daw"><button data-aw="stage">Mode scène</button><button data-aw="work">+ répétition et notes</button><button data-aw="always">Toujours</button></div><small class="rqh">L'écran ne se met pas en veille pendant que tu joues.</small>
+    <button type="button" class="alt dtp">🎷 Mon instrument : <b></b><small>Sax, trompette, clarinette : accords écrits pour ton instrument</small></button><button class="cancel">OK</button>`);
+  const markT = () => { sh.querySelector('.dtp b').textContent = instTr() ? 'en ' + instTr()[0] : 'son réel (Ut)'; };
+  markT(); sh.querySelector('.dtp').onclick = () => transpSheet(markT);
   const mark = () => { sh.querySelectorAll('[data-th]').forEach(b => b.classList.toggle('on', b.dataset.th === pref('theme', ''))); sh.querySelectorAll('[data-ts]').forEach(b => b.classList.toggle('on', +b.dataset.ts === +pref('textSize', '1'))); sh.querySelectorAll('[data-aw]').forEach(b => b.classList.toggle('on', b.dataset.aw === pref('awake', 'stage'))); };
   mark();
   const markX = () => sh.querySelectorAll('[data-xm]').forEach(b => b.classList.toggle('on', b.dataset.xm === pref('xmas', 'auto')));
@@ -7144,6 +7269,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [139, 'Sets : touche la ligne « chants · min » pour la durée par partie, l\'heure de fin estimée et un créneau prévu (alerte si ça dépasse). « Partager › Fiche pour le son » prépare les entrées et le déroulé pour le sonorisateur. Sax, trompette : Réglages › Affichage › Mon instrument, pour lire les accords transposés.'],
   [138, 'Agenda : l\'abonnement (Réglages › Rappels et agenda, ou Mes répétitions) affiche aussi tes sets, avec les chants partie par partie. Les agendas déjà abonnés les reçoivent tout seuls.'],
   [137, 'Sets : « + Partie » sépare le set en parties (Réception, Cérémonie…), visibles dans la liste, le mode scène, la répétition, les partages et le PDF.'],
   [136, 'Rappels : Réglages › Rappels pour recevoir une notification la veille et le jour de chaque répétition et de chaque set (sur iPhone/iPad, l\'app doit être ajoutée à l\'écran d\'accueil).'],

@@ -1807,3 +1807,34 @@ body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-sele
 .secsh .scit i{font-style:normal;font-size:12px;opacity:.7}
 .ordsec{margin:10px 2px 0;color:var(--acc);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
 @media print{#print .psec{font-size:11pt;letter-spacing:.12em;text-transform:uppercase;margin:14pt 0 2pt;border-bottom:1.5px solid #000;padding-bottom:2pt}}
+/* v139 : instrument transpositeur */
+.cptools .tpb{border-style:solid}
+.stcptools .tpb{background:#1c1c1e;border:1px solid #333;color:#eee;border-radius:10px;padding:4px 10px;font-weight:600}
+.tplist{display:flex;flex-direction:column;gap:8px}
+.tplist button,.sheet .dtp{display:flex;flex-direction:column;align-items:flex-start;text-align:left}
+.tplist button small,.sheet .dtp small{font-weight:400;opacity:.75;font-size:.8em}
+/* v139 : durée du set */
+#set-sum{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.itsec .secd{font-style:normal;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--mute)}
+.itsec .secd.over,.dursh .over{color:#c0392b}
+.dursh .dutot{display:flex;flex-direction:column;gap:2px;margin:4px 0 10px;font-size:15px}
+.dursh .dutot span{color:var(--mute);font-size:13px}
+.dursh .dulist{display:flex;flex-direction:column;gap:2px;max-height:52vh;overflow:auto}
+.dursh .dusec{display:flex;align-items:center;gap:8px;margin:10px 0 2px;padding-bottom:4px;border-bottom:1.5px solid var(--acc);color:var(--acc);font-size:13px}
+.dursh .dusec b{flex:1;text-transform:uppercase;letter-spacing:.08em}
+.dursh .dusec span{color:var(--mute);font-weight:600}
+.dursh .dusec .duslot{width:auto;margin:0;padding:3px 9px;font-size:12px;border-radius:8px;background:none;border:1px solid var(--line,#ccc);color:var(--acc)}
+.dursh .durow{display:flex;justify-content:space-between;gap:10px;width:100%;margin:0;padding:7px 4px;background:none;border:0;border-bottom:1px solid var(--line,#eee);border-radius:0;text-align:left;font-weight:500;color:inherit}
+.dursh .durow span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dursh .durow i{font-style:normal;font-variant-numeric:tabular-nums;color:var(--mute)}
+.dursh .durow.est i{font-style:italic}
+/* v139 : fiche pour le son */
+.sndsh .sndwho{display:flex;flex-direction:column;gap:4px;margin:6px 0}
+.sndsh .sndrow{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--line,#eee)}
+.sndsh .sndrow b{flex:1;min-width:0}
+.sndsh .sndrow button{width:auto;margin:0;padding:4px 10px;font-size:13px;border-radius:8px}
+.sndsh .sndrole{background:none;border:1px solid var(--acc);color:var(--acc)}
+.sndsh .sndx{background:none;border:0;color:var(--mute)}
+.sndsh .sndprev{max-height:30vh;overflow:auto}
+.dursh .dusec .duslot,.sndsh .sndrow button{min-height:0;height:auto;line-height:1.3;flex:none}
+.dursh .durow{min-height:0;height:auto}
