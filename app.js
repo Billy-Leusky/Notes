@@ -4881,7 +4881,7 @@ function setRecsShare(set) {
 $('#set-share').onclick = () => {
   const set = curSet(); if (!set) return;
   let wa = pref('shareFmt', 'wa') === 'wa';
-  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt recsall">🎙 Envoyer des enregistrements du set</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><button class="alt sndb">🔊 Fiche pour le son</button><div class="rolink"></div><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt recsall">🎙 Envoyer des enregistrements du set</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><button class="alt sndb">' + SPK + 'Fiche pour le son</button><div class="rolink"></div><button class="cancel">Fermer</button>');
   drawRoLink(sh.querySelector('.rolink'), set);
   sh.querySelector('.recsall').onclick = () => { sh.remove(); setRecsShare(set); };
   const text = () => setText(set, wa);
@@ -5548,6 +5548,8 @@ const recapOf = set => { const o = pnotes.get(recapId(set)); return o && !o.dele
 const SND_IN = [[/^(lead|chant)$/i, 'micro chant'], [/chœur|chori/i, 'micro chant'], [/piano|clavier/i, '2 DI (stéréo)'], [/basse/i, 'DI'],
   [/guitare électrique/i, 'micro ampli (ou DI)'], [/guitare/i, 'DI (ou micro)'], [/batterie/i, 'micros batterie (grosse caisse, caisse claire, overheads)'],
   [/percu/i, 'micro percussions'], [/sax|trompette|violon|flûte|clarinette/i, 'micro instrument'], [/direction/i, 'micro d\'ordre (pour parler à l\'équipe)']];
+// Icône « enceinte de studio » (caisson, tweeter, boomer)
+const SPK = '<svg class="spk" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2.2"/><circle cx="12" cy="7.2" r="1.9"/><circle cx="12" cy="14.8" r="4.2"/><circle cx="12" cy="14.8" r="1.3"/></svg>';
 const SND_NEEDS = ['micro chant', 'micro chant sans fil', 'micro casque', 'DI (mono)', '2 DI (stéréo)', 'micro ampli', 'micro ampli (ou DI)', 'micro instrument', 'micros batterie (grosse caisse, caisse claire, overheads)', 'micro grosse caisse + 1 overhead', 'sa propre console (1 sortie)', 'pas d\'entrée'];
 const sndNeed = w => clean(w.need || '') || (SND_IN.find(([re]) => re.test(w.r || '')) || [])[1] || 'à voir';
 function sndText(set) {
@@ -5568,7 +5570,7 @@ function sndSheet(set) {
   const ed = canEdit(set.team);
   if (!set.snd && ed) { const leads = [...new Set(itemsOf(set.id).map(it => clean(it.lead || '')).filter(Boolean))]; if (leads.length) edit('set', set, { snd: { who: leads.map(n => ({ n, r: 'Lead' })), notes: '' } }); }
   const team = set.team ? members.filter(m => m.team_id === set.team && m.name) : [];
-  const sh = sheet(`<p>Fiche pour le son</p><small>Qui joue sur ce set : la liste des entrées et le déroulé sont prêts à envoyer à la personne au son.</small>
+  const sh = sheet(`<p>${SPK}Fiche pour le son</p><small>Qui joue sur ce set : la liste des entrées et le déroulé sont prêts à envoyer à la personne au son.</small>
     <div class="sndwho"></div>${ed ? `${team.length ? `<small>Ajouter depuis l'équipe :</small><div class="chips sndteam">${team.map(m => `<button type="button" data-n="${esc(m.name)}" data-r="${esc((m.tags || []).find(t => !/^(son|projection)$/i.test(t)) || '')}">${esc(m.name)}</button>`).join('')}</div>` : ''}<button type="button" class="alt sndadd">+ Ajouter quelqu'un</button>
     <textarea class="fld sndnotes" rows="2" placeholder="Notes pour le son (micro sans fil pour le pasteur, retour en plus…)"></textarea>` : ''}
     <pre class="preview sndprev"></pre><button class="ok sndsend">Envoyer</button><button class="alt sndcopy">Copier le texte</button><button class="cancel">Fermer</button>`);
@@ -7275,8 +7277,8 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
-  [140, 'Fiche pour le son (🔊) : le besoin de chaque musicien se modifie (ex. piano en DI mono au lieu de stéréo, micro sans fil…).'],
-  [139, 'Sets : touche la ligne « chants · min » pour la durée par partie, l\'heure de fin estimée et un créneau prévu (alerte si ça dépasse). « Partager › 🔊 Fiche pour le son » prépare les entrées et le déroulé pour le sonorisateur. Sax, trompette : Réglages › Affichage › Mon instrument, pour lire les accords transposés.'],
+  [140, 'Fiche pour le son : le besoin de chaque musicien se modifie (ex. piano en DI mono au lieu de stéréo, micro sans fil…).'],
+  [139, 'Sets : touche la ligne « chants · min » pour la durée par partie, l\'heure de fin estimée et un créneau prévu (alerte si ça dépasse). « Partager › Fiche pour le son » prépare les entrées et le déroulé pour le sonorisateur. Sax, trompette : Réglages › Affichage › Mon instrument, pour lire les accords transposés.'],
   [138, 'Agenda : l\'abonnement (Réglages › Rappels et agenda, ou Mes répétitions) affiche aussi tes sets, avec les chants partie par partie. Les agendas déjà abonnés les reçoivent tout seuls.'],
   [137, 'Sets : « + Partie » sépare le set en parties (Réception, Cérémonie…), visibles dans la liste, le mode scène, la répétition, les partages et le PDF.'],
   [136, 'Rappels : Réglages › Rappels pour recevoir une notification la veille et le jour de chaque répétition et de chaque set (sur iPhone/iPad, l\'app doit être ajoutée à l\'écran d\'accueil).'],

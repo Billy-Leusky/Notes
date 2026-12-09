@@ -1842,3 +1842,4 @@ body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-sele
 .sndsh .sndrow .sndneed{flex:1 1 100%;text-align:left;background:none;border:0;padding:0 0 2px;color:var(--mute);font-size:13px;font-weight:500}
 .sndsh .sndrow .sndneed.own{color:var(--acc)}
 .sndsh .sndrow .sndneed i{font-style:normal;text-decoration:underline;margin-left:4px;opacity:.8}
+svg.spk{width:1.15em;height:1.15em;vertical-align:-.2em;margin-right:6px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
