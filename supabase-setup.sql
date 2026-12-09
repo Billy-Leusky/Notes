@@ -373,7 +373,8 @@ create table if not exists public.cal_tokens (
 );
 alter table public.cal_tokens enable row level security;
 -- (voir la migration « calendar_subscription » : fonctions my_cal_token(p_reset) pour l'app,
---  et cal_feed_rows(p_token), réservée au serveur, qui liste les répétitions du compte)
+--  et cal_feed_rows(p_token), réservée au serveur, qui liste les répétitions du compte ;
+--  v138 : cal_feed_sets(p_token), réservée au serveur, qui liste ses sets avec les chants)
 
 -- Membres autorisés à diriger le mode scène (choisis par un responsable)
 alter table public.team_members add column if not exists can_lead boolean not null default false;

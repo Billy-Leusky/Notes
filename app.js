@@ -2135,7 +2135,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
-    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels</b><small>Notifications la veille et le jour des répétitions et des sets</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
+    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
   if (user && isAdmin && s.querySelector('.adminbtn')) { const ab = s.querySelector('.adminbtn'); ab.classList.remove('hidden'); ab.onclick = () => { s.remove(); adminSheet(); }; }
@@ -7144,6 +7144,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [138, 'Agenda : l\'abonnement (Réglages › Rappels et agenda, ou Mes répétitions) affiche aussi tes sets, avec les chants partie par partie. Les agendas déjà abonnés les reçoivent tout seuls.'],
   [137, 'Sets : « + Partie » sépare le set en parties (Réception, Cérémonie…), visibles dans la liste, le mode scène, la répétition, les partages et le PDF.'],
   [136, 'Rappels : Réglages › Rappels pour recevoir une notification la veille et le jour de chaque répétition et de chaque set (sur iPhone/iPad, l\'app doit être ajoutée à l\'écran d\'accueil).'],
   [135, 'Ableton : Lecture / Stop depuis le mode scène, repères du leader envoyés à Ableton, partie en cours allumée chez tous les musiciens, et fiche « séquence » par chant (clic, pads, durée, consigne).'],
@@ -7190,8 +7191,9 @@ async function notifSheet() {
     <label class="rhauto"><input type="checkbox" class="nfreh"> Répétitions (personnelles et de mes équipes)</label>
     <label class="rhauto"><input type="checkbox" class="nfset"> Sets (cultes, concerts…)</label>
     <small class="nfwhen">La veille à 19h, puis le jour même 2 h avant (ou à 8h s'il n'y a pas d'heure). Pas de rappel si tu as répondu « absent », ni la nuit.</small>
-    <button type="button" class="ok nfon">Activer les rappels sur cet appareil</button><button type="button" class="alt nftest hidden">Envoyer une notification de test</button><button type="button" class="alt nfoff hidden">Couper les rappels sur cet appareil</button><button class="cancel">Fermer</button>`);
+    <button type="button" class="ok nfon">Activer les rappels sur cet appareil</button><button type="button" class="alt nftest hidden">Envoyer une notification de test</button><button type="button" class="alt nfoff hidden">Couper les rappels sur cet appareil</button><button type="button" class="alt nfcal">📅 Voir mes répétitions et sets dans mon agenda</button><button class="cancel">Fermer</button>`);
   sh.classList.add('notifsh');
+  sh.querySelector('.nfcal').onclick = () => { sh.remove(); calSubscribe(); };
   const $n = q => sh.querySelector(q);
   $n('.nfreh').checked = pref('nfReh', '1') === '1'; $n('.nfset').checked = pref('nfSet', '1') === '1';
   const f = () => ({ reh: $n('.nfreh').checked, set: $n('.nfset').checked });
@@ -7458,26 +7460,32 @@ async function calSubscribe(reset) {
   try { const { data, error } = await sb.rpc('my_cal_token', { p_reset: !!reset }); if (error) throw error; tok = data; }
   catch (e) { toast('Impossible de créer le lien : vérifie ta connexion.'); return; }
   const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
-  const https = 'https://hblqrpppbtljrncpjrsy.supabase.co/functions/v1/agenda?t=' + tok + (tz ? '&tz=' + encodeURIComponent(tz) : '');
-  const webcal = https.replace(/^https:/, 'webcal:');
+  let w = pref('calW', 'rs');
+  const base = 'https://hblqrpppbtljrncpjrsy.supabase.co/functions/v1/agenda?t=' + tok + (tz ? '&tz=' + encodeURIComponent(tz) : '');
+  const httpsOf = () => base + (w === 'rs' ? '' : '&w=' + w), calName = () => ({ r: 'Répétitions', s: 'Sets' }[w] || 'Sets & Notes');
   const ios = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent), android = /Android/i.test(navigator.userAgent);
   const apple = `<button type="button" class="${ios ? 'ok' : 'alt'} csa">Apple Calendrier<small>iPhone, iPad, Mac : « S'abonner »</small></button>`;
   const google = `<button type="button" class="${android ? 'ok' : 'alt'} csg">Google Agenda<small>Android, Samsung (compte Google), ordinateur</small></button>`;
-  const sh = sheet(`<p>S'abonner dans mon agenda</p><small class="calsum">À faire une seule fois : tes répétitions (et celles partagées par tes équipes) apparaîtront ensuite toutes seules dans ton agenda, et suivront les changements.</small>
+  const sh = sheet(`<p>S'abonner dans mon agenda</p><small class="calsum">À faire une seule fois : tes répétitions et tes sets (et ceux de tes équipes) apparaîtront ensuite tout seuls dans ton agenda, avec la liste des chants, et suivront les changements.</small>
+    <div class="seg small calw"><button type="button" data-w="rs">Tout</button><button type="button" data-w="r">Répétitions</button><button type="button" data-w="s">Sets</button></div>
     <div class="calbtns">${ios ? apple + google : google + apple}
     <button type="button" class="alt cso">Outlook<small>Microsoft, Hotmail</small></button>
     <button type="button" class="alt csc">Copier le lien<small>pour un autre agenda (« Ajouter par URL »)</small></button></div>
     <small class="rqh">Google : si l'ajout ne se propose pas sur le téléphone, fais-le une fois sur un ordinateur (calendar.google.com › Autres agendas › À partir de l'URL) avec le lien copié. L'agenda se met à jour tout seul, parfois avec quelques heures de décalage chez Google.</small>
     <button type="button" class="alt csr">Créer un nouveau lien (l'ancien ne marchera plus)</button><button class="cancel">Fermer</button>`);
   sh.classList.add('calsheet');
+  const drawW = () => sh.querySelectorAll('.calw button').forEach(b => b.classList.toggle('on', b.dataset.w === w));
+  drawW();
   const open = u => { if (!window.open(u, '_blank', 'noopener')) location.href = u; };
   sh.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
+    const https = httpsOf(), webcal = https.replace(/^https:/, 'webcal:');
+    if (b.dataset.w) { w = b.dataset.w; setPref('calW', w); drawW(); return; }
     if (b.classList.contains('csa')) { location.href = webcal; }
     else if (b.classList.contains('csg')) open('https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(webcal));
-    else if (b.classList.contains('cso')) open('https://outlook.live.com/calendar/0/addfromweb?url=' + encodeURIComponent(https) + '&name=' + encodeURIComponent('Répétitions'));
+    else if (b.classList.contains('cso')) open('https://outlook.live.com/calendar/0/addfromweb?url=' + encodeURIComponent(https) + '&name=' + encodeURIComponent(calName()));
     else if (b.classList.contains('csc')) { try { await navigator.clipboard.writeText(https); toast('Lien copié'); } catch (x) { valueSheet('Lien de l\'agenda', https, {}, () => {}); } }
-    else if (b.classList.contains('csr')) ask('Créer un nouveau lien ? Les agendas abonnés avec l\'ancien lien ne recevront plus tes répétitions.', () => { sh.remove(); calSubscribe(true); }, 'Nouveau lien');
+    else if (b.classList.contains('csr')) ask('Créer un nouveau lien ? Les agendas abonnés avec l\'ancien lien ne recevront plus tes répétitions ni tes sets.', () => { sh.remove(); calSubscribe(true); }, 'Nouveau lien');
   });
 }
 let rehOpen = null;
