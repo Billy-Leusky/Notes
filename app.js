@@ -4881,7 +4881,7 @@ function setRecsShare(set) {
 $('#set-share').onclick = () => {
   const set = curSet(); if (!set) return;
   let wa = pref('shareFmt', 'wa') === 'wa';
-  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt recsall">🎙 Envoyer des enregistrements du set</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><button class="alt sndb">🎚 Fiche pour le son</button><div class="rolink"></div><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt recsall">🎙 Envoyer des enregistrements du set</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><button class="alt sndb">🔊 Fiche pour le son</button><div class="rolink"></div><button class="cancel">Fermer</button>');
   drawRoLink(sh.querySelector('.rolink'), set);
   sh.querySelector('.recsall').onclick = () => { sh.remove(); setRecsShare(set); };
   const text = () => setText(set, wa);
@@ -5548,12 +5548,14 @@ const recapOf = set => { const o = pnotes.get(recapId(set)); return o && !o.dele
 const SND_IN = [[/^(lead|chant)$/i, 'micro chant'], [/chœur|chori/i, 'micro chant'], [/piano|clavier/i, '2 DI (stéréo)'], [/basse/i, 'DI'],
   [/guitare électrique/i, 'micro ampli (ou DI)'], [/guitare/i, 'DI (ou micro)'], [/batterie/i, 'micros batterie (grosse caisse, caisse claire, overheads)'],
   [/percu/i, 'micro percussions'], [/sax|trompette|violon|flûte|clarinette/i, 'micro instrument'], [/direction/i, 'micro d\'ordre (pour parler à l\'équipe)']];
+const SND_NEEDS = ['micro chant', 'micro chant sans fil', 'micro casque', 'DI (mono)', '2 DI (stéréo)', 'micro ampli', 'micro ampli (ou DI)', 'micro instrument', 'micros batterie (grosse caisse, caisse claire, overheads)', 'micro grosse caisse + 1 overhead', 'sa propre console (1 sortie)', 'pas d\'entrée'];
+const sndNeed = w => clean(w.need || '') || (SND_IN.find(([re]) => re.test(w.r || '')) || [])[1] || 'à voir';
 function sndText(set) {
   const o = set.snd || {}, who = (o.who || []).filter(w => !/^(son|projection)$/i.test(w.r || '')), its = itemsOf(set.id);
   const rank = w => { const k = SND_IN.findIndex(([re]) => re.test(w.r || '')); return k < 0 ? 99 : k; };
-  const L = ['🎚 *Fiche son · ' + (clean(set.name || '') || 'Set') + '*', [set.date && dLong(set.date), set.time && set.time.replace(':', 'h'), set.place].filter(Boolean).join(' · '), ''];
+  const L = ['🔊 *Fiche son · ' + (clean(set.name || '') || 'Set') + '*', [set.date && dLong(set.date), set.time && set.time.replace(':', 'h'), set.place].filter(Boolean).join(' · '), ''];
   let n = 0;
-  if (who.length) { L.push('*Entrées*'); [...who].sort((a, b) => rank(a) - rank(b)).forEach(w => { const x = SND_IN.find(([re]) => re.test(w.r || '')); L.push(++n + '. ' + (w.r || '?') + ' – ' + (w.n || '?') + ' : ' + (x ? x[1] : 'à voir')); }); }
+  if (who.length) { L.push('*Entrées*'); [...who].sort((a, b) => rank(a) - rank(b)).forEach(w => L.push(++n + '. ' + (w.r || '?') + ' – ' + (w.n || '?') + ' : ' + sndNeed(w))); }
   const seq = its.filter(it => (songs.get(it.songId) || {}).abseq);
   if (seq.length) L.push(++n + '. Séquences (Ableton) : 2 DI (stéréo)' + (seq.some(it => songs.get(it.songId).abseq.click) ? ' · clic à envoyer dans les retours' : ''));
   L.push('', '*Retours* : ' + (who.length ? who.length + ' musicien' + (who.length > 1 ? 's' : '') : 'à préciser'));
@@ -5574,7 +5576,7 @@ function sndSheet(set) {
   const who = () => ((set.snd || {}).who || []);
   const save = w => { edit('set', set, { snd: { ...(set.snd || {}), who: w } }); draw(); };
   const draw = () => {
-    html(sh.querySelector('.sndwho'), who().map((w, i) => `<div class="sndrow"><b>${esc(w.n)}</b><button type="button" class="sndrole" data-i="${i}"${ed ? '' : ' disabled'}>${esc(w.r || 'Rôle ?')}</button>${ed ? `<button type="button" class="sndx" data-i="${i}" aria-label="Retirer">✕</button>` : ''}</div>`).join('') || '<small class="rqh">Personne pour l\'instant.</small>');
+    html(sh.querySelector('.sndwho'), who().map((w, i) => `<div class="sndrow"><b>${esc(w.n)}</b><button type="button" class="sndrole" data-i="${i}"${ed ? '' : ' disabled'}>${esc(w.r || 'Rôle ?')}</button>${ed ? `<button type="button" class="sndx" data-i="${i}" aria-label="Retirer">✕</button>` : ''}<button type="button" class="sndneed${w.need ? ' own' : ''}" data-i="${i}"${ed ? '' : ' disabled'}>🔌 ${esc(sndNeed(w))}${ed ? ' <i>Modifier</i>' : ''}</button></div>`).join('') || '<small class="rqh">Personne pour l\'instant.</small>');
     sh.querySelector('.sndprev').textContent = sndText(set);
   };
   const pickRole = (title, done) => { const r = sheet(`<p>${esc(title)}</p><div class="chips">${ROLES.filter(x => !/^(son|projection)$/i.test(x)).map(x => `<button type="button" data-r="${esc(x)}">${esc(x)}</button>`).join('')}</div><button class="cancel">Annuler</button>`); r.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) { r.remove(); done(b.dataset.r); } }); };
@@ -5586,6 +5588,10 @@ function sndSheet(set) {
     if (b.classList.contains('sndcopy')) { navigator.clipboard.writeText(sndText(set)).then(() => toast('Fiche copiée'), () => {}); return; }
     if (!ed) return;
     if (b.classList.contains('sndx')) { const w = who().slice(); w.splice(+b.dataset.i, 1); save(w); }
+    else if (b.classList.contains('sndneed')) {
+      const i = +b.dataset.i, w0 = who()[i], def = (SND_IN.find(([re]) => re.test(w0.r || '')) || [])[1] || '';
+      valueSheet('Besoin de ' + w0.n + (w0.r ? ' (' + w0.r + ')' : ''), w0.need || '', { placeholder: def || 'ex. DI (mono)', sugg: SND_NEEDS, clear: 'Revenir au besoin habituel' + (def ? ' (' + def + ')' : '') }, v => save(who().map((x, k) => k === i ? { ...x, need: v || undefined } : x)));
+    }
     else if (b.classList.contains('sndrole')) pickRole('Rôle de ' + who()[+b.dataset.i].n, r => { const w = who().map((x, k) => k === +b.dataset.i ? { ...x, r } : x); save(w); });
     else if (b.dataset.n != null) { const add = r => save([...who(), { n: b.dataset.n, r }]); if (b.dataset.r) add(b.dataset.r); else pickRole('Rôle de ' + b.dataset.n, add); }
     else if (b.classList.contains('sndadd')) valueSheet('Nom', '', { placeholder: 'ex. Yanis' }, n => { if (n) pickRole('Rôle de ' + n, r => save([...who(), { n, r }])); });
@@ -7269,7 +7275,8 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
-  [139, 'Sets : touche la ligne « chants · min » pour la durée par partie, l\'heure de fin estimée et un créneau prévu (alerte si ça dépasse). « Partager › Fiche pour le son » prépare les entrées et le déroulé pour le sonorisateur. Sax, trompette : Réglages › Affichage › Mon instrument, pour lire les accords transposés.'],
+  [140, 'Fiche pour le son (🔊) : le besoin de chaque musicien se modifie (ex. piano en DI mono au lieu de stéréo, micro sans fil…).'],
+  [139, 'Sets : touche la ligne « chants · min » pour la durée par partie, l\'heure de fin estimée et un créneau prévu (alerte si ça dépasse). « Partager › 🔊 Fiche pour le son » prépare les entrées et le déroulé pour le sonorisateur. Sax, trompette : Réglages › Affichage › Mon instrument, pour lire les accords transposés.'],
   [138, 'Agenda : l\'abonnement (Réglages › Rappels et agenda, ou Mes répétitions) affiche aussi tes sets, avec les chants partie par partie. Les agendas déjà abonnés les reçoivent tout seuls.'],
   [137, 'Sets : « + Partie » sépare le set en parties (Réception, Cérémonie…), visibles dans la liste, le mode scène, la répétition, les partages et le PDF.'],
   [136, 'Rappels : Réglages › Rappels pour recevoir une notification la veille et le jour de chaque répétition et de chaque set (sur iPhone/iPad, l\'app doit être ajoutée à l\'écran d\'accueil).'],

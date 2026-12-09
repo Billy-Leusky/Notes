@@ -1838,3 +1838,7 @@ body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-sele
 .sndsh .sndprev{max-height:30vh;overflow:auto}
 .dursh .dusec .duslot,.sndsh .sndrow button{min-height:0;height:auto;line-height:1.3;flex:none}
 .dursh .durow{min-height:0;height:auto}
+.sndsh .sndrow{flex-wrap:wrap}
+.sndsh .sndrow .sndneed{flex:1 1 100%;text-align:left;background:none;border:0;padding:0 0 2px;color:var(--mute);font-size:13px;font-weight:500}
+.sndsh .sndrow .sndneed.own{color:var(--acc)}
+.sndsh .sndrow .sndneed i{font-style:normal;text-decoration:underline;margin-left:4px;opacity:.8}
