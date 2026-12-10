@@ -1365,7 +1365,7 @@ function stopRec() {
     r.mr.onstop = async () => {
       r.stream.getTracks().forEach(t => t.stop());
       const blob = new Blob(r.chunks, { type: r.mr.mimeType || 'audio/mp4' });
-      if (dur < 0.5) { // micro coupé aussitôt : rien d'utile, on ne garde pas une fiche vide
+      if (dur < 0.15) { // micro coupé aussitôt : rien d'utile, on ne garde pas une fiche vide
         try { localStorage.removeItem('recPending'); } catch (e) {}
         setTimeout(() => { for (const x of r.saved) delAudio(x).catch(() => {}); }, 1500);
         keepAwake(awakeWanted()); res(); return;
