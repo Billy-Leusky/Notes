@@ -1119,9 +1119,27 @@ const micBusy = () => { try { return !!rec || recStarting || (typeof T !== 'unde
       if (mini.a && mini.a !== this && !mini.a.paused) { try { mini.a.pause(); } catch (e) {} }
       mini.a = this; setTimeout(miniDraw);
       if (!micBusy()) { audioSess('playback'); if (!rec && !recStarting) closeStrayMics(); }
+      monoOut(this);
     }
     return play0.apply(this, arguments);
   };
+}
+// Android à 2 haut-parleurs (écouteur + bas) : un enregistrement stéréo dont le son est surtout sur un canal sort par l'écouteur.
+// On mixe en mono (les deux haut-parleurs jouent la même chose). Uniquement les blobs locaux (pas de souci CORS).
+let monoCtx = null;
+function monoOut(el) {
+  if (!/Android/i.test(navigator.userAgent) || pref('monoOut', '1') !== '1') return;
+  try {
+    const src = el.currentSrc || el.src || '';
+    if (!el.__mono && !src.startsWith('blob:')) return;
+    if (!monoCtx) monoCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!el.__mono) {
+      const n = monoCtx.createMediaElementSource(el), g = monoCtx.createGain();
+      g.channelCount = 1; g.channelCountMode = 'explicit'; g.channelInterpretation = 'speakers';
+      n.connect(g); g.connect(monoCtx.destination); el.__mono = 1;
+    }
+    if (monoCtx.state !== 'running') monoCtx.resume().catch(() => {});
+  } catch (e) { console.warn('mono', e); }
 }
 const onScreen = el => { if (!el || !el.isConnected || el.offsetParent === null && !el.classList.contains('sheet')) return false; const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
 let miniLast = 0;
@@ -7368,6 +7386,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [145, 'Android : les enregistrements sortent sur les deux haut-parleurs (mixage mono), plus seulement par l’écouteur du haut.'],
   [144, 'Android : un micro resté ouvert est fermé dès qu\'on lance une écoute, pour que le son reparte sur le haut-parleur.'],
   [143, 'iPhone / iPad : après un enregistrement, les audios sortent de nouveau sur le haut-parleur (et non plus sur l\'écouteur des appels), même en mode silencieux.'],
   [142, 'Lecture : quand tu quittes l\'écran d\'un audio en cours, un petit lecteur reste en haut (pause, −10 s, « Y aller », fermer). Enregistrements sauvages faits hors ligne : envoi affiché (« envoi des enregistrements 3/12 »), plus de doublon vide si on appuie deux fois, et la liste se met à jour toute seule sur les autres appareils.'],
