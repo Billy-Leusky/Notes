@@ -1094,6 +1094,21 @@ const mini = { a: null };
 // On choisit la sortie : « playback » (haut-parleur, même en mode silencieux) pour écouter,
 // « play-and-record » seulement le temps d'enregistrer ou d'accorder.
 const audioSess = t => { try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (e) {} };
+// Android : tant qu'un micro est ouvert, le téléphone reste en mode « appel » et le son sort par
+// l'écouteur. Tous les micros ouverts sont suivis ; une lecture (hors enregistrement) les ferme.
+const liveMics = new Set();
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  const gum0 = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = async c => { const st = await gum0(c); if (c && c.audio) liveMics.add(st); return st; };
+}
+function closeStrayMics() {
+  for (const st of [...liveMics]) {
+    const live = st.getTracks().some(t => t.readyState === 'live');
+    if (!live) { liveMics.delete(st); continue; }
+    if ((rec && rec.stream === st) || st.__keep) continue; // enregistrement ou accordeur en cours
+    st.getTracks().forEach(t => t.stop()); liveMics.delete(st);
+  }
+}
 const micBusy = () => { try { return !!rec || recStarting || (typeof T !== 'undefined' && !!T.stream); } catch (e) { return !!rec; } };
 {
   const play0 = HTMLMediaElement.prototype.play;
@@ -1103,7 +1118,7 @@ const micBusy = () => { try { return !!rec || recStarting || (typeof T !== 'unde
       if (!this.__ui) { const sh = [...document.querySelectorAll('.sheet')].pop(); if (sh) this.__ui = sh; }
       if (mini.a && mini.a !== this && !mini.a.paused) { try { mini.a.pause(); } catch (e) {} }
       mini.a = this; setTimeout(miniDraw);
-      if (!micBusy()) audioSess('playback');
+      if (!micBusy()) { audioSess('playback'); if (!rec && !recStarting) closeStrayMics(); }
     }
     return play0.apply(this, arguments);
   };
@@ -7353,6 +7368,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [144, 'Android : un micro resté ouvert est fermé dès qu\'on lance une écoute, pour que le son reparte sur le haut-parleur.'],
   [143, 'iPhone / iPad : après un enregistrement, les audios sortent de nouveau sur le haut-parleur (et non plus sur l\'écouteur des appels), même en mode silencieux.'],
   [142, 'Lecture : quand tu quittes l\'écran d\'un audio en cours, un petit lecteur reste en haut (pause, −10 s, « Y aller », fermer). Enregistrements sauvages faits hors ligne : envoi affiché (« envoi des enregistrements 3/12 »), plus de doublon vide si on appuie deux fois, et la liste se met à jour toute seule sur les autres appareils.'],
   [140, 'Fiche pour le son : le besoin de chaque musicien se modifie (ex. piano en DI mono au lieu de stéréo, micro sans fil…).'],
@@ -7893,7 +7909,7 @@ function tunerSheet() {
     if (rec) { toast('Un enregistrement est en cours : arrête-le d\'abord.'); return; }
     try {
       audioSess('play-and-record');
-      T.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      T.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); T.stream.__keep = 1;
       const AC = window.AudioContext || window.webkitAudioContext; T.ctx = new AC();
       const src = T.ctx.createMediaStreamSource(T.stream), hp = T.ctx.createBiquadFilter(), lp = T.ctx.createBiquadFilter();
       hp.type = 'highpass'; hp.frequency.value = 24; lp.type = 'lowpass'; lp.frequency.value = 1500;
