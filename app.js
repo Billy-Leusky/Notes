@@ -1262,6 +1262,46 @@ async function startRec(opts) {
   recStarting = true;
   try { await startRec0(opts); } finally { recStarting = false; }
 }
+// Certains appareils livrent un son « stéréo » avec un canal muet (micro mono rangé à gauche) ou très
+// déséquilibré : au casque ou sur un téléphone à deux haut-parleurs, le son ne sort que d'un côté.
+// L'enregistrement passe par un petit mélangeur : stéréo tel quel tant que les deux canaux sont
+// équilibrés ; dès qu'un canal est muet (tout de suite) ou nettement plus faible (≈ −15 dB sur
+// quelques secondes de son), le bon canal est recopié des deux côtés, jusqu'à la fin.
+async function stereoFix(stream, cap) {
+  let ctx = null;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    ctx = new AC();
+    if (ctx.state !== 'running') { try { await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 600))]); } catch (e) {} }
+    if (ctx.state !== 'running') { ctx.close().catch(() => {}); return null; } // pas sûr de capter : micro direct
+    const src = ctx.createMediaStreamSource(stream), sp = ctx.createChannelSplitter(2), mg = ctx.createChannelMerger(2);
+    const dest = ctx.createMediaStreamDestination(); dest.channelCount = 2;
+    src.connect(sp);
+    const G = {}; // G.ab : du canal a (entrée) vers b (sortie)
+    for (const [a, b] of [[0, 0], [0, 1], [1, 0], [1, 1]]) { const g = ctx.createGain(); g.gain.value = a === b ? 1 : 0; sp.connect(g, a); g.connect(mg, 0, b); G[a + '' + b] = g; }
+    mg.connect(dest);
+    const an = [0, 1].map(i => { const x = ctx.createAnalyser(); x.fftSize = 2048; sp.connect(x, i); return x; });
+    const buf = new Float32Array(2048);
+    const lvl = x => { x.getFloatTimeDomainData(buf); let s = 0, m = 0; for (let i = 0; i < buf.length; i++) { s += buf[i] * buf[i]; m = Math.max(m, Math.abs(buf[i])); } return [Math.sqrt(s / buf.length), m]; };
+    let done = false, n = 0, sum = [0, 0], zero = 0;
+    const mono = k => { // k : canal à garder
+      done = true; const t = ctx.currentTime;
+      for (const b of [0, 1]) { G[k + '' + b].gain.setTargetAtTime(1, t, .02); G[(1 - k) + '' + b].gain.setTargetAtTime(0, t, .02); }
+      if (cap) cap.mono = k ? 'droite' : 'gauche';
+    };
+    const iv = setInterval(() => {
+      if (done) return;
+      if (ctx.state !== 'running') { ctx.resume().catch(() => {}); return; }
+      const [l, ml] = lvl(an[0]), [r, mr] = lvl(an[1]);
+      if (Math.max(ml, mr) < .002) return; // silence : rien à juger
+      if (!ml || !mr) { if (++zero >= 2) mono(ml ? 0 : 1); return; } // un canal strictement muet
+      n++; sum[0] += l; sum[1] += r;
+      if (n >= 12) { const lo = Math.min(sum[0], sum[1]), hi = Math.max(sum[0], sum[1]); if (lo < hi * .18) mono(sum[0] >= sum[1] ? 0 : 1); else if (n >= 40) done = true; }
+    }, 200);
+    ctx.onstatechange = () => { if (ctx.state === 'suspended' || ctx.state === 'interrupted') ctx.resume().catch(() => {}); };
+    return { out: dest.stream, close() { clearInterval(iv); ctx.close().catch(() => {}); } };
+  } catch (e) { console.warn('stéréo', e); if (ctx) ctx.close().catch(() => {}); return null; }
+}
 async function startRec0(opts) {
   audioSess('play-and-record');
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Enregistrement non disponible ici. Ouvre l'app dans Safari, via une adresse https."); return; }
@@ -1297,10 +1337,13 @@ async function startRec0(opts) {
   // AAC (lu partout, iPhone comme Android) si possible, sinon Opus ; débit élevé pour la musique
   const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
   const ro = { audioBitsPerSecond: music ? 192000 : 96000 }; if (type) ro.mimeType = type;
+  // Micro « stéréo » dont un canal est muet ou très faible : on recopie le bon canal des deux côtés
+  const fix = music ? await stereoFix(stream, cap) : null;
+  const rs = fix ? fix.out : stream;
   let mr;
-  try { mr = new MediaRecorder(stream, ro); } catch (e) { mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined); }
+  try { mr = new MediaRecorder(rs, ro); } catch (e) { mr = new MediaRecorder(rs, type ? { mimeType: type } : undefined); }
   const chunks = [];
-  rec = { mr, stream, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone, key: uid(), n: 0, saved: [], cap };
+  rec = { mr, stream, fix, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone, key: uid(), n: 0, saved: [], cap };
   const r0 = rec;
   // chaque seconde de son est aussi gardée sur l'appareil : si le téléphone ferme l'app pendant
   // l'enregistrement, il est récupéré au prochain lancement (Enregistrements sauvages)
@@ -1404,6 +1447,7 @@ function stopRec() {
     $('#recbar').classList.add('hidden');
     r.mr.onstop = async () => {
       r.stream.getTracks().forEach(t => t.stop());
+      if (r.fix) r.fix.close();
       const blob = new Blob(r.chunks, { type: r.mr.mimeType || 'audio/mp4' });
       if (dur < 0.15) { // micro coupé aussitôt : rien d'utile, on ne garde pas une fiche vide
         try { localStorage.removeItem('recPending'); } catch (e) {}
@@ -7386,6 +7430,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [146, 'Enregistrement : si le micro ne donne du son que d’un côté, le bon canal est recopié des deux côtés (plus de son « à gauche seulement » au casque).'],
   [145, 'Android : les enregistrements sortent sur les deux haut-parleurs (mixage mono), plus seulement par l’écouteur du haut.'],
   [144, 'Android : un micro resté ouvert est fermé dès qu\'on lance une écoute, pour que le son reparte sur le haut-parleur.'],
   [143, 'iPhone / iPad : après un enregistrement, les audios sortent de nouveau sur le haut-parleur (et non plus sur l\'écouteur des appels), même en mode silencieux.'],
