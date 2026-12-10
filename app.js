@@ -1086,6 +1086,58 @@ document.addEventListener('pointerdown', e => {
   });
 });
 function stopPlay() { if (!playing) return; playing.a.pause(); if (playing.chip.isConnected) resetChip(playing.chip); playing = null; }
+// ---------- Mini-lecteur en haut de l'écran ----------
+// Toute lecture (enregistrement, écoute du set, répétition…) est suivie : quand son lecteur n'est
+// plus à l'écran, une barre en haut permet pause/lecture, reculer de 10 s, y retourner et fermer.
+const mini = { a: null };
+{
+  const play0 = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    if (this.tagName === 'AUDIO' || !this.tagName || this instanceof HTMLAudioElement) {
+      if (!this.__mini) { this.__mini = 1; ['play', 'pause', 'ended', 'timeupdate', 'emptied'].forEach(ev => this.addEventListener(ev, () => { if (mini.a === this) miniDraw(); })); }
+      if (!this.__ui) { const sh = [...document.querySelectorAll('.sheet')].pop(); if (sh) this.__ui = sh; }
+      if (mini.a && mini.a !== this && !mini.a.paused) { try { mini.a.pause(); } catch (e) {} }
+      mini.a = this; setTimeout(miniDraw);
+    }
+    return play0.apply(this, arguments);
+  };
+}
+const onScreen = el => { if (!el || !el.isConnected || el.offsetParent === null && !el.classList.contains('sheet')) return false; const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
+let miniLast = 0;
+function miniDraw() {
+  const a = mini.a, bar = $('#mini'); if (!bar) return;
+  const dead = !a || a.ended || (!a.src && !a.currentSrc), d = a && isFinite(a.duration) ? a.duration : 0;
+  const show = !dead && !document.body.classList.contains('recording') && !onScreen(a.__ui) && !(a.paused && !a.currentTime);
+  bar.classList.toggle('hidden', !show); document.body.classList.toggle('minion', show);
+  if (!show) return;
+  const now = performance.now(); if (now - miniLast < 200 && !a.paused) { bar.querySelector('.mnfill').style.width = (d ? a.currentTime / d * 100 : 0) + '%'; return; } miniLast = now;
+  bar.querySelector('.mnt').textContent = a.__title || 'Lecture en cours';
+  bar.querySelector('.mntm').textContent = fmt(a.currentTime || 0) + (d ? ' / ' + fmt(d) : '');
+  bar.querySelector('.mnpp').innerHTML = a.paused ? I.play : PAUSE_I;
+  bar.querySelector('.mnfill').style.width = (d ? a.currentTime / d * 100 : 0) + '%';
+  bar.querySelector('.mngo').classList.toggle('hidden', !a.__where && !(a.__ui && a.__ui.isConnected));
+}
+addEventListener('scroll', () => { if (mini.a) miniDraw(); }, { capture: true, passive: true });
+new MutationObserver(() => { if (mini.a) miniDraw(); }).observe(document.body, { childList: true });
+async function miniGo() {
+  const a = mini.a; if (!a) return;
+  const flash = el => { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400); };
+  if (a.__ui && a.__ui.isConnected) { if (a.__ui.classList.contains('sheet')) document.body.append(a.__ui); else flash(a.__ui); return; }
+  const w = a.__where; if (!w) return;
+  document.querySelectorAll('.sheet').forEach(x => x.remove());
+  if (w.inbox) { inboxSheet(); } else if (w.note) { const n = await get('notes', w.note); if (n && !n.deleted) { tab = 'notes'; nav = []; openNote(n); } }
+  else { tab = w.tab; nav = w.nav; render(true); }
+  setTimeout(() => { const c = document.querySelector(`.rec[data-id="${CSS.escape(w.id)}"]`); if (c) { if (playing && playing.a === a) { playing.chip = c; a.__ui = c; c.querySelector('.pl').innerHTML = a.paused ? I.play : I.pause; } flash(c); } miniDraw(); }, 350);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('#mini button'); if (!b || !mini.a) return;
+  const a = mini.a; haptic();
+  if (b.classList.contains('mnpp')) a.paused ? a.play().catch(() => {}) : a.pause();
+  else if (b.classList.contains('mnback')) a.currentTime = Math.max(0, a.currentTime - 10);
+  else if (b.classList.contains('mngo')) miniGo();
+  else if (b.classList.contains('mnx')) { a.pause(); if (a.__stop) try { a.__stop(); } catch (x) {} if (playing && playing.a === a) stopPlay(); mini.a = null; }
+  miniDraw();
+});
 // Audio absent de cet appareil et pas encore dans le cloud : il est resté sur l'appareil qui l'a
 // enregistré (envoi pas encore fait). On explique quoi faire au lieu d'un simple « introuvable ».
 function audioMissingSheet(c) {
@@ -1101,6 +1153,7 @@ function audioMissingSheet(c) {
 // Lecture déclarée au téléphone (Media Session) : titre sur l'écran verrouillé, et boutons des
 // écouteurs Bluetooth / du casque (lecture, pause, ±10 s, chant suivant / précédent) qui pilotent l'app.
 function mediaSess(a, title, ex) {
+  if (a) { a.__title = title || a.__title; if (ex && ex.stop) a.__stop = ex.stop; }
   const ms = navigator.mediaSession; if (!ms || !a) return;
   try {
     ms.metadata = new MediaMetadata({ title: title || 'Enregistrement', artist: 'Sets & Notes', artwork: [{ src: 'icon-noir-192.png', sizes: '192x192', type: 'image/png' }] });
@@ -1134,6 +1187,7 @@ function togglePlay(c) {
   }
   const a = new Audio(url), d = +c.dataset.d || 1;
   playing = { a, chip: c };
+  a.__ui = c; a.__where = { nav: JSON.parse(JSON.stringify(nav)), tab, id: c.dataset.id, inbox: !!c.closest('.inbox'), note: cur && !$('#editor').classList.contains('hidden') ? cur.id : null };
   mediaSess(a, c.dataset.title, { stop: () => stopPlay() });
   a.onplay = () => c.querySelector('.pl').innerHTML = I.pause;
   a.onpause = () => c.querySelector('.pl').innerHTML = I.play;
@@ -1163,8 +1217,13 @@ $('#mic').addEventListener('click', () => {
 });
 // Bouton « Enregistrer » d'une fiche : démarre, ou arrête si un enregistrement est en cours
 const recToggle = (title, onDone) => rec ? stopRec() : startRec({ title, onDone });
+let recStarting = false;
 async function startRec(opts) {
-  if (rec) return;
+  if (rec || recStarting) return; // deux appuis rapprochés : un seul enregistrement
+  recStarting = true;
+  try { await startRec0(opts); } finally { recStarting = false; }
+}
+async function startRec0(opts) {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Enregistrement non disponible ici. Ouvre l'app dans Safari, via une adresse https."); return; }
   let stream;
   // Mode « musique » (par défaut) : son brut, sans les traitements prévus pour les appels
@@ -1306,6 +1365,11 @@ function stopRec() {
     r.mr.onstop = async () => {
       r.stream.getTracks().forEach(t => t.stop());
       const blob = new Blob(r.chunks, { type: r.mr.mimeType || 'audio/mp4' });
+      if (dur < 0.5) { // micro coupé aussitôt : rien d'utile, on ne garde pas une fiche vide
+        try { localStorage.removeItem('recPending'); } catch (e) {}
+        setTimeout(() => { for (const x of r.saved) delAudio(x).catch(() => {}); }, 1500);
+        keepAwake(awakeWanted()); res(); return;
+      }
       const id = uid();
       await putAudio({ id, blob, d: dur });
       urls[id] = URL.createObjectURL(blob); memBlob(id, blob);
@@ -1790,6 +1854,8 @@ function push() {
     await flush();
     const todo = [];
     for (const [kind, st] of Object.entries(KIND_STORE)) for (const o of await all(st)) if (o.dirty) todo.push([kind, memOf(kind, o.id) || o]);
+    // nombre d'audios à envoyer (affiché : « envoi des enregistrements 3/12 »)
+    { let n = 0; for (const [kind, o] of todo) if (kind === 'rec' && !o.deleted && o.owner === user.id) { const a = await getAudio(o.id); if (a && !a.up) n++; } upProg.n = n; upProg.done = 0; syncUI(); }
     // envoi en parallèle (6 à la fois) : un gros import (des centaines de chants) part bien plus vite
     let next = 0;
     let firstErr = null;
@@ -1798,7 +1864,7 @@ function push() {
     if (firstErr) throw firstErr;
     lastSync = Date.now(); syncErr = '';
   })().catch(e => { syncErr = errText(e); console.warn('envoi', e); })
-    .finally(() => { pushing = null; syncUI(); if (pushAgain) { pushAgain = false; pushSoon(); } });
+    .finally(() => { pushing = null; upProg.n = upProg.done = 0; syncUI(); if (pushAgain) { pushAgain = false; pushSoon(); } });
   syncUI();
   return pushing;
 }
@@ -1847,12 +1913,14 @@ async function discard(kind, o) {
   if (data) await applyRow(data);
   else { if (MEM[kind]) MEM[kind].delete(o.id); await del(KIND_STORE[kind], o.id); refreshUI(); }
 }
+const upProg = { n: 0, done: 0 };
 async function uploadAudio(kind, o) {
   const ids = o.deleted ? [] : kind === 'note' ? recIdsOf(o.html) : kind === 'rec' && o.owner === user.id ? [o.id] : [];
   for (const id of ids) {
     try {
       const a = await getAudio(id);
       if (!a || a.up) continue;
+      if (!upProg.n) { upProg.n = 1; upProg.done = 0; } syncUI();
       if (await r2On()) {
         const { url } = await r2Call({ op: 'put', id });
         const r = await fetch(url, { method: 'PUT', body: a.blob, headers: { 'Content-Type': baseType(a.blob.type) } });
@@ -1863,6 +1931,7 @@ async function uploadAudio(kind, o) {
       }
       await putAudio({ ...a, up: true });
     } catch (e) { audioErr = errText(e); console.warn('audio', id, e); }
+    finally { if (upProg.n) { upProg.done++; if (upProg.done >= upProg.n) upProg.n = upProg.done = 0; syncUI(); } }
   }
 }
 
@@ -2020,7 +2089,7 @@ function sync(full) {
 function syncUI() {
   const c = $('#cloud');
   c.classList.toggle('on', !!user); c.classList.toggle('busy', !!(syncing || pushing)); c.classList.toggle('err', !!(user && syncErr));
-  $('#sync').textContent = !user ? '' : syncErr ? '· erreur de synchro' : !navigator.onLine ? '· hors ligne' : lastSync ? '· synchronisé' : '';
+  $('#sync').textContent = !user ? '' : upProg.n ? '· envoi des enregistrements ' + Math.min(upProg.n, upProg.done + 1) + '/' + upProg.n : syncErr ? '· erreur de synchro' : !navigator.onLine ? '· hors ligne' : lastSync ? '· synchronisé' : '';
 }
 
 // ---------- Temps réel ----------
@@ -2767,7 +2836,7 @@ async function migrateLocal() {
 function refreshUI(force) {
   const kinds = new Set(changedKinds); changedKinds.clear();
   if (!force && !kinds.size) return;
-  if (force || kinds.has('rec')) wildBadge();
+  if (force || kinds.has('rec')) { wildBadge(); const ib = document.querySelector('.sheet .inbox:not(.wild)'); if (ib && !(playing && ib.contains(playing.chip)) && ib.querySelectorAll('.rec').length !== inboxRecs().length) drawInbox(); }
   if (force || kinds.has('pnote') || kinds.has('set') || kinds.has('rsvp')) rehRefresh();
   if ([...kinds].some(k => k === 'song')) refreshStyles();
   const t = topNav();
@@ -7277,6 +7346,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [142, 'Lecture : quand tu quittes l\'écran d\'un audio en cours, un petit lecteur reste en haut (pause, −10 s, « Y aller », fermer). Enregistrements sauvages faits hors ligne : envoi affiché (« envoi des enregistrements 3/12 »), plus de doublon vide si on appuie deux fois, et la liste se met à jour toute seule sur les autres appareils.'],
   [140, 'Fiche pour le son : le besoin de chaque musicien se modifie (ex. piano en DI mono au lieu de stéréo, micro sans fil…).'],
   [139, 'Sets : touche la ligne « chants · min » pour la durée par partie, l\'heure de fin estimée et un créneau prévu (alerte si ça dépasse). « Partager › Fiche pour le son » prépare les entrées et le déroulé pour le sonorisateur. Sax, trompette : Réglages › Affichage › Mon instrument, pour lire les accords transposés.'],
   [138, 'Agenda : l\'abonnement (Réglages › Rappels et agenda, ou Mes répétitions) affiche aussi tes sets, avec les chants partie par partie. Les agendas déjà abonnés les reçoivent tout seuls.'],
