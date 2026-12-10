@@ -1860,3 +1860,17 @@ body.minion .toast{top:calc(70px + env(safe-area-inset-top))}
 @keyframes recflash{0%,60%{box-shadow:0 0 0 3px #d2ad6e}100%{box-shadow:0 0 0 0 transparent}}
 @media (max-width:380px){.mini .mnback{padding:0 7px}.mini .mngo{padding:0 8px}}
 body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
+/* Ableton : liaison directe (script SetsNotes) */
+.mlive{margin:2px 0 8px}
+.mlok,.mlno{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:14px;background:var(--fill2)}
+.mlok b{color:#3f9a5c}.mlno b{color:var(--acc)}
+.mlok small,.mlno small{color:var(--mute);font-size:12.5px;line-height:1.35}
+.sheet .mlno .mlref{width:auto;height:34px;margin:6px 0 0;padding:0 14px;border-radius:17px;font-size:13.5px;align-self:flex-start}
+.mltr{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.sheet .mltr button{width:auto;height:auto;min-height:32px;margin:0;padding:4px 11px;border-radius:16px;background:var(--fill2);font-size:13px}
+.sheet .mltr button.off{opacity:.55;text-decoration:line-through}
+.mrowi.live .mtg{flex:0 1 46%;min-width:0;height:36px;padding:0 6px;font-size:13px}
+.mrowi.live em{min-width:0;max-width:24%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sttempo{display:inline-flex;gap:4px;align-items:center}
+.sttr .sttempo button{padding:0 12px}
+.sttr #st-bpm{min-width:84px;background:rgba(240,210,156,.16);color:#f0d29c}

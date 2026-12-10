@@ -5546,15 +5546,17 @@ function midiPort(kind) {
 }
 async function midiInit() {
   if (!midiOk()) throw new Error('nomidi');
-  if (!MIDI.acc) { MIDI.acc = await navigator.requestMIDIAccess({ sysex: false }); MIDI.acc.onstatechange = () => { midiListen(); const sh = document.querySelector('.midish'); if (sh && sh.__draw) sh.__draw(); }; }
-  midiListen(); return MIDI.acc;
+  if (!MIDI.acc) { try { MIDI.acc = await navigator.requestMIDIAccess({ sysex: true }); } catch (e) { MIDI.acc = await navigator.requestMIDIAccess({ sysex: false }); } MIDI.acc.onstatechange = () => { midiListen(); const sh = document.querySelector('.midish'); if (sh && sh.__draw) sh.__draw(); }; }
+  midiListen(); liveHello(); return MIDI.acc;
 }
 function midiListen() {
   if (!MIDI.acc) return;
   for (const p of MIDI.acc.inputs.values()) p.onmidimessage = null;
-  const inp = midiPort('in'); if (!inp || pref('midiFollow', '1') !== '1') return;
+  const inp = midiPort('in'); if (!inp) return;
   inp.onmidimessage = e => {
     const [st, n, v] = e.data;
+    if (st === 0xF0) { liveRecv(e.data); return; }
+    if (pref('midiFollow', '1') !== '1') return;
     if (st === 0xF8) { // horloge MIDI : 24 tops par noire → tempo d'Ableton
       const t = e.timeStamp; MIDI.clk.push(t); if (MIDI.clk.length > 49) MIDI.clk.shift();
       if (MIDI.clk.length === 49) { const b = Math.round(60000 / ((t - MIDI.clk[0]) / 2)); /* 48 tops = 2 noires */ if (b !== MIDI.bpm && b > 30 && b < 300) { MIDI.bpm = b; const x = document.querySelector('.midish .mtempo'); if (x) x.textContent = '♩ ' + b + ' BPM (Ableton)'; } }
@@ -5580,6 +5582,106 @@ function midiListen() {
     const sh = document.querySelector('.midish .mlast'); if (sh) sh.textContent = MIDI.last;
   };
 }
+// ---------- Liaison directe avec Ableton : script « SetsNotes » (ableton/SetsNotes) ----------
+// Messages SysEx sur le bus IAC : F0 7D 53 4E <sens 1 app→Live | 2 Live→app> <n°> <morceau> <nb> <JSON ASCII> F7.
+// Le script envoie l'état de Live (scènes, repères, pistes, tempo) ; l'app lance les chants par leur nom.
+const LIVE = { ok: false, st: null, parts: {}, id: 0, seen: 0, cue: -1 };
+function liveSend(o) {
+  const out = midiPort('out'); if (!out) return false;
+  const s = JSON.stringify(o).replace(/[\u0080-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  LIVE.id = (LIVE.id + 1) % 128; const n = Math.max(1, Math.ceil(s.length / 200));
+  try { for (let k = 0; k < n; k++) out.send([0xF0, 0x7D, 0x53, 0x4E, 1, LIVE.id, k, n, ...[...s.slice(k * 200, k * 200 + 200)].map(c => c.charCodeAt(0)), 0xF7]); return true; } catch (e) { return false; }
+}
+function liveHello() { if (MIDI.acc && pref('midiOn', '') === '1') liveSend({ op: 'hello' }); }
+function liveRecv(d) {
+  if (d.length < 9 || d[1] !== 0x7D || d[2] !== 0x53 || d[3] !== 0x4E || d[4] !== 2) return;
+  const mid = d[5], k = d[6], n = d[7];
+  if (k === 0) LIVE.parts[mid] = {};
+  const b = LIVE.parts[mid] || (LIVE.parts[mid] = {}); b[k] = String.fromCharCode(...d.slice(8, d.length - 1));
+  if (Object.keys(b).length < n) return; delete LIVE.parts[mid];
+  let m; try { m = JSON.parse(Array.from({ length: n }, (_, i) => b[i] || '').join('')); } catch (e) { return; }
+  liveOn(m);
+}
+function liveOn(m) {
+  const was = LIVE.ok; LIVE.ok = true; LIVE.seen = Date.now();
+  if (m.op === 'hello' && !LIVE.st) liveSend({ op: 'state' });
+  if (m.op === 'state') { LIVE.st = m; MIDI.bpm = Math.round(m.tempo); }
+  const t = topNav(), stage = t && t.v === 'stage', follow = pref('midiFollow', '1') === '1';
+  if (m.op === 'fired' && stage && follow) { // scène lancée dans Ableton → bon chant à l'écran
+    const its = itemsOf(t.id), k = its.findIndex((it, j) => { const g = liveTarget(it, j); return g && g.k === 'scene' && g.i === m.i; });
+    if (k >= 0 && k !== t.i) { MIDI.from = true; stageGo(0, k); MIDI.from = false; if (stageLead) setTimeout(stageSend, 150); }
+  }
+  if (m.op === 'pos' && LIVE.st && stage && follow) { // tête de lecture sur le repère d'un chant
+    const cues = LIVE.st.cues || []; let ci = -1; cues.forEach((c, i) => { if (c.b <= m.b + .01) ci = i; });
+    if (ci !== LIVE.cue) {
+      LIVE.cue = ci;
+      const its = itemsOf(t.id), k = ci < 0 ? -1 : its.findIndex((it, j) => { const g = liveTarget(it, j); return g && g.k === 'cue' && g.i === ci; });
+      if (k >= 0 && k !== t.i) { MIDI.from = true; stageGo(0, k); MIDI.from = false; if (stageLead) setTimeout(stageSend, 150); }
+    }
+  }
+  if (m.op === 'state' || !was) {
+    drawMidiTransport();
+    const sh = document.querySelector('.midish'), ae = document.activeElement; // pas pendant un choix en cours dans la fenêtre
+    if (sh && sh.__draw && (!was || !(ae && sh.contains(ae) && ae.tagName === 'SELECT'))) sh.__draw();
+  }
+}
+setInterval(() => { // le script répond-il toujours ? (Live fermé, surface de contrôle retirée…)
+  if (!MIDI.acc || pref('midiOn', '') !== '1') return;
+  if (LIVE.ok && Date.now() - LIVE.seen > 12000) { LIVE.ok = false; LIVE.st = null; drawMidiTransport(); const sh = document.querySelector('.midish'); if (sh && sh.__draw) sh.__draw(); }
+  liveSend({ op: 'ping' });
+}, 5000);
+// Nom de scène ou de repère → chant : « Adonaï », « 03 - Adonaï 72 BPM », « ADONAÏ (4/4) »…
+const liveNorm = v => fold(v).replace(/\b\d{2,3}(\.\d+)?\s*bpm\b/g, ' ').replace(/\b\d+\/\d+\b/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/^\s*\d+\s*[-.):]\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function liveTarget(it, k) {
+  const st = LIVE.st; if (!st) return null;
+  const sc = st.scenes || [], cu = st.cues || [];
+  const at = (kind, i) => kind === 'scene' ? { k: 'scene', i, n: sc[i].n, t: sc[i].t || 0 } : { k: 'cue', i, n: cu[i].n, t: 0 };
+  if (it.ablT) { // choix fait à la main : « s:Nom » ou « c:Nom » (« - » = aucun)
+    if (it.ablT === '-') return null;
+    const kind = it.ablT[0] === 'c' ? 'cue' : 'scene', nm = it.ablT.slice(2), l = kind === 'scene' ? sc : cu, i = l.findIndex(x => x.n === nm);
+    if (i >= 0) return at(kind, i);
+  }
+  const sg = songs.get(it.songId), want = [sg && sg.title, itemTitle(it)].filter(Boolean).map(liveNorm).filter(Boolean);
+  for (const [kind, l] of [['scene', sc], ['cue', cu]]) {
+    let i = l.findIndex(x => want.includes(liveNorm(x.n)));
+    if (i < 0) i = l.findIndex(x => { const n = liveNorm(x.n); return n && want.some(w => w.length >= 4 && (n.startsWith(w + ' ') || n.endsWith(' ' + w) || n.includes(' ' + w + ' '))); });
+    if (i >= 0) return at(kind, i);
+  }
+  if (+it.abl > 0 && sc[+it.abl - 1]) return at('scene', +it.abl - 1);
+  return null;
+}
+const liveBpm = it => { const sg = songs.get(it.songId); return Math.round(parseFloat(sg && sg.bpm) || 0); };
+function liveOpts(it, tg) {
+  const st = LIVE.st || {}, cur = it.ablT || '';
+  const o = (v, l) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`;
+  return o('', 'Auto' + (tg && !cur ? ' : ' + tg.n : ' (par le nom)')) + o('-', 'Aucun (ne rien lancer)')
+    + (st.scenes || []).map((x, i) => o('s:' + x.n, 'Scène ' + (i + 1) + ' : ' + (x.n || '(sans nom)'))).join('')
+    + (st.cues || []).map(x => o('c:' + x.n, 'Repère : ' + (x.n || '(sans nom)'))).join('');
+}
+function liveLaunch(it, k) {
+  const tg = liveTarget(it, k);
+  if (!tg) { toast('« ' + itemTitle(it) + ' » introuvable dans Ableton : nomme une scène ou un repère comme le chant.'); return false; }
+  const o = { op: tg.k, i: tg.i }, b = liveBpm(it);
+  if (b && !tg.t && pref('liveTempo', '1') === '1') o.tempo = b; // une scène qui a son propre tempo garde le sien
+  return liveSend(o);
+}
+function liveDrawBox(sh) {
+  const box = sh.querySelector('.mlive'); if (!box) return;
+  const st = LIVE.st;
+  html(box, LIVE.ok ? `<div class="mlok"><b>✓ Ableton relié directement</b><small>${st ? [(st.scenes || []).length + ' scène' + ((st.scenes || []).length > 1 ? 's' : ''), (st.cues || []).length + ' repère' + ((st.cues || []).length > 1 ? 's' : ''), '♩ ' + Math.round(st.tempo) + ' BPM', st.playing ? '▶ en lecture' : '■ à l\'arrêt'].join(' · ') : 'lecture de l\'état…'}</small></div>
+    <label class="rhauto"><input type="checkbox" class="mltempo"${pref('liveTempo', '1') === '1' ? ' checked' : ''}> Lancer un chant règle aussi le tempo de sa fiche (sauf scène qui a son propre tempo)</label>
+    ${st && (st.tracks || []).length ? `<small>Pistes (toucher pour couper / remettre)</small><div class="mltr">${st.tracks.map((x, i) => `<button type="button" data-mute="${i}" class="${x.m ? 'off' : ''}">${x.m ? '🔇' : '🔊'} ${esc(x.n)}</button>`).join('')}</div>` : ''}`
+    : `<div class="mlno"><b>Liaison directe : script non détecté</b><small>Avec le petit script « SetsNotes » installé dans Ableton, l'app lance les chants par leur nom (scène ou repère), règle le tempo et suit Ableton, sans rien assigner à la main.</small>
+    <details class="hdet"><summary>Installer le script (une seule fois)</summary><ol class="mhelp">
+      <li><a href="ableton/SetsNotes.zip" download>Télécharge le script</a> et ouvre le fichier pour obtenir le dossier « SetsNotes ».</li>
+      <li>Dans le Finder : Musique › Ableton › User Library › <b>Remote Scripts</b> (crée ce dossier s'il n'existe pas), et glisse-y le dossier « SetsNotes ».</li>
+      <li>Redémarre Ableton. Réglages › Link, Tempo et MIDI › Surface de contrôle : choisis <b>SetsNotes</b>, Entrée et Sortie : <b>Gestionnaire IAC (Bus 1)</b>.</li>
+      <li>Nomme chaque scène (ou repère, en vue Arrangement) comme le chant : « Adonaï », ou « Adonaï 72 BPM » pour qu'Ableton règle le tempo tout seul.</li>
+      <li>Reviens ici et touche « Chercher à nouveau ».</li></ol></details>
+    <button type="button" class="mlref">Chercher à nouveau</button></div>`);
+  const c = box.querySelector('.mltempo'); if (c) c.onchange = e => setPref('liveTempo', e.target.checked ? '1' : '0');
+  box.onclick = e => { const b = e.target.closest('[data-mute]'); if (!b || !LIVE.st) return; const i = +b.dataset.mute, x = LIVE.st.tracks[i]; x.m = !x.m; liveSend({ op: 'mute', i, v: x.m }); liveDrawBox(sh); };
+}
 function midiNote(n) {
   const out = midiPort('out'); if (!out) return false;
   const ch = midiCh() - 1;
@@ -5596,6 +5698,12 @@ function midiCC(cc) {
 function midiCue(k) { if (MIDI.acc && pref('midiOn', '') === '1' && pref('midiCues', '1') === '1' && CUES.some(x => x[0] === k)) midiCC(cueCC(k)); }
 function midiTransport(what) {
   if (!MIDI.acc || pref('midiOn', '') !== '1') { midiSheet(); return; }
+  if (LIVE.ok) {
+    if (what === 't-' || what === 't+') { const v = Math.round((LIVE.st && LIVE.st.tempo || 120) + (what === 't+' ? 1 : -1)); liveSend({ op: 'tempo', v }); if (LIVE.st) LIVE.st.tempo = v; drawMidiTransport(); return; }
+    if (what === 'tsong') { const t = topNav(), it = t && t.v === 'stage' && itemsOf(t.id)[t.i], b = it && liveBpm(it); if (!b) { toast('Pas de tempo sur la fiche de ce chant.'); return; } liveSend({ op: 'tempo', v: b }); toast('♩ ' + b + ' BPM envoyé à Ableton'); return; }
+    liveSend({ op: what }); haptic(); toast({ play: '▶ Lecture', stop: '■ Stop', stopclips: '⏹ Clips arrêtés' }[what] + ' (Ableton)'); return;
+  }
+  if (what[0] === 't') return;
   if (!midiCC(MIDI_CC[what])) { toast('Aucune sortie MIDI : vérifie le bus IAC du Mac.'); return; }
   haptic(); toast({ play: '▶ Lecture envoyée à Ableton', stop: '■ Stop envoyé à Ableton', stopclips: '⏹ Clips arrêtés dans Ableton' }[what]);
 }
@@ -5613,11 +5721,14 @@ function markStagePart() {
 function drawMidiTransport() {
   const on = !!(MIDI.acc && pref('midiOn', '') === '1');
   $('#st-tr').classList.toggle('hidden', !on);
+  $('#st-tr .sttempo').classList.toggle('hidden', !LIVE.ok);
+  if (LIVE.ok && LIVE.st) $('#st-bpm').textContent = '♩ ' + Math.round(LIVE.st.tempo);
 }
 $('#st-tr').addEventListener('click', e => { const b = e.target.closest('[data-tr]'); if (b) midiTransport(b.dataset.tr); });
 function midiSendSong(setId, i) {
   if (MIDI.from || !MIDI.acc || pref('midiOn', '') !== '1' || pref('midiSend', '1') !== '1') return;
-  const it = itemsOf(setId)[i]; if (it) midiNote(midiBase() + sceneOf(it, i) - 1);
+  const it = itemsOf(setId)[i]; if (!it) return;
+  if (LIVE.ok) liveLaunch(it, i); else midiNote(midiBase() + sceneOf(it, i) - 1);
 }
 async function midiSheet() {
   const t = topNav(), set = t && t.v === 'stage' ? sets.get(t.id) : null;
@@ -5627,7 +5738,7 @@ async function midiSheet() {
   }
   const sh = sheet(`<p>Ableton Live (MIDI)</p>
     <label class="rhauto"><input type="checkbox" class="mon"> Relier le mode scène à Ableton</label>
-    <div class="mbody"><div class="row2"><label class="mlab">Vers Ableton<select class="fld mout"></select></label><label class="mlab">Depuis Ableton<select class="fld min"></select></label></div>
+    <div class="mbody"><div class="mlive"></div><div class="row2"><label class="mlab">Vers Ableton<select class="fld mout"></select></label><label class="mlab">Depuis Ableton<select class="fld min"></select></label></div>
     <div class="row2"><label class="mlab">Canal<select class="fld mch">${Array.from({ length: 16 }, (_, k) => `<option value="${k + 1}">${k + 1}</option>`).join('')}</select></label><label class="mlab">Scène 1 =<select class="fld mbase">${Array.from({ length: 97 }, (_, k) => `<option value="${k + 24}">${midiNoteName(k + 24)} (${k + 24})</option>`).join('')}</select></label></div>
     <label class="rhauto"><input type="checkbox" class="msend"> Changer de chant lance la scène dans Ableton</label>
     <label class="rhauto"><input type="checkbox" class="mfol"> Suivre Ableton (un clip MIDI au début de chaque scène fait passer au bon chant)</label>
@@ -5663,7 +5774,9 @@ async function midiSheet() {
       const op = midiPort('out'), ip = midiPort('in'), opts = (l, cur) => [...l.values()].map(p => `<option${cur && p.id === cur.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('') || '<option value="">Aucun port MIDI</option>';
       html($m('.mout'), opts(MIDI.acc.outputs, op)); html($m('.min'), opts(MIDI.acc.inputs, ip));
     }
-    if (set) html($m('.mlist'), itemsOf(set.id).map((it, k) => { const sc = sceneOf(it, k); return `<div class="mrowi" data-it="${esc(it.id)}"><b>${k + 1}. ${esc(itemTitle(it))}</b><label>Scène <input type="number" class="fld mabl" min="1" max="96" value="${sc}"${canEdit(it.team) ? '' : ' disabled'}></label><em>${midiNoteName(midiBase() + sc - 1)}</em><button type="button" class="mgo">Envoyer</button></div>${songs.get(it.songId) ? `<button type="button" class="mseq" data-song="${esc(it.songId)}">🎛 ${esc(seqSummary(songs.get(it.songId)) || '+ Fiche séquence')}</button>` : ''}`; }).join(''));
+    liveDrawBox(sh);
+    if (set && LIVE.ok) html($m('.mlist'), itemsOf(set.id).map((it, k) => { const tg = liveTarget(it, k); return `<div class="mrowi live" data-it="${esc(it.id)}"><b>${k + 1}. ${esc(itemTitle(it))}</b><select class="fld mtg"${canEdit(it.team) ? '' : ' disabled'}>${liveOpts(it, tg)}</select><em>${tg ? (tg.k === 'scene' ? 'Scène ' + (tg.i + 1) : 'Repère') + (liveBpm(it) && !tg.t ? ' · ♩ ' + liveBpm(it) : tg.t ? ' · ♩ ' + Math.round(tg.t) : '') : '⚠ introuvable'}</em><button type="button" class="mgo">Lancer</button></div>`; }).join(''));
+    else if (set) html($m('.mlist'), itemsOf(set.id).map((it, k) => { const sc = sceneOf(it, k); return `<div class="mrowi" data-it="${esc(it.id)}"><b>${k + 1}. ${esc(itemTitle(it))}</b><label>Scène <input type="number" class="fld mabl" min="1" max="96" value="${sc}"${canEdit(it.team) ? '' : ' disabled'}></label><em>${midiNoteName(midiBase() + sc - 1)}</em><button type="button" class="mgo">Envoyer</button></div>${songs.get(it.songId) ? `<button type="button" class="mseq" data-song="${esc(it.songId)}">🎛 ${esc(seqSummary(songs.get(it.songId)) || '+ Fiche séquence')}</button>` : ''}`; }).join(''));
   };
   const start = () => midiInit().then(draw).catch(() => { toast('MIDI refusé : autorise-le dans Chrome (icône à gauche de l\'adresse).'); $m('.mon').checked = false; setPref('midiOn', ''); draw(); });
   $m('.mon').onchange = e => { setPref('midiOn', e.target.checked ? '1' : ''); if (e.target.checked) start(); else draw(); };
@@ -5674,6 +5787,7 @@ async function midiSheet() {
   $m('.mout').onchange = e => setPref('midiOutName', e.target.value);
   $m('.min').onchange = e => { setPref('midiInName', e.target.value); midiListen(); };
   sh.addEventListener('change', e => {
+    if (e.target.classList.contains('mtg')) { const it = items.get(e.target.closest('.mrowi').dataset.it); if (it) edit('item', it, { ablT: e.target.value || null }); draw(); return; }
     if (!e.target.classList.contains('mabl')) return;
     const it = items.get(e.target.closest('.mrowi').dataset.it), k = set ? itemsOf(set.id).indexOf(it) : -1; if (!it) return;
     const v = parseInt(e.target.value, 10); edit('item', it, { abl: v > 0 && v !== k + 1 ? v : null }); draw();
@@ -5683,9 +5797,11 @@ async function midiSheet() {
     const b = e.target.closest('.mgo'); if (!b) return;
     const it = items.get(b.closest('.mrowi').dataset.it), k = itemsOf(set.id).indexOf(it), n = midiBase() + sceneOf(it, k) - 1;
     if (!MIDI.acc) { toast('Active d\'abord « Relier le mode scène à Ableton ».'); return; }
+    if (LIVE.ok) { if (liveLaunch(it, k)) toast('Lancé dans Ableton : ' + itemTitle(it)); return; }
     toast(midiNote(n) ? 'Envoyé : ' + midiNoteName(n) + ' (canal ' + midiCh() + ')' : 'Aucune sortie MIDI : active le bus IAC du Mac.');
   });
   $m('.mtempo').textContent = MIDI.bpm ? '♩ ' + MIDI.bpm + ' BPM (Ableton)' : ''; $m('.mlast').textContent = MIDI.last || '';
+  sh.addEventListener('click', e => { if (e.target.closest('.mlref')) { liveHello(); toast('Recherche du script dans Ableton…'); } });
   draw(); if ($m('.mon').checked) start();
 }
 $('#st-midi').onclick = () => midiSheet();
@@ -7430,6 +7546,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [147, 'Ableton : liaison directe avec le script « SetsNotes » (Mac, Chrome) — les chants se lancent par leur nom (scène ou repère), le tempo de la fiche est envoyé, l’app suit Ableton et peut couper le clic ou le guide.'],
   [146, 'Enregistrement : si le micro ne donne du son que d’un côté, le bon canal est recopié des deux côtés (plus de son « à gauche seulement » au casque).'],
   [145, 'Android : les enregistrements sortent sur les deux haut-parleurs (mixage mono), plus seulement par l’écouteur du haut.'],
   [144, 'Android : un micro resté ouvert est fermé dès qu\'on lance une écoute, pour que le son reparte sur le haut-parleur.'],
