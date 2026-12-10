@@ -1090,6 +1090,11 @@ function stopPlay() { if (!playing) return; playing.a.pause(); if (playing.chip.
 // Toute lecture (enregistrement, écoute du set, répétition…) est suivie : quand son lecteur n'est
 // plus à l'écran, une barre en haut permet pause/lecture, reculer de 10 s, y retourner et fermer.
 const mini = { a: null };
+// iPhone / iPad : après une utilisation du micro, iOS envoie le son vers l'écouteur des appels.
+// On choisit la sortie : « playback » (haut-parleur, même en mode silencieux) pour écouter,
+// « play-and-record » seulement le temps d'enregistrer ou d'accorder.
+const audioSess = t => { try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (e) {} };
+const micBusy = () => { try { return !!rec || recStarting || (typeof T !== 'undefined' && !!T.stream); } catch (e) { return !!rec; } };
 {
   const play0 = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function () {
@@ -1098,6 +1103,7 @@ const mini = { a: null };
       if (!this.__ui) { const sh = [...document.querySelectorAll('.sheet')].pop(); if (sh) this.__ui = sh; }
       if (mini.a && mini.a !== this && !mini.a.paused) { try { mini.a.pause(); } catch (e) {} }
       mini.a = this; setTimeout(miniDraw);
+      if (!micBusy()) audioSess('playback');
     }
     return play0.apply(this, arguments);
   };
@@ -1224,6 +1230,7 @@ async function startRec(opts) {
   try { await startRec0(opts); } finally { recStarting = false; }
 }
 async function startRec0(opts) {
+  audioSess('play-and-record');
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Enregistrement non disponible ici. Ouvre l'app dans Safari, via une adresse https."); return; }
   let stream;
   // Mode « musique » (par défaut) : son brut, sans les traitements prévus pour les appels
@@ -1368,7 +1375,7 @@ function stopRec() {
       if (dur < 0.15) { // micro coupé aussitôt : rien d'utile, on ne garde pas une fiche vide
         try { localStorage.removeItem('recPending'); } catch (e) {}
         setTimeout(() => { for (const x of r.saved) delAudio(x).catch(() => {}); }, 1500);
-        keepAwake(awakeWanted()); res(); return;
+        keepAwake(awakeWanted()); audioSess('playback'); res(); return;
       }
       const id = uid();
       await putAudio({ id, blob, d: dur });
@@ -1378,7 +1385,7 @@ function stopRec() {
       // enregistrement bien rangé : on efface la copie de secours
       try { localStorage.removeItem('recPending'); } catch (e) {}
       setTimeout(() => { for (const x of r.saved) delAudio(x).catch(() => {}); }, 1500);
-      keepAwake(awakeWanted()); res();
+      keepAwake(awakeWanted()); audioSess('playback'); res();
     };
     if (r.mr.state === 'inactive') r.mr.onstop(); else r.mr.stop();
   });
@@ -5085,7 +5092,7 @@ const M = { ctx: null, on: false, src: '', bpm: 100, beats: 4, beat: 0, next: 0,
 function metroStart(bpm, beats, onBeat, src) {
   metroStop();
   // iPhone / iPad : jouer le son même si le bouton silencieux est activé
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  if (!micBusy()) audioSess('playback');
   const AC = window.AudioContext || window.webkitAudioContext;
   try { if (AC && !M.ctx) M.ctx = new AC(); if (M.ctx && M.ctx.state !== 'running') M.ctx.resume(); } catch (e) { M.ctx = null; }
   Object.assign(M, { on: true, src, bpm, beats, beat: 0, onBeat, next: M.ctx ? M.ctx.currentTime + 0.08 : 0 });
@@ -7346,6 +7353,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [143, 'iPhone / iPad : après un enregistrement, les audios sortent de nouveau sur le haut-parleur (et non plus sur l\'écouteur des appels), même en mode silencieux.'],
   [142, 'Lecture : quand tu quittes l\'écran d\'un audio en cours, un petit lecteur reste en haut (pause, −10 s, « Y aller », fermer). Enregistrements sauvages faits hors ligne : envoi affiché (« envoi des enregistrements 3/12 »), plus de doublon vide si on appuie deux fois, et la liste se met à jour toute seule sur les autres appareils.'],
   [140, 'Fiche pour le son : le besoin de chaque musicien se modifie (ex. piano en DI mono au lieu de stéréo, micro sans fil…).'],
   [139, 'Sets : touche la ligne « chants · min » pour la durée par partie, l\'heure de fin estimée et un créneau prévu (alerte si ça dépasse). « Partager › Fiche pour le son » prépare les entrées et le déroulé pour le sonorisateur. Sax, trompette : Réglages › Affichage › Mon instrument, pour lire les accords transposés.'],
@@ -7878,12 +7886,13 @@ function tunerSheet() {
     if (!T.on) return; T.on = false; cancelAnimationFrame(T.raf);
     try { T.stream && T.stream.getTracks().forEach(x => x.stop()); } catch (e) {}
     try { T.ctx && T.ctx.close(); } catch (e) {} // micro et moteur son libérés (écouteurs Bluetooth)
-    T.ctx = T.stream = null; $t('.tmic').textContent = '🎤 Activer le micro'; keepAwake(awakeWanted()); reset('Touche « Activer le micro »');
+    T.ctx = T.stream = null; audioSess('playback'); $t('.tmic').textContent = '🎤 Activer le micro'; keepAwake(awakeWanted()); reset('Touche « Activer le micro »');
   };
   $t('.tmic').onclick = async () => {
     if (T.on) { stop(); return; }
     if (rec) { toast('Un enregistrement est en cours : arrête-le d\'abord.'); return; }
     try {
+      audioSess('play-and-record');
       T.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       const AC = window.AudioContext || window.webkitAudioContext; T.ctx = new AC();
       const src = T.ctx.createMediaStreamSource(T.stream), hp = T.ctx.createBiquadFilter(), lp = T.ctx.createBiquadFilter();
