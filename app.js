@@ -1085,6 +1085,21 @@ document.addEventListener('pointerdown', e => {
     if (a) setTime(a, f * d);
   });
 });
+// Puce d'enregistrement ↔ lecture en cours : position, durée et bouton lecture/pause
+function chipDraw(k, a, d0) {
+  const d = (isFinite(a.duration) && a.duration) || d0 || +k.dataset.d || 1;
+  k.querySelector('.tr i').style.width = Math.min(100, a.currentTime / d * 100) + '%';
+  k.querySelector('.t').textContent = fmt(a.currentTime) + ' / ' + fmt(d);
+  k.querySelector('.pl').innerHTML = a.paused ? I.play : I.pause;
+}
+// La note ou le set a été redessiné (retour depuis le mini-lecteur, synchro…) : la nouvelle puce
+// du même enregistrement reprend la lecture en cours, au même endroit
+function chipSync() {
+  if (!playing || playing.chip.isConnected) return;
+  const k = document.querySelector(`.rec[data-id="${CSS.escape(playing.chip.dataset.id)}"]`); if (!k) return;
+  playing.chip = k; playing.a.__ui = k; chipDraw(k, playing.a);
+}
+setInterval(chipSync, 600);
 function stopPlay() { if (!playing) return; playing.a.pause(); if (playing.chip.isConnected) resetChip(playing.chip); playing = null; }
 // ---------- Mini-lecteur en haut de l'écran ----------
 // Toute lecture (enregistrement, écoute du set, répétition…) est suivie : quand son lecteur n'est
@@ -1149,6 +1164,7 @@ function miniDraw() {
   const show = !dead && !document.body.classList.contains('recording') && !onScreen(a.__ui) && !(a.paused && !a.currentTime);
   bar.classList.toggle('hidden', !show); document.body.classList.toggle('minion', show);
   if (!show) return;
+  if (bar.querySelector('.mnbar.scrub')) return; // glissement en cours
   const now = performance.now(); if (now - miniLast < 200 && !a.paused) { bar.querySelector('.mnfill').style.width = (d ? a.currentTime / d * 100 : 0) + '%'; return; } miniLast = now;
   bar.querySelector('.mnt').textContent = a.__title || 'Lecture en cours';
   bar.querySelector('.mntm').textContent = fmt(a.currentTime || 0) + (d ? ' / ' + fmt(d) : '');
@@ -1166,13 +1182,34 @@ async function miniGo() {
   document.querySelectorAll('.sheet').forEach(x => x.remove());
   if (w.inbox) { inboxSheet(); } else if (w.note) { const n = await get('notes', w.note); if (n && !n.deleted) { tab = 'notes'; nav = []; openNote(n); } }
   else { tab = w.tab; nav = w.nav; render(true); }
-  setTimeout(() => { const c = document.querySelector(`.rec[data-id="${CSS.escape(w.id)}"]`); if (c) { if (playing && playing.a === a) { playing.chip = c; a.__ui = c; c.querySelector('.pl').innerHTML = a.paused ? I.play : I.pause; } flash(c); } miniDraw(); }, 350);
+  setTimeout(() => { const c = document.querySelector(`.rec[data-id="${CSS.escape(w.id)}"]`); if (c) { if (playing && playing.a === a) { playing.chip = c; a.__ui = c; chipDraw(c, a); } flash(c); } miniDraw(); }, 350);
 }
+// Glisser sur la barre (ou sur le titre) du mini-lecteur pour avancer / reculer
+function miniSeek(a, t, fin) {
+  const d = a.duration, bar = $('#mini .mnbar');
+  bar.querySelector('.mnfill').style.width = t / d * 100 + '%';
+  $('#mini .mntm').textContent = fmt(t) + ' / ' + fmt(d);
+  if (fin) { setTime(a, t); if (playing && playing.a === a && playing.chip.isConnected) chipDraw(playing.chip, a); miniLast = 0; setTimeout(miniDraw, 50); }
+}
+document.addEventListener('pointerdown', e => {
+  if (!mini.a || !(isFinite(mini.a.duration) && mini.a.duration)) return;
+  const a = mini.a, d = a.duration, bar = $('#mini .mnbar');
+  // barre : toucher ou glisser = position absolue
+  if (e.target.closest('#mini .mnbar')) { scrub(e, bar, (f, fin) => miniSeek(a, f * d, fin)); return; }
+  // titre : glisser vers la droite / la gauche = avancer / reculer (un simple toucher ne fait rien)
+  if (!e.target.closest('#mini .mninfo') || e.button) return;
+  const x0 = e.clientX, t0 = a.currentTime, w = bar.getBoundingClientRect().width || 300; let on = false;
+  const tAt = ev => Math.max(0, Math.min(d, t0 + (ev.clientX - x0) / w * d));
+  const mv = ev => { if (!on && Math.abs(ev.clientX - x0) < 8) return; if (!on) { on = true; bar.classList.add('scrub'); } ev.preventDefault(); miniSeek(a, tAt(ev), false); };
+  const up = ev => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (!on) return; bar.classList.remove('scrub'); miniSeek(a, tAt(ev), true); };
+  addEventListener('pointermove', mv, { passive: false }); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+});
 document.addEventListener('click', e => {
   const b = e.target.closest('#mini button'); if (!b || !mini.a) return;
   const a = mini.a; haptic();
   if (b.classList.contains('mnpp')) a.paused ? a.play().catch(() => {}) : a.pause();
   else if (b.classList.contains('mnback')) a.currentTime = Math.max(0, a.currentTime - 10);
+  else if (b.classList.contains('mnfwd')) a.currentTime = Math.min((isFinite(a.duration) && a.duration) || a.currentTime + 10, a.currentTime + 10);
   else if (b.classList.contains('mngo')) miniGo();
   else if (b.classList.contains('mnx')) { a.pause(); if (a.__stop) try { a.__stop(); } catch (x) {} if (playing && playing.a === a) stopPlay(); mini.a = null; }
   miniDraw();
@@ -1228,9 +1265,11 @@ function togglePlay(c) {
   playing = { a, chip: c };
   a.__ui = c; a.__where = { nav: JSON.parse(JSON.stringify(nav)), tab, id: c.dataset.id, inbox: !!c.closest('.inbox'), note: cur && !$('#editor').classList.contains('hidden') ? cur.id : null };
   mediaSess(a, c.dataset.title, { stop: () => stopPlay() });
-  a.onplay = () => c.querySelector('.pl').innerHTML = I.pause;
-  a.onpause = () => c.querySelector('.pl').innerHTML = I.play;
-  a.ontimeupdate = () => { if (c.querySelector('.tr.scrub')) return; c.querySelector('.tr i').style.width = Math.min(100, a.currentTime / d * 100) + '%'; c.querySelector('.t').textContent = fmt(a.currentTime) + ' / ' + fmt(d); };
+  // la puce peut être redessinée (retour dans la note ou le set) : on suit toujours la puce actuelle
+  const ch = () => playing && playing.a === a ? playing.chip : c;
+  a.onplay = () => { chipSync(); ch().querySelector('.pl').innerHTML = I.pause; };
+  a.onpause = () => { chipSync(); ch().querySelector('.pl').innerHTML = I.play; };
+  a.ontimeupdate = () => { chipSync(); const k = ch(); if (k.querySelector('.tr.scrub')) return; chipDraw(k, a, d); };
   a.onended = stopPlay;
   a.play().catch(() => { toast('Lecture impossible'); stopPlay(); });
 }
@@ -2164,7 +2203,7 @@ function sync(full) {
   // (ex. on vient de rejoindre une équipe : il faut récupérer tous ses documents)
   if (syncing) { if (full) wantFull = true; return syncing.then(() => { if (wantFull) { wantFull = false; return sync(true); } }); }
   audioErr = '';
-  syncing = (async () => { await push(); await pull(full); await push(); await uploadPendingAudio(); await fetchMissingAudio(); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
+  syncing = (async () => { await push(); await pull(full); await push(); await uploadPendingAudio(); await fetchMissingAudio(); await autoOffline().catch(() => {}); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
     .catch(e => { syncErr = errText(e); console.warn('sync', e); })
     .finally(() => { syncing = null; syncUI(); });
   syncUI();
@@ -4318,14 +4357,73 @@ function renderSet(t) {
 const ARROW = d => `<svg viewBox="0 0 24 24"><path d="${d ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'}"/></svg>`;
 function drawItems(s) {
   $('#set-sum').textContent = setSummary(s);
+  { const l = itemsOf(s.id); let n = 0, m = 0; l.forEach((x, i) => { const t = i && trans(itemKey(l[i - 1]), itemKey(x)); if (t) { m++; if (t.lvl === 2) n++; } });
+    $('#set-trn').classList.toggle('hidden', !m || !!s.template); $('#set-trn').classList.toggle('warn', !!n);
+    $('#set-trn').textContent = n ? '⚠ Enchaînements : ' + n + ' passage' + (n > 1 ? 's' : '') + ' délicat' + (n > 1 ? 's' : '') : '✓ Enchaînements de tonalités fluides'; }
   const ed = canEdit(s.team), gd = new Map(setGroups(s).filter(x => x.name).map(x => [x.its[0].id, x])), slots = s.slots || {};
   const secDur = it => { const x = gd.get(it.id); if (!x) return ''; const sl = slots[x.name], over = sl && x.d > sl * 60 + 59; return `<em class="secd${over ? ' over' : ''}">${x.est ? '≈ ' : ''}${minTxt(x.d)}${sl ? ' / ' + sl : ''}${over ? ' ⚠' : ''}</em>`; };
   html($('#set-items'), itemsOf(s.id).map((it, i) => {
     const song = songs.get(it.songId), k = itemKey(it), changed = it.key && song && song.key && it.key !== song.key;
     const n = recsOf(it.id).length;
     const meta = [song && song.bpm && song.bpm + ' BPM', song && song.style, it.lead && 'Lead : ' + it.lead, n && '🎙 ' + n].filter(Boolean).join(' · ');
-    return (clean(it.sec || '') ? `<div class="itsec" data-sec="${esc(it.id)}"><span>${esc(it.sec)}</span>${secDur(it)}${ed ? '<i>Modifier</i>' : ''}</div>` : '') + `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
+    const prev = i && !clean(it.sec || '') && pref('trnShow', '1') === '1' ? itemsOf(s.id)[i - 1] : null, tr = prev && trans(itemKey(prev), k);
+    return (tr && tr.lvl === 2 ? `<button type="button" class="trn"><span>↪ ${esc(keyLabel(itemKey(prev)))} → ${esc(keyLabel(k))} · passage délicat</span><em>${esc(tr.pivot)} avant</em></button>` : '') + (clean(it.sec || '') ? `<div class="itsec" data-sec="${esc(it.id)}"><span>${esc(it.sec)}</span>${secDur(it)}${ed ? '<i>Modifier</i>' : ''}</div>` : '') + `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
   }).join('') || '<p class="empty-st">Aucun chant pour l\'instant.</p>');
+}
+// ---------- Enchaînements entre chants ----------
+// Deux chants qui se suivent : tonalités proches (même, relative, voisine sur le cercle des quintes)
+// = fluide ; montée d'½ ton ou d'1 ton = modulation classique ; sinon passage délicat, avec un accord de
+// passage (la dominante de la nouvelle tonalité) et, si ça aide, un ordre plus fluide dans chaque partie.
+const krt = k => { if (!k) return null; const m = /m$/.test(k), r = ROOTS.indexOf(m ? k.slice(0, -1) : k); return r < 0 ? null : { r, m }; };
+const fifthPos = x => ((x.m ? (x.r + 3) % 12 : x.r) * 7) % 12; // mineur → place de son relatif majeur
+function trans(a, b) {
+  const A = krt(a), B = krt(b); if (!A || !B) return null;
+  const up = (B.r - A.r + 12) % 12; let d = Math.abs(fifthPos(A) - fifthPos(B)); d = Math.min(d, 12 - d);
+  const pivot = keyLabel(ROOTS[(B.r + 7) % 12]) + '7';
+  if (a === b) return { lvl: 0, why: 'même tonalité', pivot };
+  if (d === 0) return { lvl: 0, why: 'tonalité relative', pivot };
+  if (d === 1) return { lvl: 0, why: 'tonalités voisines', pivot };
+  if (!up) return { lvl: 1, why: 'même note de base (majeur ↔ mineur) : ça s\'enchaîne bien', pivot };
+  if (A.m === B.m && (up === 1 || up === 2)) return { lvl: 1, why: 'on monte ' + (up === 1 ? 'd\'un ½ ton' : 'd\'un ton') + ' : effet « modulation », ça passe bien', pivot };
+  if (d === 2) return { lvl: 1, why: 'enchaînement possible', pivot };
+  return { lvl: 2, why: 'tonalités éloignées', pivot };
+}
+const trnCost = t => !t ? 0 : t.lvl === 2 ? 3 : t.lvl;
+// Ordre plus fluide (tonalités seulement) dans chaque partie : le 1er chant de la partie reste à sa place
+function trnBetter(s) {
+  const its = itemsOf(s.id), groups = []; its.forEach((it, i) => { if (!i || clean(it.sec || '')) groups.push([]); groups[groups.length - 1].push(it); });
+  const cost = l => l.reduce((n, x, i) => i ? n + trnCost(trans(itemKey(l[i - 1]), itemKey(x))) : n, 0);
+  let gain = 0; const out = [];
+  for (const g of groups) {
+    let best = g, bc = cost(g);
+    if (g.length >= 3 && g.length <= 7) {
+      const perm = (head, rest) => { if (!rest.length) { const c = cost(head); if (c < bc) { bc = c; best = head; } return; } rest.forEach((x, k) => perm([...head, x], rest.filter((_, j) => j !== k))); };
+      perm([g[0]], g.slice(1));
+    }
+    gain += cost(g) - bc; out.push([g, best]);
+  }
+  return gain >= 3 ? out : null;
+}
+function trnApply(s, plan) {
+  for (const [g, best] of plan) {
+    if (best === g) continue;
+    const ps = g.map(x => x.pos).sort((a, b) => a - b), sec = g[0].sec;
+    best.forEach((x, k) => edit('item', x, { pos: ps[k] + (k && ps[k] === ps[k - 1] ? k * 1e-6 : 0), ...(k === 0 ? { sec: sec || null } : clean(x.sec || '') ? { sec: null } : {}) }));
+  }
+}
+function trnSheet(s) {
+  const its = itemsOf(s.id), ed = canEdit(s.team), plan = ed ? trnBetter(s) : null;
+  const rows = its.map((it, i) => {
+    if (!i) return '';
+    const a = itemKey(its[i - 1]), b = itemKey(it), t = trans(a, b), sec = clean(it.sec || '');
+    return (sec ? `<div class="trsec">${esc(sec)}</div>` : '') + `<div class="trrow lvl${t ? t.lvl : 'x'}"><b>${i}. ${esc(itemTitle(its[i - 1]))} → ${i + 1}. ${esc(itemTitle(it))}</b><small>${t ? (t.lvl === 2 ? '⚠ ' : t.lvl ? '〜 ' : '✓ ') + esc(keyLabel(a)) + ' → ' + esc(keyLabel(b)) + ' · ' + esc(t.why) + (t.lvl ? ' · accord de passage : <em>' + esc(t.pivot) + '</em> avant d\'attaquer' : '') : 'tonalité à préciser'}</small></div>`;
+  }).join('');
+  const sh = sheet(`<p>Enchaînements</p><small class="calsum">Tonalités des chants qui se suivent. Pour un passage délicat : finir le chant, jouer l'accord de passage (1 ou 2 mesures), puis attaquer le suivant. Une prière ou une annonce entre les deux marche aussi.</small><div class="trlist">${rows || '<small>Ajoute au moins deux chants.</small>'}</div>
+    ${plan ? `<div class="trbet"><b>Ordre plus fluide possible</b><small class="trnb">D'après les tonalités seulement : vérifie que le rythme et le fil du set te conviennent toujours.</small><small>${plan.filter(([g, b]) => b !== g).map(([g, b]) => b.map(x => esc(itemTitle(x)) + ' (' + esc(keyLabel(itemKey(x))) + ')').join(' → ')).join('<br>')}</small><button type="button" class="ok trgo">Appliquer cet ordre</button></div>` : ''}
+    <label class="rhauto"><input type="checkbox" class="trshow"${pref('trnShow', '1') === '1' ? ' checked' : ''}> Signaler les passages délicats dans la liste du set</label><button class="cancel">Fermer</button>`);
+  sh.classList.add('trnsh');
+  sh.querySelector('.trshow').onchange = e => { setPref('trnShow', e.target.checked ? '1' : '0'); $('#set-items').__h = null; drawItems(s); };
+  const go = sh.querySelector('.trgo'); if (go) go.onclick = () => { trnApply(s, plan); sh.remove(); haptic(); toast('Ordre changé (tu peux toujours déplacer les chants à la main).'); $('#set-items').__h = null; drawItems(s); };
 }
 // ---------- Parties d'un set (Réception, Cérémonie…) ----------
 // Une partie commence à un chant (it.sec = nom). Quand on déplace les chants, l'intitulé reste à sa
@@ -4388,6 +4486,7 @@ function moveItemTo(s, id, to) {
 sortable($('#set-items'), '.itc', (from, to, el) => { const s = curSet(); if (s) moveItemTo(s, el.dataset.it, to); }, { axis: 'y', enabled: () => { const s = curSet(); return !!s && canEdit(s.team); } });
 $('#set-items').addEventListener('click', e => {
   const sc = e.target.closest('.itsec'), s0 = curSet();
+  if (e.target.closest('.trn') && s0) { trnSheet(s0); return; }
   if (sc && s0) { if (canEdit(s0.team)) secSheet(s0, items.get(sc.dataset.sec)); return; }
   const card = e.target.closest('.itc'), s = curSet(); if (!card || !s) return;
   if (e.target.closest('[data-ikey]') && canEdit(s.team)) { itemKeyPick(items.get(card.dataset.it), () => drawItems(s)); return; }
@@ -4510,6 +4609,27 @@ function setAudioList(set) {
   for (const it of itemsOf(set.id)) for (const r of [...recsOf(it.id), ...recsOf(it.songId)]) if (!out.has(r.id)) out.set(r.id, r);
   return [...out.values()];
 }
+// « Prêt pour dimanche » : à chaque synchro, les enregistrements des sets des 3 prochains jours sont
+// téléchargés sur l'appareil tout seuls (même ceux effacés pour la place), pour jouer sans Internet.
+let autoOffBusy = false;
+const soonSets = () => {
+  const iso = k => { const d = new Date(); d.setDate(d.getDate() + k); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+  const a = iso(0), b = iso(3);
+  return [...sets.values()].filter(x => !x.deleted && !x.template && x.date && x.date >= a && x.date <= b);
+};
+async function autoOffline() {
+  if (!sb || !user || !navigator.onLine || autoOffBusy || pref('autoOff', '1') !== '1') return 0;
+  autoOffBusy = true; let n = 0;
+  try {
+    for (const set of soonSets()) for (const r of setAudioList(set)) {
+      if (r.deleted || await getAudio(r.id)) continue;
+      const fl = audioFail.get(r.id); if (fl && Date.now() - fl.t < 10 * 60000) continue;
+      try { if (await fetchAudioFile(r.id, r.owner || r.uid || user.id)) n++; } catch (e) { audioFail.set(r.id, { t: Date.now(), n: Math.min(6, ((fl && fl.n) || 0) + 1) }); }
+    }
+    if (n) { try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {} const cs = curSet(); if (cs) drawOfflineBtn(cs); }
+  } finally { autoOffBusy = false; }
+  return n;
+}
 async function setOfflineState(set) {
   const recs = setAudioList(set); let have = 0, bytes = 0;
   for (const r of recs) { const a = await getAudio(r.id); if (a) { have++; bytes += (a.blob && a.blob.size) || 0; } }
@@ -4522,7 +4642,9 @@ async function drawOfflineBtn(set) {
   b.querySelector('span').textContent = st.have === st.total ? 'Hors ligne ✓' : 'Hors ligne';
 }
 async function offlineSheet(set) {
-  const sh = sheet('<p>Disponible hors ligne</p><small class="offi"></small><div class="offbar"><span></span></div><small class="offst"></small><button class="ok offgo">Télécharger</button><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Disponible hors ligne</p><small class="offi"></small><div class="offbar"><span></span></div><small class="offst"></small><button class="ok offgo">Télécharger</button><label class="rhauto"><input type="checkbox" class="offauto"> Préparer tout seul les sets des 3 prochains jours (dès que l\'app est ouverte avec Internet)</label><button class="cancel">Fermer</button>');
+  sh.querySelector('.offauto').checked = pref('autoOff', '1') === '1';
+  sh.querySelector('.offauto').onchange = e => { setPref('autoOff', e.target.checked ? '1' : '0'); if (e.target.checked) autoOffline().then(async () => show(await setOfflineState(set))).catch(() => {}); };
   const bar = sh.querySelector('.offbar span'), stx = sh.querySelector('.offst'), go = sh.querySelector('.offgo');
   const mo = b => (b / 1048576).toFixed(1).replace('.', ',') + ' Mo';
   const its = itemsOf(set.id);
@@ -4554,6 +4676,7 @@ async function offlineSheet(set) {
   };
   if (!(await setOfflineState(set)).total) go.classList.add('hidden');
 }
+$('#set-trn').onclick = () => { const s = curSet(); if (s) trnSheet(s); };
 $('#set-off').onclick = () => { const s = curSet(); if (s) offlineSheet(s); };
 $('#set-dup').onclick = async () => {
   const s = curSet(); if (!s || !canEdit(s.team)) return;
@@ -4780,7 +4903,8 @@ function renderStage(t) {
   $('#st-note').textContent = it.note ? '↳ ' + it.note : '';
   const pn = [...[pnoteOf(it.id), song && pnoteOf(song.id)].filter(x => x && clean(x.text || '')).map(x => clean(x.text)), myPartsText(it), song && myPartsText(song)].filter(Boolean).join(' · ');
   $('#st-pnote').textContent = pn ? '✎ ' + pn : '';
-  html($('#st-next'), nx ? `<small>Ensuite</small><b>${esc(itemTitle(nx))}</b>${itemKey(nx) ? `<i>${esc(keyLabel(itemKey(nx)))}</i>` : ''}` : '<small>Fin du set</small><b>Dernier chant</b>');
+  const ntr = nx && trans(itemKey(it), itemKey(nx));
+  html($('#st-next'), nx ? `<small>Ensuite${ntr && ntr.lvl === 2 ? ` · <span class="sttrn">passage : ${esc(ntr.pivot)}</span>` : ''}</small><b>${esc(itemTitle(nx))}</b>${itemKey(nx) ? `<i>${esc(keyLabel(itemKey(nx)))}</i>` : ''}` : '<small>Fin du set</small><b>Dernier chant</b>');
   $('#st-prev').disabled = t.i === 0; $('#st-nextb').disabled = !nx;
   stageMetroSync();
   stageTimerTick();
@@ -7546,6 +7670,8 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [149, 'Prêt pour dimanche : les enregistrements des sets des 3 prochains jours se téléchargent tout seuls sur l’appareil (set › Hors ligne pour le régler). Enchaînements : le set signale les changements de tonalité délicats entre deux chants et propose une transition.'],
+  [148, 'Mini-lecteur : glisse sur la barre (ou le titre) pour avancer / reculer, bouton +10 s, et en revenant dans la note ou le set, le curseur de l’enregistrement est au même endroit.'],
   [147, 'Ableton : liaison directe avec le script « SetsNotes » (Mac, Chrome) — les chants se lancent par leur nom (scène ou repère), le tempo de la fiche est envoyé, l’app suit Ableton et peut couper le clic ou le guide.'],
   [146, 'Enregistrement : si le micro ne donne du son que d’un côté, le bon canal est recopié des deux côtés (plus de son « à gauche seulement » au casque).'],
   [145, 'Android : les enregistrements sortent sur les deux haut-parleurs (mixage mono), plus seulement par l’écouteur du haut.'],
