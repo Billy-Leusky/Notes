@@ -5948,7 +5948,7 @@ function ytId(u) { const m = String(u || '').match(/(?:youtu\.be\/|[?&]v=|\/(?:e
 function songVideos(song) {
   if (!song) return [];
   const out = [], seen = new Set();
-  for (const v of Array.isArray(song.videos) ? song.videos : []) if (v && v.id && !seen.has(v.id)) { seen.add(v.id); out.push({ id: v.id, label: v.label || '' }); }
+  for (const v of Array.isArray(song.videos) ? song.videos : []) if (v && v.id && !seen.has(v.id)) { seen.add(v.id); out.push(Array.isArray(v.parts) && v.parts.length ? { id: v.id, label: v.label || '', parts: v.parts } : { id: v.id, label: v.label || '' }); }
   for (const line of String(song.links || '').split('\n')) { const id = ytId(line); if (id && !seen.has(id)) { seen.add(id); out.push({ id, label: clean(line.replace(/https?:\/\/\S+/g, '')) }); } }
   return out;
 }
@@ -5959,7 +5959,7 @@ const setYtIds = set => itemsOf(set.id).map(itemYt).filter(Boolean);
 const vidName = (v, i) => clean(v.label || '') || 'Version ' + (i + 1);
 // Enregistre la liste des versions ; les liens YouTube sortent du champ « liens »
 function saveVideos(song, list) {
-  edit('song', song, { videos: list.map(v => ({ id: v.id, label: clean(v.label || '') })), links: String(song.links || '').split('\n').filter(l => !ytId(l)).join('\n').trim() });
+  edit('song', song, { videos: list.map(v => Array.isArray(v.parts) && v.parts.length ? { id: v.id, label: clean(v.label || ''), parts: v.parts } : { id: v.id, label: clean(v.label || '') }), links: String(song.links || '').split('\n').filter(l => !ytId(l)).join('\n').trim() });
   if (curSong() === song) { setV('#s-links', song.links); drawLinks(song); }
 }
 const ytWatch = ids => 'https://www.youtube.com/watch_videos?video_ids=' + ids.join(',');
@@ -6574,7 +6574,7 @@ function rehearsal(set) {
   let voice = '';
   const partRecOf = (it, p, v = voice) => { let all = [...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.part && partList(r.part).includes(p)); if (v) all = all.filter(r => r.voice === v); return all.filter(r => r.part === p).slice(-1)[0] || all.slice(-1)[0] || null; };
   const voicesOf = (it, p) => [...new Set([...recsOf(it.id), ...recsOf(it.songId)].filter(r => r.voice && (!p || (r.part && partList(r.part).includes(p)))).map(r => r.voice))];
-  const sh = sheet('<p class="rhtitle"></p><div class="rhtools"><button type="button" class="rord">⇅ Ordre</button><button type="button" class="rtun">🎚 Accordeur</button><button type="button" class="rrecap">📝 Pense-bête</button></div><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div><div class="rhquick"></div>'
+  const sh = sheet('<p class="rhtitle"></p><div class="rhtools"><button type="button" class="rord">⇅ Ordre</button><button type="button" class="rtun">🎚 Accordeur</button><button type="button" class="rrecap">📝 Pense-bête</button></div><div class="rhnav"><button class="rprev" type="button" aria-label="Chant précédent">‹</button><div class="rhsong"><b></b><span></span></div><button class="rnext" type="button" aria-label="Chant suivant">›</button></div><div class="rhquick"></div><div class="rhyt"></div>'
     + '<div class="rhparts"></div><div class="rhinfo"></div>'
     + '<div class="rhplayer"><div class="wkbar rhbar"><span class="wkab"></span><span class="wkfill"></span><span class="wkm wka">A</span><span class="wkm wkb">B</span></div><div class="wktime"><span class="cur">0:00</span><span class="st"></span><span class="dur"></span></div><div class="rhmarks"></div>'
     + '<div class="rhctl"><button class="m5" type="button">−5 s</button><button class="rpl" type="button" aria-label="Lecture / pause"></button><button class="p5" type="button">+5 s</button></div>'
@@ -6606,7 +6606,7 @@ function rehearsal(set) {
     const it = its[i], song = songs.get(it.songId), k = itemKey(it);
     sh.querySelector('.rhsong b').textContent = (i + 1) + '. ' + itemTitle(it);
     sh.querySelector('.rhsong span').textContent = (i + 1) + ' / ' + its.length + (secOf(its, i) ? ' · ' + secOf(its, i) : '');
-    drawQuick();
+    drawQuick(); drawYt();
     sh.querySelector('.rprev').disabled = i === 0; sh.querySelector('.rnext').disabled = i === its.length - 1;
     drawParts();
     sh.querySelector('.rhst').classList.toggle('ro', !canEdit(it.team));
@@ -6640,6 +6640,18 @@ function rehearsal(set) {
       + chip('lead', it.lead ? 'Lead <b>' + esc(it.lead) + '</b>' : '+ Lead', ed)
       + (vs.length ? chip('ver', 'Version <b>' + esc(v ? v.name || 'Version' : 'originale') + '</b>', ed) : ''));
   }
+  // Passages YouTube du chant (fiche du chant) : un toucher et on y est, en boucle
+  function drawYt() {
+    const it = its[i], song = songs.get(it.songId), vid = itemYt(it), box = sh.querySelector('.rhyt');
+    if (!song || !vid) { html(box, ''); return; }
+    const ps = ytParts(song, vid), ed = canEdit(song.team);
+    html(box, '<span class="rhyl">YouTube</span><button type="button" class="rhy" data-ry="">▶ Vidéo</button>' + ps.map(p => `<button type="button" class="rhy" data-ry="${esc(p.id)}">✂ ${esc(ypName(p))} <em>${ypRange(p)}</em></button>`).join('') + (ed ? '<button type="button" class="rhy rhynew" data-ry="new">＋ Passage</button>' : ''));
+  }
+  sh.querySelector('.rhyt').addEventListener('click', e => {
+    const b = e.target.closest('[data-ry]'); if (!b) return; e.stopPropagation();
+    const it = its[i], song = songs.get(it.songId), vid = itemYt(it); if (!song || !vid) return;
+    a.pause(); ytPassSheet(song, vid, b.dataset.ry || '', () => { if (sh.isConnected) drawYt(); });
+  });
   sh.querySelector('.rhquick').addEventListener('click', e => {
     const b = e.target.closest('[data-q]'); if (!b || b.disabled) return;
     const it = its[i], song = songs.get(it.songId), q = b.dataset.q;
@@ -6674,7 +6686,7 @@ function rehearsal(set) {
     nt.placeholder = me ? 'Mes notes perso (visibles par moi seul)' : 'Note pour l\'équipe (ex. démarrer piano seul)';
     nt.disabled = !me && !canEdit(it.team);
   }
-  sh.__rh = () => drawWho(); // chant ou notes perso arrivés par la synchro
+  sh.__rh = () => { drawWho(); drawYt(); }; // chant ou notes perso arrivés par la synchro
   sh.querySelector('.rhwho').addEventListener('click', e => { const b = e.target.closest('[data-who]'); if (!b) return; who = b.dataset.who; setPref('repWho', who); sh.querySelector('.rhnote').blur(); drawWho(); });
   sh.querySelector('.rhmp').addEventListener('click', e => { const b = e.target.closest('[data-mypart]'); if (b) myPartSheet(its[i], b.dataset.mypart, drawWho); });
   sh.querySelector('.rhnote').addEventListener('input', e => {
@@ -6815,7 +6827,7 @@ function drawVideos(s) {
   const sig = JSON.stringify([vs, ed]);
   if (box.__sig === sig) return;
   box.__sig = sig;
-  box.innerHTML = vs.length ? vs.map((v, i) => `<div class="vrow" data-id="${v.id}"><button class="vdef${i ? '' : ' on'}" type="button" title="${i ? 'Définir par défaut' : 'Version par défaut'}"${ed ? '' : ' disabled'}>${i ? '☆' : '★'}</button><input class="vl" value="${esc(v.label || '')}" placeholder="${esc(vidName(v, i))}"${ed ? '' : ' disabled'}>${i ? '' : '<small>par défaut</small>'}<a href="${ytView(v.id)}" target="_blank" rel="noopener">Voir</a>${ed ? '<button class="vx" type="button" aria-label="Retirer">✕</button>' : ''}</div>`).join('')
+  box.innerHTML = vs.length ? vs.map((v, i) => `<div class="vrow" data-id="${v.id}"><button class="vdef${i ? '' : ' on'}" type="button" title="${i ? 'Définir par défaut' : 'Version par défaut'}"${ed ? '' : ' disabled'}>${i ? '☆' : '★'}</button><input class="vl" value="${esc(v.label || '')}" placeholder="${esc(vidName(v, i))}"${ed ? '' : ' disabled'}>${i ? '' : '<small>par défaut</small>'}<a href="${ytView(v.id)}" target="_blank" rel="noopener">Voir</a>${ed ? '<button class="vx" type="button" aria-label="Retirer">✕</button>' : ''}${ytPassChips(v, ed)}</div>`).join('')
     : '<span class="empty-st">Aucune vidéo pour l\'instant.</span>';
 }
 sortable($('#s-vids'), '.vrow', (from, to) => {
@@ -6825,7 +6837,9 @@ sortable($('#s-vids'), '.vrow', (from, to) => {
   $('#s-vids').__sig = null; drawVideos(s);
 }, { axis: 'y', enabled: () => { const s = curSong(); return !!s && canEdit(s.team); } });
 $('#s-vids').addEventListener('click', e => {
-  const s = curSong(), row = e.target.closest('.vrow'); if (!s || !row || !canEdit(s.team)) return;
+  const s = curSong(), row = e.target.closest('.vrow');
+  const yp = e.target.closest('[data-yp]'); if (s && row && yp) { ytPassSheet(s, row.dataset.id, yp.dataset.yp); return; }
+  if (!s || !row || !canEdit(s.team)) return;
   const vs = songVideos(s), i = vs.findIndex(v => v.id === row.dataset.id); if (i < 0) return;
   if (e.target.closest('.vdef') && i > 0) { const [v] = vs.splice(i, 1); vs.unshift(v); saveVideos(s, vs); drawVideos(s); toast('« ' + vidName(v, 0) + ' » est la version par défaut'); }
   else if (e.target.closest('.vx')) { vs.splice(i, 1); saveVideos(s, vs); drawVideos(s); }
@@ -6845,6 +6859,168 @@ $('#s-vadd').onclick = () => {
   saveVideos(s, vs); $('#s-vurl').value = ''; $('#s-vlabel').value = ''; drawVideos(s);
   toast(vs.length === 1 ? 'Vidéo ajoutée (version par défaut)' : 'Version ajoutée');
 };
+
+// ---------- Passages YouTube : un morceau précis d'une vidéo (ex. le riff du pont) ----------
+// Gardés dans la fiche du chant, sur la version YouTube : videos[k].parts = [{ id, n, a, b }]
+// (début / fin en secondes). Toute l'équipe les retrouve, aussi en mode répétition.
+const ytParts = (song, vid) => ((songVideos(song).find(v => v.id === vid) || {}).parts || []).slice().sort((x, y) => x.a - y.a);
+const ypRange = p => fmt(p.a) + (p.b != null ? '–' + fmt(p.b) : '');
+const ypName = p => clean(p.n || '') || 'Passage ' + fmt(p.a);
+// « 1:32 », « 92 », « 1:02:05 », « 1m32 » → secondes (null si illisible)
+function tParse(v) {
+  const s = String(v == null ? '' : v).trim().replace(',', '.').replace(/m/i, ':').replace(/s$/i, '');
+  if (!s) return null;
+  const ps = s.split(':'); if (ps.length > 3 || ps.some(x => !/^\d+(\.\d+)?$/.test(x))) return null;
+  return Math.round(ps.reduce((t, x) => t * 60 + +x, 0) * 10) / 10;
+}
+function ytPassChips(v, ed) {
+  const ps = (v.parts || []).slice().sort((x, y) => x.a - y.a);
+  if (!ps.length && !ed) return '';
+  return '<div class="vps">' + ps.map(p => `<button type="button" class="ypc" data-yp="${esc(p.id)}">✂ ${esc(ypName(p))} <em>${ypRange(p)}</em></button>`).join('') + (ed ? '<button type="button" class="ypc ypnew" data-yp="new">＋ Passage</button>' : '') + '</div>';
+}
+function saveYtPart(song, vid, p, remove) {
+  const vs = songVideos(song), v = vs.find(x => x.id === vid); if (!v) return;
+  const ps = (v.parts || []).filter(x => x.id !== p.id); if (!remove) ps.push({ id: p.id, n: clean(p.n || ''), a: p.a, ...(p.b != null ? { b: p.b } : {}) });
+  v.parts = ps.sort((x, y) => x.a - y.a); saveVideos(song, vs);
+  if (curSong() === song) { $('#s-vids').__sig = null; drawVideos(song); }
+}
+// Interface officielle de YouTube (nécessaire pour la boucle et « Ici ») ; chargée une fois
+let ytApiP = null;
+function ytApi() {
+  if (window.YT && YT.Player) return Promise.resolve(window.YT);
+  if (ytApiP) return ytApiP;
+  return ytApiP = new Promise((res, rej) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { try { prev && prev(); } catch (e) {} res(window.YT); };
+    const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.async = true;
+    sc.onerror = () => { ytApiP = null; rej(new Error('YouTube indisponible')); };
+    document.head.append(sc);
+    setTimeout(() => { if (!(window.YT && YT.Player)) { ytApiP = null; rej(new Error('YouTube ne répond pas')); } }, 12000);
+  });
+}
+// Fenêtre « Passages » : lecture d'un passage en boucle, création et réglage des passages
+function ytPassSheet(song, vid, pid, onDone) {
+  const vs = songVideos(song), vi = vs.findIndex(v => v.id === vid); if (vi < 0) return;
+  const ed = canEdit(song.team);
+  const sh = sheet(`<p>✂ Passages — ${esc(clean(song.title || '') || 'Chant')}</p><small class="ypv">${esc(vidName(vs[vi], vi))}</small>`
+    + '<div class="ytframe ypf"><div class="ytp"></div></div>'
+    + '<div class="ypnow"><span class="cur">0:00</span><span class="st"></span></div>'
+    + '<div class="rhctl ypctl"><button type="button" class="ym5">−5 s</button><button type="button" class="rpl ypl" aria-label="Lecture / pause"></button><button type="button" class="yp5">+5 s</button></div>'
+    + '<div class="rhopts ypopts"><button type="button" class="lp ylp">↻ Boucle</button></div>'
+    + '<div class="seg speeds ysp">' + [0.5, 0.75, 1].map(v => `<button type="button" data-ysp="${v}">${Math.round(v * 100)} %</button>`).join('') + '</div>'
+    + '<div class="chips yplist"></div>'
+    + (ed ? '<div class="ypedit"><input class="fld ypn" placeholder="Nom (ex. Pont – riff guitare)" autocomplete="off" enterkeyhint="done"><div class="yptimes"><label>Début <input class="fld ypa" inputmode="decimal" placeholder="1:32"></label><button type="button" class="yph" data-h="a">Ici</button><label>Fin <input class="fld ypb" inputmode="decimal" placeholder="2:05"></label><button type="button" class="yph" data-h="b">Ici</button></div><button type="button" class="ok ypsave">Enregistrer le passage</button><button type="button" class="alt ypdel hidden">Supprimer ce passage</button></div>' : '')
+    + '<small class="ypmsg"></small><button type="button" class="alt ypfree">Lecteur sans pub (yout-ube)</button><button class="cancel">Fermer</button>');
+  sh.classList.add('ypsh');
+  const box = sh.querySelector('.ypf'), msg = sh.querySelector('.ypmsg');
+  let player = null, ok = false, free = false, sel = pid && pid !== 'new' ? pid : '', loop = true, rate = 1, editing = pid === 'new' ? null : sel || null;
+  const parts = () => ytParts(song, vid), selP = () => parts().find(p => p.id === sel) || null;
+  const now = () => { try { return ok ? player.getCurrentTime() || 0 : 0; } catch (e) { return 0; } };
+  const playing = () => { try { return ok && player.getPlayerState() === 1; } catch (e) { return false; } };
+  const seek = t => { try { if (ok) { player.seekTo(Math.max(0, t), true); } } catch (e) {} };
+  function drawList() {
+    const ps = parts();
+    html(sh.querySelector('.yplist'), `<button type="button" data-yq="" class="${sel ? '' : 'on'}">Vidéo entière</button>` + ps.map(p => `<button type="button" data-yq="${esc(p.id)}" class="${sel === p.id ? 'on' : ''}">✂ ${esc(ypName(p))} <em>${ypRange(p)}</em></button>`).join('') + (ed ? `<button type="button" data-yq="new" class="ypnew${editing === null && !sel ? ' on2' : ''}">＋ Nouveau passage</button>` : ''));
+  }
+  function fillEdit() {
+    if (!ed) return;
+    const p = editing ? parts().find(x => x.id === editing) : null;
+    sh.querySelector('.ypn').value = p ? p.n || '' : '';
+    sh.querySelector('.ypa').value = p ? fmt(p.a) : '';
+    sh.querySelector('.ypb').value = p && p.b != null ? fmt(p.b) : '';
+    sh.querySelector('.ypdel').classList.toggle('hidden', !p);
+    sh.querySelector('.ypsave').textContent = p ? 'Enregistrer les changements' : 'Enregistrer le passage';
+  }
+  function draw() {
+    const t = now(), p = selP();
+    sh.querySelector('.cur').textContent = fmt(t);
+    sh.querySelector('.st').textContent = p ? ypName(p) + ' · ' + ypRange(p) + (loop && p.b != null ? ' · en boucle' : '') : '';
+    sh.querySelector('.ypl').innerHTML = playing() ? I.pause : I.play;
+    sh.querySelector('.ylp').classList.toggle('on', loop);
+    sh.querySelectorAll('[data-ysp]').forEach(x => x.classList.toggle('on', +x.dataset.ysp === rate));
+    for (const c of ['.ypnow', '.ypctl', '.ypopts', '.ysp']) sh.querySelector(c).classList.toggle('hidden', free);
+    sh.querySelectorAll('.yph').forEach(x => x.classList.toggle('hidden', free));
+    sh.querySelector('.ypfree').textContent = free ? 'Lecteur avec boucle (YouTube)' : 'Lecteur sans pub (yout-ube)';
+  }
+  // Lecteur simple (yout-ube) : pas de pub, mais l'app ne peut ni lire le temps ni boucler
+  function goFree(t) {
+    free = true; ok = false; try { player && player.destroy(); } catch (e) {} player = null;
+    box.classList.add('web');
+    box.innerHTML = `<iframe src="${ytView(vid)}${t ? '&t=' + Math.floor(t) + 's' : ''}" title="Vidéo (yout-ube)" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>`;
+    msg.textContent = 'Lecteur sans pub : touche un passage pour y aller directement. La boucle et « Ici » ne marchent qu\'avec le lecteur YouTube.';
+    draw();
+  }
+  let loading = false, pendT = 0;
+  function goApi(t) {
+    pendT = t || 0; free = false; draw();
+    if (loading) return; // déjà en route : il partira du dernier moment demandé
+    loading = true; box.classList.remove('web'); box.innerHTML = '<div class="ytp"></div>'; msg.textContent = 'Chargement de la vidéo…';
+    ytApi().then(Y => {
+      loading = false; t = pendT;
+      if (!sh.isConnected || free) return;
+      player = new Y.Player(box.querySelector('.ytp'), {
+        videoId: vid, host: 'https://www.youtube-nocookie.com',
+        playerVars: { start: Math.floor(t || 0), autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+        events: {
+          onReady: () => { ok = true; msg.textContent = ''; try { player.setPlaybackRate(rate); if (t) player.seekTo(t, true); player.playVideo(); } catch (e) {} draw(); },
+          onStateChange: () => draw(),
+          onError: () => { if (sh.isConnected && !free) goFree(t); }
+        }
+      });
+    }).catch(() => { loading = false; if (sh.isConnected && !free) goFree(pendT); });
+  }
+  // aller au passage choisi (ou au début de la vidéo)
+  function pick(id) {
+    sel = id; editing = id || null; const p = selP();
+    if (p) loop = p.b != null ? true : loop;
+    fillEdit(); drawList();
+    const t = p ? p.a : 0;
+    if (free) goFree(t); else if (ok) { seek(t); try { player.playVideo(); } catch (e) {} } else goApi(t);
+    draw();
+  }
+  // boucle : revient au début du passage à sa fin
+  const tick = setInterval(() => {
+    if (!sh.isConnected) { clearInterval(tick); try { player && player.destroy(); } catch (e) {} onDone && onDone(); return; }
+    if (!ok) return;
+    const p = selP(), t = now();
+    if (p && p.b != null && t >= p.b - 0.05) { if (loop) seek(p.a); else try { player.pauseVideo(); } catch (e) {} }
+    draw();
+  }, 200);
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.yq != null) {
+      if (b.dataset.yq === 'new') { editing = null; sel = ''; fillEdit(); drawList(); draw(); const a = sh.querySelector('.ypa'); if (ok) a.value = fmt(now()); sh.querySelector('.ypn').focus(); return; }
+      pick(b.dataset.yq); return;
+    }
+    if (b.dataset.ysp) { rate = +b.dataset.ysp; try { ok && player.setPlaybackRate(rate); } catch (er) {} draw(); return; }
+    if (b.dataset.h) { if (!ok) return; sh.querySelector(b.dataset.h === 'a' ? '.ypa' : '.ypb').value = fmt(now()); haptic(); return; }
+    const c = b.classList;
+    if (c.contains('ypl')) { try { playing() ? player.pauseVideo() : player.playVideo(); } catch (er) {} setTimeout(draw, 100); }
+    else if (c.contains('ym5')) seek(now() - 5);
+    else if (c.contains('yp5')) seek(now() + 5);
+    else if (c.contains('ylp')) { loop = !loop; draw(); }
+    else if (c.contains('ypfree')) { const t = selP() ? selP().a : now(); free ? goApi(t) : goFree(t); }
+    else if (c.contains('ypsave')) {
+      const a = tParse(sh.querySelector('.ypa').value), bb = tParse(sh.querySelector('.ypb').value);
+      if (a == null) { toast('Indique le début (ex. 1:32), ou touche « Ici » pendant la lecture.'); return; }
+      if (bb != null && bb <= a + 0.5) { toast('La fin doit être après le début.'); return; }
+      const id = editing || uid();
+      saveYtPart(song, vid, { id, n: sh.querySelector('.ypn').value, a, b: bb }); haptic();
+      toast(editing ? 'Passage modifié' : 'Passage enregistré dans la fiche du chant');
+      editing = id; sel = id; loop = bb != null; fillEdit(); drawList(); seek(a); draw();
+    } else if (c.contains('ypdel')) {
+      const p = parts().find(x => x.id === editing); if (!p) return;
+      saveYtPart(song, vid, p, true); toast('Passage supprimé'); sel = ''; editing = null; fillEdit(); drawList(); draw();
+    }
+  });
+  sh.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.ypedit input')) { e.preventDefault(); e.target.blur(); } });
+  fillEdit(); drawList(); draw();
+  const p0 = selP(), t0 = p0 ? p0.a : 0;
+  if (pref('ypFree', '0') === '1') goFree(t0); else goApi(t0);
+  sh.querySelector('.ypfree').addEventListener('click', () => setPref('ypFree', free ? '1' : '0'));
+  if (pid === 'new' && ed) setTimeout(() => sh.querySelector('.ypn').focus(), 60);
+  return sh;
+}
 
 // ---------- Chant d'un set : version YouTube et enregistrement à écouter ----------
 function drawItemListen({ it, song }) {
@@ -8028,6 +8204,7 @@ async function inboxToNote(r) {
   $('#new').addEventListener('pointerdown', () => { long = false; clearTimeout(t); t = setTimeout(() => { long = true; try { navigator.vibrate && navigator.vibrate(25); } catch (e) {} quickVoiceNote(); }, 500); });
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('#new').addEventListener(ev, () => clearTimeout(t));
   $('#new').addEventListener('click', e => { if (long) { e.stopImmediatePropagation(); e.preventDefault(); long = false; } }, true);
+  [158, 'Passages YouTube : sur une vidéo d’un chant, crée des passages (ex. « Pont – riff guitare » de 1:32 à 2:05) avec « Ici » pendant la lecture ou en tapant les temps. Un toucher et la vidéo part au bon moment, en boucle, même au ralenti. Ils restent dans la fiche du chant et apparaissent en mode Répétition, pour toute l’équipe.'],
   $('#new').addEventListener('contextmenu', e => e.preventDefault());
 }
 document.addEventListener('keydown', e => {
