@@ -68,8 +68,8 @@ function ask(msg, ok, label = 'Supprimer') {
 let db;
 try {
   db = await new Promise((res, rej) => {
-    const r = indexedDB.open('notes-app', 4);
-    r.onupgradeneeded = () => { const d = r.result; for (const n of ['notes', 'audio', 'songs', 'sets', 'items', 'recs', 'pnotes', 'rsvps']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); };
+    const r = indexedDB.open('notes-app', 5);
+    r.onupgradeneeded = () => { const d = r.result; for (const n of ['notes', 'audio', 'songs', 'sets', 'items', 'recs', 'pnotes', 'rsvps', 'video']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); };
     // une autre fenêtre ouvre une version plus récente de l'app : on libère la base pour qu'elle se mette à jour
     r.onsuccess = () => { const d = r.result; d.onversionchange = () => { try { d.close(); } catch (e) {} }; res(d); }; r.onerror = () => rej(r.error);
   });
@@ -1805,7 +1805,7 @@ async function cleanAudioLater() {
   for (const x of l) {
     if (used.has(x.id)) continue; // revenu (annulation, corbeille) : on le garde
     if (Date.now() - x.at < TRASH_DAYS * DAY) { keep.push(x); continue; }
-    await delAudio(x.id);
+    await delAudio(x.id); await del('video', x.id).catch(() => {});
     if (x.cloud) cloudRemove([x.id]);
   }
   setPref('audioLater', JSON.stringify(keep));
@@ -2128,7 +2128,7 @@ const setEvicted = s => { try { localStorage.setItem('evicted', JSON.stringify([
 async function myAudioIds() {
   const ids = new Set();
   for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) ids.add(id);
-  for (const r of recDocs.values()) if (!r.deleted && (r.owner || r.uid) === user.id) ids.add(r.id);
+  for (const r of recDocs.values()) if (!r.deleted && !r.video && (r.owner || r.uid) === user.id) ids.add(r.id);
   return ids;
 }
 // Renvoi des audios qui ne sont pas encore partis (envoi interrompu, réseau faible…) : à chaque synchro,
@@ -2161,7 +2161,7 @@ async function audioSyncState() {
   const local = new Map((await all('audio')).filter(a => !a.backup).map(a => [a.id, a]));
   const mine = await myAudioIds(), ev = evicted();
   let toSend = 0; for (const id of mine) { const a = local.get(id); if (a && !a.up) toSend++; }
-  const all2 = new Set(mine); for (const r of recDocs.values()) if (!r.deleted) all2.add(r.id);
+  const all2 = new Set(mine); for (const r of recDocs.values()) if (!r.deleted && !r.video) all2.add(r.id);
   let missing = 0; for (const id of all2) if (!local.has(id) && !ev.has(id)) missing++;
   return { here: local.size, toSend, missing };
 }
@@ -2170,7 +2170,7 @@ function wantAudio(id) { const ev = evicted(); if (ev.delete(id)) setEvicted(ev)
 async function fetchMissingAudio() {
   const want = [];
   for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) want.push([id, user.id]);
-  for (const r of recDocs.values()) want.push([r.id, r.owner || r.uid || user.id]);
+  for (const r of recDocs.values()) if (!r.video) want.push([r.id, r.owner || r.uid || user.id]);
   const ev = evicted();
   for (const [id, owner] of want) {
     if (ev.has(id)) continue; // effacé pour la place : revient seulement si on l'écoute
@@ -2843,13 +2843,13 @@ const itemsOf = setId => [...items.values()].filter(i => i.setId === setId).sort
 // Chant auquel appartient un enregistrement (fiche du chant, ou chant d'un set)
 const recSong = r => !r ? null : songs.has(r.parentId) ? r.parentId : (items.get(r.parentId) || {}).songId || null;
 // L'enregistrement officiel d'un chant (un seul) : la version de référence de l'équipe
-const officialOf = songId => songId ? [...recDocs.values()].filter(r => r.official && !r.part && recSong(r) === songId).sort((a, b) => (b._ts && b._ts.official || 0) - (a._ts && a._ts.official || 0))[0] || null : null;
+const officialOf = songId => songId ? [...recDocs.values()].filter(r => r.official && !r.part && !r.video && recSong(r) === songId).sort((a, b) => (b._ts && b._ts.official || 0) - (a._ts && a._ts.official || 0))[0] || null : null;
 function setOfficial(r, on) {
   if (on) for (const o of [...recDocs.values()]) if (o !== r && o.official && recSong(o) === recSong(r)) edit('rec', o, { official: false });
   edit('rec', r, { official: !!on });
   refreshUI(true);
 }
-const recsOf = parentId => [...recDocs.values()].filter(r => r.parentId === parentId).sort((a, b) => (a.at || 0) - (b.at || 0));
+const recsOf = parentId => [...recDocs.values()].filter(r => r.parentId === parentId && !r.video).sort((a, b) => (a.at || 0) - (b.at || 0));
 const itemTitle = it => clean((songs.get(it.songId) || {}).title || it.title || '') || 'Chant supprimé';
 // Version choisie pour ce chant du set (« Acoustique », « Noël »…) ; sinon la version d'origine
 const verOf = (song, id) => (song && id && (song.versions || []).find(v => v.id === id)) || null;
@@ -4274,6 +4274,7 @@ function renderSong(t) {
   stReadMode($('#s-struct'), s.id); drawFav(s); drawLinks(s); songSt.draw(); drawMetroBtns(); drawTags(s);
   renderRecs($('#s-recs'), s.id, songSuggest(s), [officialOf(s.id)], { st: s.struct });
   $('#s-bulk').classList.toggle('hidden', $('#s-recs').querySelectorAll('.rec').length < 2);
+  renderVids($('#s-vids'), s.id);
   drawCpInfo(s);
   $('#s-seq').textContent = seqSummary(s) ? '🎛 Séquence : ' + seqSummary(s) : '🎛 + Fiche séquence (Ableton)';
   $('#s-seq').classList.toggle('has', !!s.abseq);
@@ -4722,6 +4723,7 @@ function renderItem() {
   itArr.draw(); itemFolds(c);
   renderRecs($('#it-recs'), it.id, () => itemRecTitles(c), [], { st: itemSt(it), pick: it });
   $('#it-bulk').classList.toggle('hidden', $('#it-recs').querySelectorAll('.rec').length < 2);
+  renderVids($('#it-vids'), it.id);
   drawItemListen(c);
   drawPnote('#it-mine', '#it-pnote', it);
 }
@@ -4836,6 +4838,167 @@ $('#it-del').onclick = () => {
     nav.pop(); render();
   });
 };
+// =====================================================================
+// =====================  Vidéos (gardées sur l'appareil)  =============
+// =====================================================================
+// Une vidéo = une fiche « rec » (video: 1) synchronisée comme les autres (titre, durée, appareil), mais
+// le fichier reste dans l'appareil qui l'a filmée (stockage « video ») : rien n'est envoyé dans le cloud.
+// Les autres appareils voient « 🎬 … · sur l'iPad ». Partage direct (WhatsApp, AirDrop) ou copie dans Photos.
+const vidsOf = parentId => [...recDocs.values()].filter(r => r.parentId === parentId && r.video && !r.deleted).sort((a, b) => (a.at || 0) - (b.at || 0));
+function devWhere(r) {
+  const dv = r.dev || 'autre appareil', mine = !r.owner || (user && r.owner === user.id), fem = /^tablette/.test(dv);
+  const art = mine ? (fem ? 'ta ' : 'ton ') : /^[aeiouéiI]/i.test(dv) ? 'l\'' : fem ? 'la ' : 'le ';
+  return art + esc(dv) + (mine || !r.team ? '' : ' de ' + esc(memberName(r.team, r.owner) || '?'));
+}
+const devName = () => /iPad|Macintosh.*Mobile/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? (/Mobile/.test(navigator.userAgent) ? 'téléphone Android' : 'tablette Android') : /Mac/.test(navigator.userAgent) ? 'Mac' : 'ordinateur';
+const vidUrls = {};
+function newVid(parentId, team, title, d, extra) {
+  const id = uid(), r = { id, parentId, title, d, owner: user ? user.id : null, at: now(), video: 1, dev: devName(), ...extra };
+  const o = { ...r, team: team || null, _ts: {}, ver: 0, dirty: true, seq: 1 };
+  const ts = now(); for (const k in r) if (k !== 'id') o._ts[k] = ts;
+  if (o.team && user) { o._by = user.id; o._ts._by = ts; }
+  recDocs.set(id, o); storeLocal('rec', o); refreshUI(true);
+  return o;
+}
+async function renderVids(host, parentId) {
+  if (!host) return;
+  const list = vidsOf(parentId), local = new Map();
+  for (const r of list) { const v = await get('video', r.id).catch(() => null); if (v) local.set(r.id, v); }
+  const sig = list.map(r => r.id + r.title + (local.has(r.id) ? 1 : 0)).join('/');
+  if (host.__sig === sig) return; host.__sig = sig;
+  html(host, list.map(r => { const v = local.get(r.id), mine = !r.owner || (user && r.owner === user.id);
+    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '🎬'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) : 'Sur ' + devWhere(r) + ' (pas envoyée dans le cloud)'}</small></span></button>`; }).join(''));
+}
+document.addEventListener('click', e => { const b = e.target.closest('.vidc'); if (b) vidSheet(b.dataset.vid); });
+async function vidSheet(id) {
+  const r = recDocs.get(id); if (!r) return;
+  const v = await get('video', id).catch(() => null);
+  const mine = !r.owner || (user && r.owner === user.id), can = mine || canEdit(r.team);
+  if (!v) {
+    const sh = sheet(`<p>🎬 ${esc(r.title || 'Vidéo')}</p><small class="calsum">Cette vidéo est restée sur ${devWhere(r)} : les vidéos ne sont pas envoyées dans le cloud, pour ne pas le remplir. Pour l'avoir ici, demande-la par WhatsApp ou AirDrop (bouton « Partager » sur l'appareil qui l'a filmée).</small>${can ? '<button class="alt vdel">Retirer de la liste</button>' : ''}<button class="cancel">Fermer</button>`);
+    const d = sh.querySelector('.vdel'); if (d) d.onclick = () => { sh.remove(); remove('rec', r); refreshUI(true); };
+    return;
+  }
+  if (!vidUrls[id]) vidUrls[id] = URL.createObjectURL(v.blob);
+  const sh = sheet(`<p>🎬 ${esc(r.title || 'Vidéo')}</p><video class="vplay" src="${vidUrls[id]}" controls playsinline preload="metadata"></video><small class="calsum">${fmt(r.d)} · ${mo(v.blob.size)} · gardée sur cet appareil seulement</small>
+    <button class="ok vshare">Partager (WhatsApp, AirDrop…) ou enregistrer dans Photos</button><button class="alt vren">Renommer</button>${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
+  sh.classList.add('vidsh');
+  const vid = sh.querySelector('video');
+  new MutationObserver((_, ob) => { if (!sh.isConnected) { vid.pause(); ob.disconnect(); } }).observe(document.body, { childList: true });
+  sh.querySelector('.vshare').onclick = async () => {
+    const ext = /mp4/.test(v.blob.type) ? 'mp4' : /quicktime/.test(v.blob.type) ? 'mov' : 'webm';
+    const f = new File([v.blob], (clean(r.title || 'video').replace(/[\\/:*?"<>|]/g, '-') || 'video') + '.' + ext, { type: v.blob.type || 'video/mp4' });
+    try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: r.title || 'Vidéo' }); return; } } catch (x) { if (x && x.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = vidUrls[id]; a.download = f.name; document.body.append(a); a.click(); a.remove();
+  };
+  sh.querySelector('.vren').onclick = () => valueSheet('Nom de la vidéo', r.title || '', {}, t => { edit('rec', r, { title: clean(t) || r.title }); sh.remove(); refreshUI(true); vidSheet(id); });
+  const d = sh.querySelector('.vdel'); if (d) d.onclick = () => ask('Supprimer cette vidéo ? Elle n\'existe que sur cet appareil : elle sera perdue (sauf si tu l\'as enregistrée dans Photos).', async () => { sh.remove(); remove('rec', r); await del('video', id); if (vidUrls[id]) { URL.revokeObjectURL(vidUrls[id]); delete vidUrls[id]; } refreshUI(true); toast('Vidéo supprimée'); }, 'Supprimer');
+}
+// Image d'aperçu (1re seconde), gardée avec la vidéo
+function vidThumb(blob) {
+  return new Promise(res => {
+    const u = URL.createObjectURL(blob), v = document.createElement('video'); let done = false;
+    const end = x => { if (done) return; done = true; URL.revokeObjectURL(u); res(x); };
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = u;
+    v.onloadeddata = () => { try { v.currentTime = Math.min(1, (v.duration || 2) / 2); } catch (e) { end({}); } };
+    v.onseeked = () => { try { const w = 160, h = Math.round(w * (v.videoHeight || 9) / (v.videoWidth || 16)), c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(v, 0, 0, w, h); end({ thumb: c.toDataURL('image/jpeg', .7), d: isFinite(v.duration) ? v.duration : 0 }); } catch (e) { end({ d: isFinite(v.duration) ? v.duration : 0 }); } };
+    v.onerror = () => end({}); setTimeout(() => end({}), 8000);
+  });
+}
+async function saveVideo(blob, parentId, team, title, d0) {
+  const t = await vidThumb(blob), d = d0 || t.d || 0;
+  const o = newVid(parentId, team, title, d);
+  await put('video', { id: o.id, blob, thumb: t.thumb || '', at: Date.now() });
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+  refreshUI(true); haptic(); toast('🎬 Vidéo gardée sur cet appareil (' + mo(blob.size) + ')');
+  return o;
+}
+async function freeSpaceTxt() { try { const e = await navigator.storage.estimate(); return e && e.quota ? Math.max(0, e.quota - e.usage) : 0; } catch (e) { return 0; } }
+// Choix : caméra du téléphone, filmer dans l'app (léger), importer
+async function vidStart(parentId, team, title) {
+  if (rec || vrec) { toast('Un enregistrement est déjà en cours.'); return; }
+  const free = await freeSpaceTxt();
+  const sh = sheet(`<p>🎬 Vidéo</p><small class="calsum">Gardée sur cet appareil seulement (pas dans le cloud).${free ? ' Place libre pour l\'app : ≈ ' + mo(free) + '.' : ''}</small>
+    <button class="ok vcam">📷 Caméra ${/iPad/.test(devName()) ? 'de l\'iPad' : 'du téléphone'}<small>meilleure qualité · ≈ 60 à 100 Mo par minute</small></button>
+    <button class="alt vapp">🎬 Filmer dans l'app<small>léger (720p) · ≈ 9 Mo par minute · 20 min ≈ 180 Mo</small></button>
+    <button class="alt vimp">Importer une vidéo déjà filmée</button><button class="cancel">Annuler</button>`);
+  sh.classList.add('vstartsh');
+  const pick = capture => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'video/*'; if (capture) i.setAttribute('capture', 'environment');
+    i.onchange = async () => { const f = i.files && i.files[0]; if (!f) return; sh.remove(); toast('Vidéo en cours d\'enregistrement sur l\'appareil…'); try { await saveVideo(f, parentId, team, title + ' – ' + dShort(todayISO())); } catch (e) { toast('Vidéo trop lourde pour la place disponible sur l\'appareil.'); } };
+    i.click(); };
+  sh.querySelector('.vcam').onclick = () => pick(true);
+  sh.querySelector('.vimp').onclick = () => pick(false);
+  sh.querySelector('.vapp').onclick = () => { sh.remove(); vrecOpen(parentId, team, title + ' – ' + dShort(todayISO())); };
+}
+// ---------- Filmer dans l'app ----------
+// 720p, ~1,1 Mbit/s : chaque morceau (2 s) est rangé tout de suite dans l'appareil (rien ne reste en
+// mémoire, et rien n'est perdu si l'app est fermée : la vidéo est récupérée au lancement suivant).
+let vrec = null;
+async function vrecOpen(parentId, team, title) {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast('Filmer dans l\'app n\'est pas possible ici : choisis « Caméra ».'); return; }
+  const ov = document.createElement('div'); ov.className = 'vrec';
+  ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vtop"><b class="vtitle"></b><span class="vtime">0:00</span></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
+  ov.querySelector('.vtitle').textContent = title; document.body.append(ov);
+  let facing = 'environment', stream = null;
+  const open = async () => {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+    catch (e) { toast(e && e.name === 'NotAllowedError' ? 'Accès à la caméra refusé (Réglages de l\'appareil).' : 'Caméra indisponible.'); close(); return false; }
+    stream.__keep = 1; try { ov.querySelector('.vprev').srcObject = stream; } catch (e) {} ov.querySelector('.vprev').classList.toggle('mirror', facing === 'user'); return true;
+  };
+  const close = () => { if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
+  audioSess('play-and-record');
+  if (!(await open())) return;
+  ov.querySelector('.vx').onclick = () => { if (vrec) vrecStop(); else close(); };
+  ov.querySelector('.vflip').onclick = () => { if (vrec) return; facing = facing === 'environment' ? 'user' : 'environment'; open(); };
+  ov.querySelector('.vgo').onclick = () => {
+    if (vrec) { vrecStop(); return; }
+    const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+    const ro = { videoBitsPerSecond: 1100000, audioBitsPerSecond: 128000 }; if (type) ro.mimeType = type;
+    let mr; try { mr = new MediaRecorder(stream, ro); } catch (e) { mr = new MediaRecorder(stream); }
+    const key = uid(); let n = 0, pend = Promise.resolve();
+    vrec = { mr, key, start: Date.now(), parentId, team, title, ov, close, type: mr.mimeType || type || 'video/mp4' };
+    setPref('vrecPending', JSON.stringify({ key, parentId, team, title, type: vrec.type }));
+    mr.ondataavailable = ev => { if (!ev.data || !ev.data.size) return; const k = n++; pend = pend.then(() => put('video', { id: key + '~' + String(k).padStart(5, '0'), part: key, blob: ev.data })).catch(() => { toast('Plus de place sur l\'appareil : vidéo arrêtée.'); vrecStop(); }); vrec && (vrec.pend = pend); };
+    stream.getVideoTracks()[0].addEventListener('ended', () => { if (vrec && vrec.mr === mr) vrecStop(); });
+    mr.start(2000); keepAwake(true); ov.classList.add('on');
+    vrec.iv = setInterval(() => { ov.querySelector('.vtime').textContent = fmt((Date.now() - vrec.start) / 1000); }, 500);
+  };
+}
+function vrecStop() {
+  const v = vrec; if (!v) return; vrec = null; clearInterval(v.iv);
+  const d = (Date.now() - v.start) / 1000;
+  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d); };
+  try { v.mr.stop(); } catch (e) { v.mr.onstop(); }
+}
+async function vidAssemble(key, parentId, team, title, type, d) {
+  const parts = (await all('video')).filter(x => x.part === key).sort((a, b) => a.id.localeCompare(b.id));
+  try { localStorage.removeItem('vrecPending'); } catch (e) {}
+  if (!parts.length) { toast('Vidéo vide : rien n\'a été gardé.'); return; }
+  const blob = new Blob(parts.map(x => x.blob), { type: (type || parts[0].blob.type || 'video/mp4').split(';')[0] });
+  await saveVideo(blob, parentId, team, title, d);
+  for (const x of parts) await del('video', x.id);
+}
+// Lancement : une vidéo interrompue (app fermée pendant le tournage) est récupérée
+async function vidRecover() {
+  let p = null; try { p = JSON.parse(localStorage.getItem('vrecPending') || 'null'); } catch (e) {}
+  if (!p || vrec) return;
+  await vidAssemble(p.key, p.parentId, p.team, p.title + ' (récupérée)', p.type, 0);
+}
+setTimeout(() => vidRecover().catch(() => {}), 2500);
+// Réglages › Données : place des vidéos, nettoyage
+async function vidUsage() { let n = 0, b = 0; for (const v of await all('video')) if (!v.part && v.blob) { n++; b += v.blob.size; } return { n, b }; }
+async function vidClean(days) {
+  let n = 0;
+  for (const v of await all('video')) {
+    if (v.part || Date.now() - (v.at || 0) < days * DAY) continue;
+    const r = recDocs.get(v.id); if (r && !r.deleted) remove('rec', r);
+    await del('video', v.id); n++;
+  }
+  refreshUI(true); return n;
+}
+$('#s-vid').onclick = () => { const s = curSong(); if (s) vidStart(s.id, s.team, clean(s.title || '') || 'Vidéo'); };
+$('#it-vid').onclick = () => { const c = curItem(); if (c) vidStart(c.it.id, c.it.team, itemRecTitles(c)[0] || 'Vidéo'); };
 $('#it-rec').onclick = () => {
   if (rec) return stopRec();
   const c = curItem(); if (!c) return;
@@ -7567,9 +7730,13 @@ async function dataSheet() {
   const sh = sheet(`<p>Données et sauvegarde</p><small>Sauvegarde</small><button class="alt dexp">Télécharger une sauvegarde (chants, sets, notes)</button><button class="alt dimp">Restaurer depuis une sauvegarde…</button><input type="file" class="dfile" accept=".json,application/json" hidden><small class="rqh">La sauvegarde est un fichier que tu gardes où tu veux (Fichiers, Drive…). Elle contient le texte, les structures, les accords et la liste des enregistrements, mais pas le son lui-même (il reste dans le cloud).</small>
     <small>Synchronisation des audios</small><div class="dsync"><em>Calcul…</em></div><button class="alt dsyncgo">Synchroniser les audios maintenant</button>
     <small>Place sur cet appareil</small><div class="dusage"><em>Calcul…</em></div><button class="alt dfree">Libérer la place (garder dans le cloud)</button><small class="rqh">Efface de ce téléphone les audios déjà envoyés dans le cloud. Ils se retéléchargent quand tu les écoutes.</small>
+    <small>Vidéos (seulement sur cet appareil)</small><div class="dvid"><em>Calcul…</em></div><button class="alt dvclean">Effacer les vidéos de plus de 30 jours</button><small class="rqh">Les vidéos ne vont pas dans le cloud : une fois effacées, elles sont perdues. Enregistre d'abord dans Photos celles que tu veux garder (ouvre la vidéo › Partager).</small>
     <button class="alt dtrash">Corbeille</button><button class="cancel">OK</button>`);
   const drawU = async () => { const u = await audioUsage(); let est = null; try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch (e) {} html(sh.querySelector('.dusage'), `<b>${u.n}</b> audio${u.n > 1 ? 's' : ''} · <b>${moFmt(u.bytes)}</b> sur l'appareil, dont ${moFmt(u.upBytes)} déjà dans le cloud${est && est.usage ? ` · l'app occupe ${moFmt(est.usage)} au total` : ''}`); sh.querySelector('.dfree').disabled = !u.up || !user; };
   drawU();
+  const drawV = async () => { const v = await vidUsage(); html(sh.querySelector('.dvid'), v.n ? `<b>${v.n}</b> vidéo${v.n > 1 ? 's' : ''} · <b>${moFmt(v.b)}</b>` : 'Aucune vidéo sur cet appareil'); sh.querySelector('.dvclean').disabled = !v.n; };
+  drawV();
+  sh.querySelector('.dvclean').onclick = () => ask('Effacer de cet appareil les vidéos de plus de 30 jours ? Elles ne sont pas dans le cloud : elles seront perdues.', async () => { const n = await vidClean(30); toast(n ? n + ' vidéo' + (n > 1 ? 's' : '') + ' effacée' + (n > 1 ? 's' : '') : 'Aucune vidéo de plus de 30 jours'); drawV(); drawU(); }, 'Effacer');
   const drawS = async () => {
     if (!user) { html(sh.querySelector('.dsync'), '<em>Connecte-toi pour retrouver tes audios sur tous tes appareils.</em>'); sh.querySelector('.dsyncgo').disabled = true; return; }
     const st = await audioSyncState();
@@ -7670,6 +7837,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [150, 'Vidéo : bouton « 🎬 Vidéo » sur les chants et les chants d’un set — caméra de l’appareil ou « filmer dans l’app » (léger). Les vidéos restent sur l’appareil (pas dans le cloud) : partage direct (WhatsApp, AirDrop) ou copie dans Photos. Place et nettoyage : Réglages › Données.'],
   [149, 'Prêt pour dimanche : les enregistrements des sets des 3 prochains jours se téléchargent tout seuls sur l’appareil (set › Hors ligne pour le régler). Enchaînements : le set signale les changements de tonalité délicats entre deux chants et propose une transition.'],
   [148, 'Mini-lecteur : glisse sur la barre (ou le titre) pour avancer / reculer, bouton +10 s, et en revenant dans la note ou le set, le curseur de l’enregistrement est au même endroit.'],
   [147, 'Ableton : liaison directe avec le script « SetsNotes » (Mac, Chrome) — les chants se lancent par leur nom (scène ou repère), le tempo de la fiche est envoyé, l’app suit Ableton et peut couper le clic ou le guide.'],

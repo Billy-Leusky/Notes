@@ -1891,3 +1891,31 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .trbet{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:14px;background:rgba(63,154,92,.1);margin-bottom:8px}
 .trbet small{color:var(--mute);font-size:12.5px;line-height:1.5}.sheet .trbet .trgo{margin:6px 0 0}
 .sttrn{color:#f0b060;font-weight:700}
+/* Vidéos (gardées sur l'appareil) */
+.vids{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.vids:empty{display:none}
+.vidc{display:flex;align-items:center;gap:10px;width:100%;height:auto;min-height:0;margin:0;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--card);text-align:left;font-weight:400}
+.vidc .vth{position:relative;flex:none;width:88px;height:50px;border-radius:9px;overflow:hidden;background:#1c1c1e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px}
+.vidc .vth img{width:100%;height:100%;object-fit:cover}
+.vidc .vth i{position:absolute;right:4px;bottom:3px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.6);font-style:normal;font-size:11px;font-weight:600}
+.vidc .vtx{flex:1;min-width:0;display:flex;flex-direction:column}
+.vidc b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vidc small{color:var(--mute);font-size:12.5px}
+.vidc.away{opacity:.75}.vidc.away .vth{background:var(--fill2);color:var(--mute)}
+.recbtn.vidb{font-weight:600}
+.vidsh .vplay{width:100%;max-height:60vh;border-radius:12px;background:#000;margin:6px 0}
+.vstartsh button small{display:block;font-size:12px;font-weight:400;opacity:.75;margin-top:2px}
+.vstartsh button.ok,.vstartsh button.alt{height:auto;min-height:48px;padding:8px 14px;flex-direction:column}
+.vrec{position:fixed;inset:0;z-index:40;background:#000;color:#fff;display:flex;flex-direction:column}
+.vrec .vprev{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.vrec .vprev.mirror{transform:scaleX(-1)}
+.vrec .vtop{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;background:linear-gradient(rgba(0,0,0,.6),transparent)}
+.vrec .vtitle{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vrec .vtime{font-variant-numeric:tabular-nums;font-weight:700;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.15)}
+.vrec.on .vtime{background:#e0393e}
+.vrec .vbot{display:flex;justify-content:space-around;align-items:center;padding:16px 16px calc(18px + env(safe-area-inset-bottom))}
+.vrec .vbot button{width:auto;height:44px;min-height:0;margin:0;padding:0 14px;border:0;border-radius:22px;background:rgba(255,255,255,.15);color:#fff;font-size:15px;font-weight:600}
+.vrec .vbot .vgo{width:72px;height:72px;padding:0;border-radius:50%;border:4px solid #fff;background:none;display:flex;align-items:center;justify-content:center}
+.vrec .vgo i{display:block;width:54px;height:54px;border-radius:50%;background:#e0393e;transition:all .2s}
+.vrec.on .vgo i{width:28px;height:28px;border-radius:6px}
+.vrec.on .vflip{visibility:hidden}
