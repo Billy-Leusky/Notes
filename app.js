@@ -133,7 +133,7 @@ async function openNote(n) {
   for (const k of body.querySelectorAll('.nkey')) { k.contentEditable = 'false'; k.textContent = keyLabel(k.dataset.k); } // notation Do/C à jour
   for (const c of body.querySelectorAll('.nsong')) { c.contentEditable = 'false'; nsongRefresh(c); }
   hideSugg(); setTimeout(noteBarSync, 50);
-  const nv = $('#n-vids'); nv.__sig = null; nv.innerHTML = ''; renderVids(nv, n.id);
+  const nv = $('#n-vcam'); nv.__sig = null; nv.innerHTML = ''; renderVids(nv, n.id);
   for (const old of body.querySelectorAll('.rec')) {
     // Reconstruit le lecteur (met aussi à jour les anciens enregistrements sans titre)
     const c = chip(old.dataset.id, +old.dataset.d || 0, old.dataset.title);
@@ -2204,7 +2204,7 @@ function sync(full) {
   // (ex. on vient de rejoindre une équipe : il faut récupérer tous ses documents)
   if (syncing) { if (full) wantFull = true; return syncing.then(() => { if (wantFull) { wantFull = false; return sync(true); } }); }
   audioErr = '';
-  syncing = (async () => { await push(); await pull(full); await push(); await uploadPendingAudio(); await fetchMissingAudio(); await autoOffline().catch(() => {}); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
+  syncing = (async () => { await push(); await pull(full); await push(); await uploadPendingAudio(); await fetchMissingAudio(); await autoOffline().catch(() => {}); vtRun().catch(() => {}); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
     .catch(e => { syncErr = errText(e); console.warn('sync', e); })
     .finally(() => { syncing = null; syncUI(); });
   syncUI();
@@ -2963,7 +2963,7 @@ function refreshUI(force) {
   if (force || kinds.has('rec')) { wildBadge(); const ib = document.querySelector('.sheet .inbox:not(.wild)'); if (ib && !(playing && ib.contains(playing.chip)) && ib.querySelectorAll('.rec').length !== inboxRecs().length) drawInbox(); }
   if (force || kinds.has('pnote') || kinds.has('set') || kinds.has('rsvp')) rehRefresh();
   if ([...kinds].some(k => k === 'song')) refreshStyles();
-  if (cur && !$('#editor').classList.contains('hidden') && (force || kinds.has('rec'))) renderVids($('#n-vids'), cur.id);
+  if (cur && !$('#editor').classList.contains('hidden') && (force || kinds.has('rec'))) renderVids($('#n-vcam'), cur.id);
   const t = topNav();
   if (!t) {
     if ($('#list').classList.contains('hidden')) return;
@@ -4276,7 +4276,7 @@ function renderSong(t) {
   stReadMode($('#s-struct'), s.id); drawFav(s); drawLinks(s); songSt.draw(); drawMetroBtns(); drawTags(s);
   renderRecs($('#s-recs'), s.id, songSuggest(s), [officialOf(s.id)], { st: s.struct });
   $('#s-bulk').classList.toggle('hidden', $('#s-recs').querySelectorAll('.rec').length < 2);
-  renderVids($('#s-vids'), s.id);
+  renderVids($('#s-vcam'), s.id);
   drawCpInfo(s);
   $('#s-seq').textContent = seqSummary(s) ? '🎛 Séquence : ' + seqSummary(s) : '🎛 + Fiche séquence (Ableton)';
   $('#s-seq').classList.toggle('has', !!s.abseq);
@@ -4725,7 +4725,7 @@ function renderItem() {
   itArr.draw(); itemFolds(c);
   renderRecs($('#it-recs'), it.id, () => itemRecTitles(c), [], { st: itemSt(it), pick: it });
   $('#it-bulk').classList.toggle('hidden', $('#it-recs').querySelectorAll('.rec').length < 2);
-  renderVids($('#it-vids'), it.id);
+  renderVids($('#it-vcam'), it.id);
   drawItemListen(c);
   drawPnote('#it-mine', '#it-pnote', it);
 }
@@ -4866,10 +4866,12 @@ async function renderVids(host, parentId) {
   if (!host) return;
   const list = vidsOf(parentId), local = new Map();
   for (const r of list) { const v = await get('video', r.id).catch(() => null); if (v) local.set(r.id, v); }
+  const copies = new Set(list.filter(r => r.src && local.has(r.id)).map(r => r.src));
+  for (let i = list.length - 1; i >= 0; i--) if (copies.has(list[i].id) && !local.has(list[i].id)) list.splice(i, 1);
   const sig = list.map(r => r.id + r.title + (local.has(r.id) ? 1 : 0)).join('/');
   if (host.__sig === sig) return; host.__sig = sig;
   html(host, list.map(r => { const v = local.get(r.id), mine = !r.owner || (user && r.owner === user.id);
-    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '🎬'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) : 'Sur ' + devWhere(r) + ' (pas envoyée dans le cloud)'}</small></span></button>`; }).join(''));
+    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '🎬'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) + (r.from ? ' · de ' + esc(r.fromName || 'un membre') : '') : 'Sur ' + devWhere(r) + ' (pas envoyée dans le cloud)'}</small></span></button>`; }).join(''));
 }
 document.addEventListener('click', e => { const b = e.target.closest('.vidc'); if (b) vidSheet(b.dataset.vid); });
 async function vidSheet(id) {
@@ -4883,7 +4885,7 @@ async function vidSheet(id) {
   }
   if (!vidUrls[id]) vidUrls[id] = URL.createObjectURL(v.blob);
   const sh = sheet(`<p>🎬 ${esc(r.title || 'Vidéo')}</p><video class="vplay" src="${vidUrls[id]}" controls playsinline preload="metadata"></video><small class="calsum">${fmt(r.d)} · ${mo(v.blob.size)} · gardée sur cet appareil seulement</small>
-    <button class="ok vshare">Partager (WhatsApp, AirDrop…) ou enregistrer dans Photos</button><button class="alt vren">Renommer</button>${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
+    <button class="ok vshare">Partager (WhatsApp, AirDrop…) ou enregistrer dans Photos</button>${user && myTeamsL().length ? '<button class="alt vsend">Envoyer à des membres de l\'équipe…</button>' : ''}<small class="calsum vtrk"></small><button class="alt vren">Renommer</button>${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
   sh.classList.add('vidsh');
   const vid = sh.querySelector('video');
   // Si l'appareil refuse de lire le fichier : on réessaie avec une copie en mémoire puis un autre type,
@@ -4911,6 +4913,9 @@ async function vidSheet(id) {
     try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: r.title || 'Vidéo' }); return; } } catch (x) { if (x && x.name === 'AbortError') return; }
     const a = document.createElement('a'); a.href = vidUrls[id]; a.download = f.name; document.body.append(a); a.click(); a.remove();
   };
+  const vs = sh.querySelector('.vsend'); if (vs) vs.onclick = () => { sh.remove(); vtSheet(id); };
+  if (r.from) sh.querySelector('.vtrk').textContent = 'Reçue de ' + (r.fromName || memberName(r.team, r.from)) + ' le ' + dShort(new Date(r.at).toISOString().slice(0, 10));
+  else vtTrack(id, sh.querySelector('.vtrk')).catch(() => {});
   sh.querySelector('.vren').onclick = () => valueSheet('Nom de la vidéo', r.title || '', {}, t => { edit('rec', r, { title: clean(t) || r.title }); sh.remove(); refreshUI(true); vidSheet(id); });
   const d = sh.querySelector('.vdel'); if (d) d.onclick = () => ask('Supprimer cette vidéo ? Elle n\'existe que sur cet appareil : elle sera perdue (sauf si tu l\'as enregistrée dans Photos).', async () => { sh.remove(); remove('rec', r); await del('video', id); if (vidUrls[id]) { URL.revokeObjectURL(vidUrls[id]); delete vidUrls[id]; } refreshUI(true); toast('Vidéo supprimée'); }, 'Supprimer');
 }
@@ -5022,6 +5027,162 @@ async function vidClean(days) {
 $('#s-vid').onclick = () => { const s = curSong(); if (s) vidStart(s.id, s.team, clean(s.title || '') || 'Vidéo'); };
 $('#n-vid').onclick = () => { if (!cur) return; save(); const line = range && lineAt(range); vidStart(cur.id, null, lineTitle(line) || clean(cur.title || '') || 'Vidéo'); };
 $('#it-vid').onclick = () => { const c = curItem(); if (c) vidStart(c.it.id, c.it.team, itemRecTitles(c)[0] || 'Vidéo'); };
+// ---------- Envoi de vidéos à des membres de l'équipe ----------
+// La vidéo passe par le cloud (Cloudflare R2) seulement le temps du transfert : morceaux de 8 Mo,
+// reprise là où on en était, effacée dès que tout le monde l'a reçue (au plus tard après 7 jours).
+const VT_PART = 8 * 1024 * 1024;
+let vtBusy = false, vtPolled = 0, vtCellOk = false;
+async function vtCall(body) { const { data, error } = await sb.functions.invoke('video-send', { body }); if (error) throw error; if (data && data.error) throw new Error(data.error); return data; }
+const vtK = k => k + '-' + (user ? user.id : '');
+const vtOut = () => { try { return JSON.parse(pref(vtK('vtOut'), '[]')) || []; } catch (e) { return []; } };
+const vtOutSet = t => { const l = vtOut().filter(x => x.tid !== t.tid); if (!t.drop) l.push(t); setPref(vtK('vtOut'), JSON.stringify(l)); };
+const vtCell = () => { const c = navigator.connection; return !!(c && c.type === 'cellular'); }; // Android seulement (iPhone ne le dit pas)
+const vtWait = ms => new Promise(r => setTimeout(r, ms));
+const myTeamsL = () => user ? teams.filter(t => members.some(m => m.team_id === t.id && m.user_id === user.id)) : [];
+function vtBar(txt, onTap) {
+  let b = $('#vtbar'); if (!txt) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('button'); b.type = 'button'; b.id = 'vtbar'; document.body.append(b); }
+  b.textContent = txt; b.onclick = onTap || null; b.classList.toggle('tap', !!onTap);
+}
+async function vtSheet(firstId) {
+  if (!user || !sb) { toast('Connecte-toi pour envoyer des vidéos à ton équipe.'); return; }
+  const tl = myTeamsL(); if (!tl.length) { toast('Rejoins une équipe pour envoyer des vidéos.'); return; }
+  const r0 = recDocs.get(firstId) || {};
+  const loc = [];
+  for (const v of await all('video')) if (!v.part && v.blob) { const r = recDocs.get(v.id); if (r && !r.deleted) loc.push({ r, v }); }
+  loc.sort((a, b) => (b.r.parentId === r0.parentId) - (a.r.parentId === r0.parentId) || (b.r.at || 0) - (a.r.at || 0));
+  let team = r0.team && tl.some(t => t.id === r0.team) ? r0.team : (tl.find(t => t.id === space) || tl[0]).id, all_ = false;
+  const pick = new Set([firstId]), to = new Set();
+  const sh = sheet(`<p>Envoyer à l'équipe</p><small>Vidéos</small><div class="vtlist"></div>
+    ${tl.length > 1 ? `<small>Équipe</small><select class="vtteam">${tl.map(t => `<option value="${esc(t.id)}"${t.id === team ? ' selected' : ''}>${esc(t.name || 'Équipe')}</option>`).join('')}</select>` : ''}
+    <small>À qui ?</small><div class="vtwho"></div><small class="calsum vtinfo"></small><label class="vtcell hidden"><input type="checkbox"> Utiliser les données mobiles (sinon l'envoi attend le Wi-Fi)</label>
+    <button class="ok vtgo">Envoyer</button><button class="cancel">Annuler</button>`);
+  sh.classList.add('vtsh');
+  const draw = () => {
+    const shown = all_ ? loc : loc.filter(x => x.r.parentId === r0.parentId || pick.has(x.r.id));
+    html(sh.querySelector('.vtlist'), shown.map(({ r, v }) => `<label class="vtrow"><input type="checkbox" data-v="${esc(r.id)}"${pick.has(r.id) ? ' checked' : ''}><span class="vth">${v.thumb ? `<img src="${v.thumb}" alt="">` : '🎬'}</span><span><b>${esc(r.title || 'Vidéo')}</b><small>${fmt(r.d)} · ${mo(v.blob.size)}</small></span></label>`).join('')
+      + (!all_ && loc.length > shown.length ? `<button type="button" class="alt vtmore">Choisir parmi toutes mes vidéos (${loc.length})</button>` : ''));
+    const ms = members.filter(m => m.team_id === team && m.user_id !== user.id).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    html(sh.querySelector('.vtwho'), ms.length ? `<button type="button" class="chip vtall${ms.every(m => to.has(m.user_id)) ? ' on' : ''}">Tout le monde</button>` + ms.map(m => `<button type="button" class="chip${to.has(m.user_id) ? ' on' : ''}" data-u="${esc(m.user_id)}">${esc(m.name || 'Membre')}</button>`).join('') : '<span class="vtnone">Personne d\'autre dans cette équipe pour l\'instant.</span>');
+    const size = loc.filter(x => pick.has(x.r.id)).reduce((n, x) => n + x.v.blob.size, 0);
+    sh.querySelector('.vtinfo').textContent = pick.size + ' vidéo' + (pick.size > 1 ? 's' : '') + ' · ' + mo(size) + (to.size ? ' · ' + to.size + ' destinataire' + (to.size > 1 ? 's' : '') : '') + '. La vidéo passe par le cloud seulement le temps de l\'envoi : effacée dès que tout le monde l\'a reçue (au plus tard 7 jours).';
+    sh.querySelector('.vtcell').classList.toggle('hidden', !vtCell());
+    const go = sh.querySelector('.vtgo'); go.disabled = !pick.size || !to.size; go.textContent = 'Envoyer' + (pick.size ? ' (' + mo(size) + ')' : '');
+  };
+  sh.addEventListener('change', e => { const c = e.target.closest('[data-v]'); if (c) { c.checked ? pick.add(c.dataset.v) : pick.delete(c.dataset.v); draw(); } });
+  sh.addEventListener('click', e => {
+    if (e.target.closest('.vtmore')) { all_ = true; draw(); return; }
+    const a = e.target.closest('.vtall'); if (a) { const ms = members.filter(m => m.team_id === team && m.user_id !== user.id); const on = ms.every(m => to.has(m.user_id)); ms.forEach(m => on ? to.delete(m.user_id) : to.add(m.user_id)); draw(); return; }
+    const u = e.target.closest('[data-u]'); if (u) { to.has(u.dataset.u) ? to.delete(u.dataset.u) : to.add(u.dataset.u); draw(); }
+  });
+  const sel = sh.querySelector('.vtteam'); if (sel) sel.onchange = () => { team = sel.value; to.clear(); draw(); };
+  sh.querySelector('.vtgo').onclick = () => {
+    const chosen = loc.filter(x => pick.has(x.r.id)); if (!chosen.length || !to.size) return;
+    const t = { tid: uid(), team, to: [...to], at: Date.now(), done: [], sent: 0, cell: sh.querySelector('.vtcell input').checked,
+      items: chosen.map(({ r, v }, n) => ({ vid: r.id, n, parts: Math.max(1, Math.ceil(v.blob.size / VT_PART)), size: v.blob.size, type: (v.blob.type || 'video/mp4').split(';')[0], title: r.title || 'Vidéo', d: r.d || 0, parent: r.parentId || '', src: r.id, thumb: v.thumb || '' })) };
+    vtOutSet(t); sh.remove();
+    toast(vtCell() && !t.cell ? 'Envoi prévu : il partira dès que tu seras en Wi-Fi.' : 'Envoi des vidéos lancé… garde l\'app ouverte jusqu\'au bout.');
+    vtRun();
+  };
+  draw();
+}
+async function vtRun(force) {
+  if (vtBusy || !user || !sb || !navigator.onLine) return; vtBusy = true;
+  let retry = false;
+  try { await vtUpload(); } catch (e) { console.warn('envoi vidéo', e); vtBar(''); retry = true; }
+  try { await vtReceive(force); } catch (e) { console.warn('réception vidéo', e); vtBar(''); retry = true; vtPolled = 0; }
+  try { if (Date.now() - +pref('vtSweep', '0') > DAY) { setPref('vtSweep', String(Date.now())); await vtCall({ op: 'sweep' }); } } catch (e) {}
+  vtBusy = false;
+  if (retry) { clearTimeout(vtRun.t); vtRun.t = setTimeout(() => vtRun(), 30000); } // réseau coupé : on reprend un peu plus tard, là où on en était
+}
+async function vtUpload() {
+  for (const t of vtOut().filter(x => !x.sent)) {
+    if (Date.now() - t.at > 6 * DAY) { t.drop = 1; vtOutSet(t); vtCall({ op: 'cancel', tid: t.tid }).catch(() => {}); toast('Envoi de vidéos abandonné (pas de connexion depuis 6 jours).'); continue; }
+    if (vtCell() && !t.cell) { vtBar('🎬 Envoi des vidéos en attente du Wi-Fi · toucher pour envoyer maintenant', () => { t.cell = true; vtOutSet(t); vtBar(''); vtRun(); }); continue; }
+    const done = new Set(t.done), need = [], total = t.items.reduce((n, it) => n + it.parts, 0);
+    for (const it of t.items) for (let p = 0; p < it.parts; p++) if (!done.has(it.n + '-' + p)) need.push(it.n + '-' + p);
+    const blobs = {};
+    for (let i = 0; i < need.length; i += 20) {
+      const batch = need.slice(i, i + 20), { urls } = await vtCall({ op: 'put', tid: t.tid, keys: batch });
+      for (const k of batch) {
+        const [n, p] = k.split('-').map(Number), it = t.items[n];
+        if (!blobs[n]) { const v = await get('video', it.vid).catch(() => null); if (!v || !v.blob) { t.drop = 1; vtOutSet(t); vtCall({ op: 'cancel', tid: t.tid }).catch(() => {}); vtBar(''); toast('Envoi annulé : la vidéo « ' + it.title + ' » n\'est plus sur l\'appareil.'); return; } blobs[n] = v.blob; }
+        const part = blobs[n].slice(p * VT_PART, Math.min(blobs[n].size, (p + 1) * VT_PART));
+        let ok = false;
+        for (let a = 0; a < 4 && !ok; a++) { try { const r = await fetch(urls[k], { method: 'PUT', body: part }); ok = r.ok; } catch (e) {} if (!ok) await vtWait(1500 * (a + 1)); }
+        if (!ok) throw new Error('réseau');
+        done.add(k); t.done = [...done]; vtOutSet(t);
+        vtBar('⬆︎ Envoi des vidéos : ' + Math.round(done.size / total * 100) + ' % · garde l\'app ouverte');
+      }
+    }
+    await vtCall({ op: 'send', tid: t.tid, team: t.team, to: t.to, items: t.items.map(({ vid, ...x }) => x) });
+    t.sent = Date.now(); t.done = []; vtOutSet(t); vtBar(''); haptic();
+    toast('🎬 ' + (t.items.length > 1 ? t.items.length + ' vidéos envoyées' : 'Vidéo envoyée') + ' à ' + t.to.map(u => memberName(t.team, u)).join(', '));
+    refreshUI(true);
+  }
+}
+// Où ranger une vidéo reçue : au même endroit si on y a accès (chant, chant d'un set), sinon dans une note « Vidéos de … »
+async function vtPlace(t, it) {
+  if (it.parent && (songs.has(it.parent) || items.has(it.parent))) return it.parent;
+  if (it.parent) { const n = await get('notes', it.parent).catch(() => null); if (n && !n.deleted) return it.parent; }
+  const k = 'vtNote-' + t.tid, old = pref(k, ''); if (old) { const n = await get('notes', old).catch(() => null); if (n && !n.deleted) return old; }
+  const who = t.fromName || memberName(t.team, t.from), txt = 'Vidéos envoyées par ' + who + ' le ' + dShort(todayISO()).replace(/\.$/, '') + '.';
+  const n = create('note', { title: 'Vidéos de ' + who + ' – ' + dShort(todayISO()), html: '<div>' + esc(txt) + '</div>', text: txt, recs: 0, edited: Date.now() });
+  setPref(k, n.id); return n.id;
+}
+async function vtReceive(force) {
+  if (!force && Date.now() - vtPolled < 60000) return; vtPolled = Date.now();
+  const { list } = await vtCall({ op: 'inbox' });
+  const keep = new Set();
+  for (const t of list || []) {
+    const pre = 'rx.' + t.tid + '.'; keep.add(pre);
+    const who = t.fromName || memberName(t.team, t.from);
+    if (vtCell() && !vtCellOk && !force) { vtBar('🎬 ' + who + ' t\'a envoyé ' + (t.items.length > 1 ? t.items.length + ' vidéos' : 'une vidéo') + ' · toucher pour recevoir', () => { vtCellOk = true; vtBar(''); vtPolled = 0; vtRun(true); }); continue; }
+    const total = t.items.reduce((n, it) => n + it.parts, 0); let got = 0;
+    for (const it of t.items) {
+      if ([...recDocs.values()].some(r => r.rx === t.tid && r.src === it.src && !r.deleted)) { got += it.parts; continue; } // déjà reçue
+      const key = pre + it.n, have = new Set((await all('video')).filter(x => x.part === key).map(x => +x.id.split('~')[1]));
+      got += have.size;
+      const need = []; for (let p = 0; p < it.parts; p++) if (!have.has(p)) need.push(p);
+      for (let i = 0; i < need.length; i += 20) {
+        const batch = need.slice(i, i + 20), { urls } = await vtCall({ op: 'get', from: t.from, tid: t.tid, keys: batch.map(p => it.n + '-' + p) });
+        for (const p of batch) {
+          let blob = null;
+          for (let a = 0; a < 4 && !blob; a++) { try { const r = await fetch(urls[it.n + '-' + p]); if (r.ok) blob = await r.blob(); } catch (e) {} if (!blob) await vtWait(1500 * (a + 1)); }
+          if (!blob) throw new Error('réseau');
+          await put('video', { id: key + '~' + String(p).padStart(5, '0'), part: key, blob });
+          got++; vtBar('⬇︎ Vidéos de ' + who + ' : ' + Math.round(got / total * 100) + ' % · garde l\'app ouverte');
+        }
+      }
+      const parts = (await all('video')).filter(x => x.part === key).sort((a, b) => a.id.localeCompare(b.id));
+      const blob = new Blob(parts.map(x => x.blob), { type: it.type || 'video/mp4' });
+      const parent = await vtPlace(t, it);
+      const o = newVid(parent, null, it.title, it.d, { from: t.from, fromName: who, src: it.src, rx: t.tid });
+      await put('video', { id: o.id, blob, thumb: it.thumb || '', at: Date.now(), how: 'reçue de ' + who });
+      for (const x of parts) await del('video', x.id);
+    }
+    await vtCall({ op: 'ack', from: t.from, tid: t.tid });
+    vtBar(''); haptic(); refreshUI(true);
+    toast('🎬 ' + (t.items.length > 1 ? t.items.length + ' vidéos reçues' : 'Vidéo reçue') + ' de ' + who + (t.items.some(it => !(songs.has(it.parent) || items.has(it.parent))) ? t.items.every(it => !(songs.has(it.parent) || items.has(it.parent))) ? ' (dans tes notes)' : ' (certaines dans tes notes)' : ''));
+  }
+  // morceaux d'envois expirés ou annulés
+  for (const x of await all('video')) if (x.part && x.part.startsWith('rx.') && ![...keep].some(p => x.part.startsWith(p))) await del('video', x.id);
+}
+// Suivi par l'expéditeur, dans la fenêtre d'une vidéo
+async function vtTrack(id, box) {
+  const outs = vtOut().filter(t => t.items.some(it => it.src === id)); if (!outs.length) return;
+  let tr = {}; try { const s = outs.filter(t => t.sent).map(t => t.tid); if (s.length) tr = (await vtCall({ op: 'track', tids: s })).track || {}; } catch (e) {}
+  const lines = [];
+  for (const t of outs) {
+    if (!t.sent) { lines.push('⏳ Envoi en cours vers ' + t.to.map(u => esc(memberName(t.team, u))).join(', ')); continue; }
+    const x = tr[t.tid]; if (x && x.gone) { if (Date.now() - t.sent > 7 * DAY || !x.pending.length) { t.drop = 1; vtOutSet(t); } }
+    const pend = new Set(x ? x.pending : t.to);
+    lines.push('Envoyée le ' + dShort(new Date(t.sent).toISOString().slice(0, 10)) + ' à ' + t.to.map(u => esc(memberName(t.team, u)) + (x ? pend.has(u) ? ' ⏳' : ' ✓' : '')).join(', '));
+  }
+  if (box.isConnected) box.innerHTML = lines.join('<br>');
+}
+addEventListener('online', () => vtRun());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') vtRun(); });
 $('#it-rec').onclick = () => {
   if (rec) return stopRec();
   const c = curItem(); if (!c) return;
@@ -7860,6 +8021,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [153, 'Envoyer des vidéos à l’équipe : dans une vidéo, « Envoyer à des membres de l’équipe… », choisis une ou plusieurs vidéos et les personnes. Elles passent par le cloud seulement le temps du transfert (effacées dès réception, au plus tard 7 jours). Chez la personne, la vidéo arrive au même endroit (ou dans une note « Vidéos de … »).'],
   [152, 'Vidéos : lecture plus fiable (nouvel essai automatique si l’appareil refuse le fichier) et message clair avec le détail du problème si une vidéo ne peut pas être lue.'],
   [151, 'Vidéo dans les notes : bouton caméra dans la barre d’outils de la note. Comme pour les chants, la vidéo reste sur l’appareil.'],
   [150, 'Vidéo : bouton « 🎬 Vidéo » sur les chants et les chants d’un set — caméra de l’appareil ou « filmer dans l’app » (léger). Les vidéos restent sur l’appareil (pas dans le cloud) : partage direct (WhatsApp, AirDrop) ou copie dans Photos. Place et nettoyage : Réglages › Données.'],
@@ -7965,6 +8127,7 @@ async function notifSheet() {
 async function pushRefresh() { if (!user || !sb || pref('nfOn', '') !== '1' || !pushOk() || Notification.permission !== 'granted') return; const sub = await pushSub(); if (sub) pushSave(sub, { reh: pref('nfReh', '1') === '1', set: pref('nfSet', '1') === '1' }); }
 // Toucher une notification : ouvre le set, ou Mes répétitions
 function openFromNotif(o) {
+  if (o === 'vt') { vtPolled = 0; vtRun(true); return; }
   const m = /^(set|reh):(.+)$/.exec(o || ''); if (!m) return;
   if (m[1] === 'set' && sets.get(m[2])) { document.querySelectorAll('.sheet').forEach(x => x.remove()); nav = []; tab = 'sets'; setPref('tab', tab); go('set', { id: m[2] }); }
   else if (m[1] === 'reh') { document.querySelectorAll('.sheet').forEach(x => x.remove()); rehSheet(); }
