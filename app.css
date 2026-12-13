@@ -1919,3 +1919,5 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .vrec .vgo i{display:block;width:54px;height:54px;border-radius:50%;background:#e0393e;transition:all .2s}
 .vrec.on .vgo i{width:28px;height:28px;border-radius:6px}
 .vrec.on .vflip{visibility:hidden}
+#body:has(+ .vids:not(:empty)){min-height:20vh}
+#n-vids{margin:14px 0 24px}

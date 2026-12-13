@@ -133,6 +133,7 @@ async function openNote(n) {
   for (const k of body.querySelectorAll('.nkey')) { k.contentEditable = 'false'; k.textContent = keyLabel(k.dataset.k); } // notation Do/C à jour
   for (const c of body.querySelectorAll('.nsong')) { c.contentEditable = 'false'; nsongRefresh(c); }
   hideSugg(); setTimeout(noteBarSync, 50);
+  const nv = $('#n-vids'); nv.__sig = null; nv.innerHTML = ''; renderVids(nv, n.id);
   for (const old of body.querySelectorAll('.rec')) {
     // Reconstruit le lecteur (met aussi à jour les anciens enregistrements sans titre)
     const c = chip(old.dataset.id, +old.dataset.d || 0, old.dataset.title);
@@ -2962,6 +2963,7 @@ function refreshUI(force) {
   if (force || kinds.has('rec')) { wildBadge(); const ib = document.querySelector('.sheet .inbox:not(.wild)'); if (ib && !(playing && ib.contains(playing.chip)) && ib.querySelectorAll('.rec').length !== inboxRecs().length) drawInbox(); }
   if (force || kinds.has('pnote') || kinds.has('set') || kinds.has('rsvp')) rehRefresh();
   if ([...kinds].some(k => k === 'song')) refreshStyles();
+  if (cur && !$('#editor').classList.contains('hidden') && (force || kinds.has('rec'))) renderVids($('#n-vids'), cur.id);
   const t = topNav();
   if (!t) {
     if ($('#list').classList.contains('hidden')) return;
@@ -4998,6 +5000,7 @@ async function vidClean(days) {
   refreshUI(true); return n;
 }
 $('#s-vid').onclick = () => { const s = curSong(); if (s) vidStart(s.id, s.team, clean(s.title || '') || 'Vidéo'); };
+$('#n-vid').onclick = () => { if (!cur) return; save(); const line = range && lineAt(range); vidStart(cur.id, null, lineTitle(line) || clean(cur.title || '') || 'Vidéo'); };
 $('#it-vid').onclick = () => { const c = curItem(); if (c) vidStart(c.it.id, c.it.team, itemRecTitles(c)[0] || 'Vidéo'); };
 $('#it-rec').onclick = () => {
   if (rec) return stopRec();
@@ -7837,6 +7840,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [151, 'Vidéo dans les notes : bouton caméra dans la barre d’outils de la note. Comme pour les chants, la vidéo reste sur l’appareil.'],
   [150, 'Vidéo : bouton « 🎬 Vidéo » sur les chants et les chants d’un set — caméra de l’appareil ou « filmer dans l’app » (léger). Les vidéos restent sur l’appareil (pas dans le cloud) : partage direct (WhatsApp, AirDrop) ou copie dans Photos. Place et nettoyage : Réglages › Données.'],
   [149, 'Prêt pour dimanche : les enregistrements des sets des 3 prochains jours se téléchargent tout seuls sur l’appareil (set › Hors ligne pour le régler). Enchaînements : le set signale les changements de tonalité délicats entre deux chants et propose une transition.'],
   [148, 'Mini-lecteur : glisse sur la barre (ou le titre) pour avancer / reculer, bouton +10 s, et en revenant dans la note ou le set, le curseur de l’enregistrement est au même endroit.'],
