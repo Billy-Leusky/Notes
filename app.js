@@ -4886,6 +4886,24 @@ async function vidSheet(id) {
     <button class="ok vshare">Partager (WhatsApp, AirDrop…) ou enregistrer dans Photos</button><button class="alt vren">Renommer</button>${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
   sh.classList.add('vidsh');
   const vid = sh.querySelector('video');
+  // Si l'appareil refuse de lire le fichier : on réessaie avec une copie en mémoire puis un autre type,
+  // et sinon on explique (avec de quoi diagnostiquer).
+  let tries = 0;
+  const fail = () => {
+    const err = vid.error ? vid.error.code + (vid.error.message ? ' ' + vid.error.message : '') : '?';
+    let box = sh.querySelector('.vfail'); if (!box) { box = document.createElement('small'); box.className = 'calsum vfail'; vid.after(box); }
+    box.innerHTML = v.blob.size < 30000 ? '⚠️ Le fichier est presque vide (' + mo(v.blob.size) + ') : l\'enregistrement n\'a pas fonctionné.' : '⚠️ Cet appareil n\'arrive pas à lire la vidéo ici. Essaie « Partager » › « Enregistrer la vidéo » pour l\'ouvrir dans Photos.';
+    box.innerHTML += '<br><span class="vdiag">' + esc([devName(), v.blob.type || 'sans type', v.blob.size + ' o', 'erreur ' + err, v.how || '', navigator.userAgent.replace(/^.*?\) /, '')].join(' · ')) + '</span>';
+  };
+  vid.addEventListener('error', async () => {
+    tries++;
+    try {
+      if (tries === 1) { const buf = await v.blob.arrayBuffer(); URL.revokeObjectURL(vidUrls[id]); vidUrls[id] = URL.createObjectURL(new Blob([buf], { type: (v.blob.type || 'video/mp4').split(';')[0] })); vid.src = vidUrls[id]; vid.load(); return; }
+      if (tries === 2 && !/quicktime/.test(v.blob.type)) { URL.revokeObjectURL(vidUrls[id]); vidUrls[id] = URL.createObjectURL(new Blob([v.blob], { type: /mp4/.test(v.blob.type) ? 'video/quicktime' : 'video/mp4' })); vid.src = vidUrls[id]; vid.load(); return; }
+    } catch (e) {}
+    fail();
+  });
+  vid.addEventListener('loadedmetadata', () => { const b = sh.querySelector('.vfail'); if (b) b.remove(); });
   new MutationObserver((_, ob) => { if (!sh.isConnected) { vid.pause(); ob.disconnect(); } }).observe(document.body, { childList: true });
   sh.querySelector('.vshare').onclick = async () => {
     const ext = /mp4/.test(v.blob.type) ? 'mp4' : /quicktime/.test(v.blob.type) ? 'mov' : 'webm';
@@ -4907,10 +4925,11 @@ function vidThumb(blob) {
     v.onerror = () => end({}); setTimeout(() => end({}), 8000);
   });
 }
-async function saveVideo(blob, parentId, team, title, d0) {
+async function saveVideo(blob, parentId, team, title, d0, how) {
   const t = await vidThumb(blob), d = d0 || t.d || 0;
   const o = newVid(parentId, team, title, d);
-  await put('video', { id: o.id, blob, thumb: t.thumb || '', at: Date.now() });
+  await put('video', { id: o.id, blob, thumb: t.thumb || '', at: Date.now(), how: how || '', ok: t.thumb || t.d ? 1 : 0 });
+  if (!t.thumb && !t.d) setTimeout(() => toast('⚠️ Vidéo gardée, mais cet appareil n\'arrive pas à la relire. Ouvre-la pour voir le détail.'), 1800);
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
   refreshUI(true); haptic(); toast('🎬 Vidéo gardée sur cet appareil (' + mo(blob.size) + ')');
   return o;
@@ -4926,7 +4945,8 @@ async function vidStart(parentId, team, title) {
     <button class="alt vimp">Importer une vidéo déjà filmée</button><button class="cancel">Annuler</button>`);
   sh.classList.add('vstartsh');
   const pick = capture => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'video/*'; if (capture) i.setAttribute('capture', 'environment');
-    i.onchange = async () => { const f = i.files && i.files[0]; if (!f) return; sh.remove(); toast('Vidéo en cours d\'enregistrement sur l\'appareil…'); try { await saveVideo(f, parentId, team, title + ' – ' + dShort(todayISO())); } catch (e) { toast('Vidéo trop lourde pour la place disponible sur l\'appareil.'); } };
+    i.style.cssText = 'position:fixed;left:-9999px;opacity:0'; document.body.append(i); // iPhone : un champ détaché peut perdre la vidéo choisie
+    i.onchange = async () => { const f = i.files && i.files[0]; setTimeout(() => i.remove(), 1000); if (!f) return; sh.remove(); toast('Vidéo en cours d\'enregistrement sur l\'appareil…'); try { await saveVideo(f, parentId, team, title + ' – ' + dShort(todayISO()), 0, 'fichier ' + (f.type || f.name.split('.').pop())); } catch (e) { toast(e && e.name === 'QuotaExceededError' ? 'Vidéo trop lourde pour la place disponible sur l\'appareil.' : 'Vidéo non gardée : ' + ((e && (e.name + ' ' + (e.message || ''))) || 'erreur')); } };
     i.click(); };
   sh.querySelector('.vcam').onclick = () => pick(true);
   sh.querySelector('.vimp').onclick = () => pick(false);
@@ -4955,7 +4975,7 @@ async function vrecOpen(parentId, team, title) {
   ov.querySelector('.vflip').onclick = () => { if (vrec) return; facing = facing === 'environment' ? 'user' : 'environment'; open(); };
   ov.querySelector('.vgo').onclick = () => {
     if (vrec) { vrecStop(); return; }
-    const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+    const type = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
     const ro = { videoBitsPerSecond: 1100000, audioBitsPerSecond: 128000 }; if (type) ro.mimeType = type;
     let mr; try { mr = new MediaRecorder(stream, ro); } catch (e) { mr = new MediaRecorder(stream); }
     const key = uid(); let n = 0, pend = Promise.resolve();
@@ -4970,7 +4990,7 @@ async function vrecOpen(parentId, team, title) {
 function vrecStop() {
   const v = vrec; if (!v) return; vrec = null; clearInterval(v.iv);
   const d = (Date.now() - v.start) / 1000;
-  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d); };
+  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } };
   try { v.mr.stop(); } catch (e) { v.mr.onstop(); }
 }
 async function vidAssemble(key, parentId, team, title, type, d) {
@@ -4978,7 +4998,7 @@ async function vidAssemble(key, parentId, team, title, type, d) {
   try { localStorage.removeItem('vrecPending'); } catch (e) {}
   if (!parts.length) { toast('Vidéo vide : rien n\'a été gardé.'); return; }
   const blob = new Blob(parts.map(x => x.blob), { type: (type || parts[0].blob.type || 'video/mp4').split(';')[0] });
-  await saveVideo(blob, parentId, team, title, d);
+  await saveVideo(blob, parentId, team, title, d, 'app ' + type + ' · ' + parts.length + ' morceaux');
   for (const x of parts) await del('video', x.id);
 }
 // Lancement : une vidéo interrompue (app fermée pendant le tournage) est récupérée
@@ -7840,6 +7860,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [152, 'Vidéos : lecture plus fiable (nouvel essai automatique si l’appareil refuse le fichier) et message clair avec le détail du problème si une vidéo ne peut pas être lue.'],
   [151, 'Vidéo dans les notes : bouton caméra dans la barre d’outils de la note. Comme pour les chants, la vidéo reste sur l’appareil.'],
   [150, 'Vidéo : bouton « 🎬 Vidéo » sur les chants et les chants d’un set — caméra de l’appareil ou « filmer dans l’app » (léger). Les vidéos restent sur l’appareil (pas dans le cloud) : partage direct (WhatsApp, AirDrop) ou copie dans Photos. Place et nettoyage : Réglages › Données.'],
   [149, 'Prêt pour dimanche : les enregistrements des sets des 3 prochains jours se téléchargent tout seuls sur l’appareil (set › Hors ligne pour le régler). Enchaînements : le set signale les changements de tonalité délicats entre deux chants et propose une transition.'],

@@ -1921,3 +1921,4 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .vrec.on .vflip{visibility:hidden}
 #body:has(+ .vids:not(:empty)){min-height:20vh}
 #n-vids{margin:14px 0 24px}
+.vfail{color:var(--rec);margin:4px 0}.vdiag{display:block;margin-top:4px;color:var(--mute);font-size:11px;word-break:break-all;-webkit-user-select:text;user-select:text}
