@@ -2168,13 +2168,22 @@ async function audioSyncState() {
 }
 // Un audio précis est demandé (écoute) : même s'il avait été effacé pour la place, on le récupère
 function wantAudio(id) { const ev = evicted(); if (ev.delete(id)) setEvicted(ev); audioFail.delete(id); return fetchMissingAudio(); }
-async function fetchMissingAudio() {
-  const want = [];
-  for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) want.push([id, user.id]);
-  for (const r of recDocs.values()) if (!r.video) want.push([r.id, r.owner || r.uid || user.id]);
+// Un seul passage à la fois : un appel pendant un passage en relance un (un seul) juste après
+let fmaRun = null, fmaAgain = false;
+function fetchMissingAudio() {
+  if (fmaRun) { fmaAgain = true; return fmaRun; }
+  return fmaRun = (async () => {
+    try { do { fmaAgain = false; await fetchMissingAudio1(); } while (fmaAgain); } finally { fmaRun = null; }
+  })();
+}
+async function fetchMissingAudio1() {
+  const want = new Map();
+  for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) want.set(id, user.id);
+  for (const r of recDocs.values()) if (!r.video && !r.deleted) want.set(r.id, r.owner || r.uid || user.id);
   const ev = evicted();
+  const have = new Set(await tx('audio', 'readonly', s => s.getAllKeys())); // une seule lecture au lieu d'une par enregistrement
   for (const [id, owner] of want) {
-    if (ev.has(id)) continue; // effacé pour la place : revient seulement si on l'écoute
+    if (ev.has(id) || have.has(id)) continue; // effacé pour la place : revient seulement si on l'écoute
     // absent du cloud : nouvel essai après 1 min, puis 2, 4, 8… (au plus 30 min)
     const fl = audioFail.get(id); if (fl && Date.now() - fl.t < Math.min(30 * 60000, 60000 * 2 ** (fl.n - 1))) continue;
     try {
@@ -2963,6 +2972,7 @@ function refreshUI(force) {
   if (kinds.has('rec') && user && [...recDocs.values()].some(r => r.video && r.want && Object.keys(r.want).length && !r.deleted)) { clearTimeout(refreshUI.vt); refreshUI.vt = setTimeout(() => vtRun(), 1500); } // demande de copie venue d'un autre appareil
   if (force || kinds.has('rec')) { wildBadge(); const ib = document.querySelector('.sheet .inbox:not(.wild)'); if (ib && !(playing && ib.contains(playing.chip)) && ib.querySelectorAll('.rec').length !== inboxRecs().length) drawInbox(); }
   if (force || kinds.has('pnote') || kinds.has('set') || kinds.has('rsvp')) rehRefresh();
+  if (force || kinds.has('song') || kinds.has('item') || kinds.has('pnote')) document.querySelectorAll('.sheet').forEach(x => { if (x.__rh) try { x.__rh(); } catch (e) {} });
   if ([...kinds].some(k => k === 'song')) refreshStyles();
   if (cur && !$('#editor').classList.contains('hidden') && (force || kinds.has('rec'))) renderVids($('#n-vcam'), cur.id);
   const t = topNav();
@@ -6664,6 +6674,7 @@ function rehearsal(set) {
     nt.placeholder = me ? 'Mes notes perso (visibles par moi seul)' : 'Note pour l\'équipe (ex. démarrer piano seul)';
     nt.disabled = !me && !canEdit(it.team);
   }
+  sh.__rh = () => drawWho(); // chant ou notes perso arrivés par la synchro
   sh.querySelector('.rhwho').addEventListener('click', e => { const b = e.target.closest('[data-who]'); if (!b) return; who = b.dataset.who; setPref('repWho', who); sh.querySelector('.rhnote').blur(); drawWho(); });
   sh.querySelector('.rhmp').addEventListener('click', e => { const b = e.target.closest('[data-mypart]'); if (b) myPartSheet(its[i], b.dataset.mypart, drawWho); });
   sh.querySelector('.rhnote').addEventListener('input', e => {
@@ -8193,6 +8204,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [157, 'Révision complète de l’app : synchronisation plus rapide (les audios manquants ne sont plus cherchés en double), et la fenêtre d’une répétition se met à jour toute seule quand un chant ou une note arrive d’un autre appareil.'],
   [156, 'Vidéos entre tes appareils : sur une vidéo « Sur ton iPad », touche « Faire venir sur cet appareil ». Elle est copiée dès que l’app est ouverte sur l’autre appareil, puis effacée du cloud.'],
   [155, 'Page « Mes vidéos » (Réglages › Mes vidéos, ou « Toutes mes vidéos » sous les vidéos d’un chant ou d’une note) : toutes les vidéos de l’appareil, tri par date ou par taille, vidéos reçues, et sélection pour envoyer, enregistrer dans Photos ou supprimer d’un coup.'],
   [154, 'Vidéos filmées dans l’app : rangement plus sûr sur iPhone et iPad (la vidéo est recopiée puis vérifiée avant d’effacer les morceaux du tournage).'],
