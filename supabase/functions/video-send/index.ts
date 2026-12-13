@@ -3,6 +3,7 @@
 //   vt/<expéditeur>/<envoi>/<n>-<morceau>   morceaux des vidéos (8 Mo)
 //   vt/<expéditeur>/<envoi>/m.json          description de l'envoi (titres, durées, destinataires)
 //   vi/<destinataire>/<expéditeur>.<envoi>  boîte de réception (une entrée par destinataire)
+// Entre deux appareils du même compte : mêmes morceaux, relus avec « mine-get », effacés avec « cancel ».
 // Quand tous les destinataires ont reçu, tout est effacé ; sinon, au plus tard après 7 jours (op « sweep »).
 // Règles : on n'envoie qu'à des membres d'une équipe dont on fait partie ; on ne télécharge que ce qu'on a reçu.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -139,6 +140,16 @@ Deno.serve(async (req) => {
     if (!(await exists(`vi/${user.id}/${from}.${tid}`))) return json({ error: "Envoi introuvable ou expiré" }, 404);
     const urls: Record<string, string> = {};
     for (const k of keys) urls[k] = await sign(`vt/${from}/${tid}/${k}`, "GET");
+    return json({ urls });
+  }
+
+  // Entre ses propres appareils : on relit ses propres morceaux (vt/<moi>/<envoi>/…)
+  if (op === "mine-get") {
+    const tid = String(body.tid || ""), keys = Array.isArray(body.keys) ? body.keys.map(String) : [];
+    if (!TID.test(tid) || !keys.length || keys.length > 100 || !keys.every(k => PART.test(k))) return json({ error: "Demande invalide" }, 400);
+    if (!(await exists(`vt/${user.id}/${tid}/${keys[0]}`))) return json({ error: "Envoi introuvable ou expiré", gone: true }); // 200 : l'app lit le message
+    const urls: Record<string, string> = {};
+    for (const k of keys) urls[k] = await sign(`vt/${user.id}/${tid}/${k}`, "GET");
     return json({ urls });
   }
 

@@ -2960,6 +2960,7 @@ async function migrateLocal() {
 function refreshUI(force) {
   const kinds = new Set(changedKinds); changedKinds.clear();
   if (!force && !kinds.size) return;
+  if (kinds.has('rec') && user && [...recDocs.values()].some(r => r.video && r.want && Object.keys(r.want).length && !r.deleted)) { clearTimeout(refreshUI.vt); refreshUI.vt = setTimeout(() => vtRun(), 1500); } // demande de copie venue d'un autre appareil
   if (force || kinds.has('rec')) { wildBadge(); const ib = document.querySelector('.sheet .inbox:not(.wild)'); if (ib && !(playing && ib.contains(playing.chip)) && ib.querySelectorAll('.rec').length !== inboxRecs().length) drawInbox(); }
   if (force || kinds.has('pnote') || kinds.has('set') || kinds.has('rsvp')) rehRefresh();
   if ([...kinds].some(k => k === 'song')) refreshStyles();
@@ -4854,8 +4855,10 @@ function devWhere(r) {
 }
 const devName = () => /iPad|Macintosh.*Mobile/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? (/Mobile/.test(navigator.userAgent) ? 'téléphone Android' : 'tablette Android') : /Mac/.test(navigator.userAgent) ? 'Mac' : 'ordinateur';
 const vidUrls = {};
+// Identifiant de cet appareil (pour faire venir une vidéo d'un appareil à l'autre sur le même compte)
+const myDev = (() => { let d = pref('devId', ''); if (!d) { d = uid(); setPref('devId', d); } return d; })();
 function newVid(parentId, team, title, d, extra) {
-  const id = uid(), r = { id, parentId, title, d, owner: user ? user.id : null, at: now(), video: 1, dev: devName(), ...extra };
+  const id = uid(), r = { id, parentId, title, d, owner: user ? user.id : null, at: now(), video: 1, dev: devName(), devId: myDev, ...extra };
   const o = { ...r, team: team || null, _ts: {}, ver: 0, dirty: true, seq: 1 };
   const ts = now(); for (const k in r) if (k !== 'id') o._ts[k] = ts;
   if (o.team && user) { o._by = user.id; o._ts._by = ts; }
@@ -4868,10 +4871,10 @@ async function renderVids(host, parentId) {
   for (const r of list) { const v = await get('video', r.id).catch(() => null); if (v) local.set(r.id, v); }
   const copies = new Set(list.filter(r => r.src && local.has(r.id)).map(r => r.src));
   for (let i = list.length - 1; i >= 0; i--) if (copies.has(list[i].id) && !local.has(list[i].id)) list.splice(i, 1);
-  const sig = list.map(r => r.id + r.title + (local.has(r.id) ? 1 : 0)).join('/');
+  const sig = list.map(r => r.id + r.title + (local.has(r.id) ? 1 : 0) + (r.want && r.want[myDev] ? 'w' : '') + (r.xfer && r.xfer.ok ? 'x' : '')).join('/');
   if (host.__sig === sig) return; host.__sig = sig;
   html(host, list.map(r => { const v = local.get(r.id), mine = !r.owner || (user && r.owner === user.id);
-    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '🎬'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) + (r.from ? ' · de ' + esc(r.fromName || 'un membre') : '') : 'Sur ' + devWhere(r) + ' (pas envoyée dans le cloud)'}</small></span></button>`; }).join('') + (local.size ? '<button type="button" class="vallk">Toutes mes vidéos ›</button>' : ''));
+    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '🎬'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) + (r.from ? ' · de ' + esc(r.fromName || 'un membre') : '') : 'Sur ' + devWhere(r) + (user && r.owner === user.id && r.want && r.want[myDev] ? (r.xfer && r.xfer.ok ? ' · arrive…' : ' · demandée ⏳') : user && r.owner === user.id ? ' · toucher pour la faire venir' : ' (pas envoyée dans le cloud)')}</small></span></button>`; }).join('') + (local.size ? '<button type="button" class="vallk">Toutes mes vidéos ›</button>' : ''));
 }
 document.addEventListener('click', e => { const b = e.target.closest('.vidc'); if (b) vidSheet(b.dataset.vid); else if (e.target.closest('.vallk')) myVidsSheet(); });
 async function vidSheet(id) {
@@ -4879,8 +4882,15 @@ async function vidSheet(id) {
   const v = await get('video', id).catch(() => null);
   const mine = !r.owner || (user && r.owner === user.id), can = mine || canEdit(r.team);
   if (!v) {
-    const sh = sheet(`<p>🎬 ${esc(r.title || 'Vidéo')}</p><small class="calsum">Cette vidéo est restée sur ${devWhere(r)} : les vidéos ne sont pas envoyées dans le cloud, pour ne pas le remplir. Pour l'avoir ici, demande-la par WhatsApp ou AirDrop (bouton « Partager » sur l'appareil qui l'a filmée).</small>${can ? '<button class="alt vdel">Retirer de la liste</button>' : ''}<button class="cancel">Fermer</button>`);
+    const own = user && r.owner === user.id, asked = own && r.want && r.want[myDev];
+    const sh = sheet(`<p>🎬 ${esc(r.title || 'Vidéo')}</p><small class="calsum">${own
+      ? asked ? (r.xfer && r.xfer.ok ? '⬇︎ La vidéo est prête : elle arrive sur cet appareil (garde l\'app ouverte).' : '⏳ Demandée le ' + dShort(new Date(r.want[myDev]).toISOString().slice(0, 10)) + '. Elle arrivera ici dès que l\'app sera ouverte (avec Internet) sur ' + devWhere(r) + '. Elle passe par le cloud seulement le temps de la copie.')
+        : 'Cette vidéo est sur ' + devWhere(r) + ' : les vidéos ne vont pas dans le cloud. Tu peux la faire venir ici : elle sera copiée la prochaine fois que l\'app sera ouverte sur ' + devWhere(r) + '.'
+      : 'Cette vidéo est restée sur ' + devWhere(r) + ' : les vidéos ne sont pas envoyées dans le cloud, pour ne pas le remplir. Pour l\'avoir, demande-la (bouton « Envoyer à des membres de l\'équipe » sur l\'appareil qui l\'a filmée).'}</small>
+      ${own && sb ? asked ? '<button class="alt vwantx">Annuler la demande</button>' : '<button class="ok vwant">Faire venir sur cet appareil</button>' : ''}${can ? '<button class="alt vdel">Retirer de la liste</button>' : ''}<button class="cancel">Fermer</button>`);
     const d = sh.querySelector('.vdel'); if (d) d.onclick = () => { sh.remove(); remove('rec', r); refreshUI(true); };
+    const w = sh.querySelector('.vwant'); if (w) w.onclick = () => { sh.remove(); sysEdit('rec', r, { want: { ...(r.want || {}), [myDev]: Date.now() } }); refreshUI(true); pushSoon(); toast('Demande enregistrée : la vidéo arrivera quand l\'app sera ouverte sur ' + devWhere(r) + '.'); };
+    const wx = sh.querySelector('.vwantx'); if (wx) wx.onclick = () => { sh.remove(); const want = { ...(r.want || {}) }; delete want[myDev]; sysEdit('rec', r, Object.keys(want).length ? { want } : { want: {}, xfer: null }); if (!Object.keys(want).length && r.xfer && r.xfer.tid) vtCall({ op: 'cancel', tid: r.xfer.tid }).catch(() => {}); refreshUI(true); pushSoon(); toast('Demande annulée'); };
     return;
   }
   if (!vidUrls[id]) vidUrls[id] = URL.createObjectURL(v.blob);
@@ -5180,9 +5190,80 @@ async function vtRun(force) {
   let retry = false;
   try { await vtUpload(); } catch (e) { console.warn('envoi vidéo', e); vtBar(''); retry = true; }
   try { await vtReceive(force); } catch (e) { console.warn('réception vidéo', e); vtBar(''); retry = true; vtPolled = 0; }
+  try { await vtSelf(); } catch (e) { console.warn('copie entre appareils', e); vtBar(''); retry = true; }
   try { if (Date.now() - +pref('vtSweep', '0') > DAY) { setPref('vtSweep', String(Date.now())); await vtCall({ op: 'sweep' }); } } catch (e) {}
   vtBusy = false;
   if (retry) { clearTimeout(vtRun.t); vtRun.t = setTimeout(() => vtRun(), 30000); } // réseau coupé : on reprend un peu plus tard, là où on en était
+}
+// Édition faite par l'app (pas par la personne) : n'entre pas dans « Annuler »
+function sysEdit(kind, o, f) { const u = undoing; undoing = true; try { edit(kind, o, f); } finally { undoing = u; } }
+// Faire venir une vidéo d'un appareil à l'autre (même compte) :
+// l'appareil qui demande ajoute son identifiant dans « want » ; l'appareil qui a la vidéo l'envoie
+// (morceaux de 8 Mo) et l'indique dans « xfer » ; l'appareil qui a demandé la télécharge, puis tout est effacé.
+async function vtSelf() {
+  if (!user) return;
+  const list = [...recDocs.values()].filter(r => r.video && !r.deleted && r.owner === user.id && r.want && Object.keys(r.want).length);
+  for (const r of list) {
+    const v = await get('video', r.id).catch(() => null), x = r.xfer;
+    // je l'ai demandée et elle est prête : téléchargement
+    if (!v && r.want[myDev]) {
+      if (!x || !x.ok || !x.tid) continue;
+      const key = 'sx.' + x.tid, have = new Set((await all('video')).filter(y => y.part === key).map(y => +y.id.split('~')[1]));
+      const need = []; for (let p = 0; p < x.parts; p++) if (!have.has(p)) need.push(p);
+      let got = have.size;
+      try {
+        for (let i = 0; i < need.length; i += 20) {
+          const batch = need.slice(i, i + 20), { urls } = await vtCall({ op: 'mine-get', tid: x.tid, keys: batch.map(p => '0-' + p) });
+          for (const p of batch) {
+            let blob = null;
+            for (let a = 0; a < 4 && !blob; a++) { try { const res = await fetch(urls['0-' + p]); if (res.ok) blob = await res.blob(); } catch (e) {} if (!blob) await vtWait(1500 * (a + 1)); }
+            if (!blob) throw new Error('réseau');
+            await put('video', { id: key + '~' + String(p).padStart(5, '0'), part: key, blob });
+            got++; vtBar('⬇︎ « ' + (r.title || 'Vidéo') + ' » depuis ' + (x.from || 'ton autre appareil') + ' : ' + Math.round(got / x.parts * 100) + ' %');
+          }
+        }
+      } catch (e) {
+        if (/introuvable|expir/i.test(String(e && e.message))) { sysEdit('rec', r, { xfer: null }); pushSoon(); continue; } // copie expirée : l'autre appareil la renverra
+        throw e;
+      }
+      const parts = (await all('video')).filter(y => y.part === key).sort((a, b) => a.id.localeCompare(b.id));
+      let blob; try { blob = await solidBlob(parts.map(y => y.blob), x.type || 'video/mp4'); } catch (e) { blob = new Blob(parts.map(y => y.blob), { type: x.type || 'video/mp4' }); }
+      const t = await vidThumb(blob);
+      await put('video', { id: r.id, blob, thumb: t.thumb || '', at: Date.now(), how: 'copiée depuis ' + (x.from || 'un autre appareil') });
+      if (!(await vidCheck(r.id, blob.size))) { await del('video', r.id).catch(() => {}); throw new Error('rangement'); }
+      for (const y of parts) await del('video', y.id);
+      const want = { ...r.want }; delete want[myDev];
+      if (Object.keys(want).length) sysEdit('rec', r, { want }); else { sysEdit('rec', r, { want: {}, xfer: null }); vtCall({ op: 'cancel', tid: x.tid }).catch(() => {}); }
+      pushSoon(); vtBar(''); haptic(); refreshUI(true);
+      toast('🎬 « ' + (r.title || 'Vidéo') + ' » est arrivée sur cet appareil');
+      continue;
+    }
+    // j'ai la vidéo et un autre appareil la demande : envoi
+    if (v && v.blob && Object.keys(r.want).some(d => d !== myDev)) {
+      const fresh = x && x.tid && Date.now() - (x.at || 0) < (x.ok ? 6 * DAY : DAY);
+      if (fresh && (x.ok || x.by !== myDev)) continue; // déjà prête, ou un autre appareil s'en occupe
+      const size = v.blob.size, parts = Math.max(1, Math.ceil(size / VT_PART));
+      const tid = fresh && x.by === myDev ? x.tid : uid();
+      if (!fresh || x.tid !== tid) { sysEdit('rec', r, { xfer: { tid, by: myDev, from: devName(), at: Date.now(), parts, size, type: (v.blob.type || 'video/mp4').split(';')[0], ok: 0 } }); pushSoon(); }
+      const dk = 'selfUp-' + tid; let done; try { done = new Set(JSON.parse(pref(dk, '[]'))); } catch (e) { done = new Set(); }
+      const need = []; for (let p = 0; p < parts; p++) if (!done.has(p)) need.push(p);
+      for (let i = 0; i < need.length; i += 20) {
+        const batch = need.slice(i, i + 20), { urls } = await vtCall({ op: 'put', tid, keys: batch.map(p => '0-' + p) });
+        for (const p of batch) {
+          const part = v.blob.slice(p * VT_PART, Math.min(size, (p + 1) * VT_PART));
+          let ok = false;
+          for (let a = 0; a < 4 && !ok; a++) { try { const res = await fetch(urls['0-' + p], { method: 'PUT', body: part }); ok = res.ok; } catch (e) {} if (!ok) await vtWait(1500 * (a + 1)); }
+          if (!ok) throw new Error('réseau');
+          done.add(p); setPref(dk, JSON.stringify([...done]));
+          vtBar('⬆︎ « ' + (r.title || 'Vidéo') + ' » vers ton autre appareil : ' + Math.round(done.size / parts * 100) + ' % · garde l\'app ouverte');
+        }
+      }
+      try { localStorage.removeItem(dk); } catch (e) {}
+      sysEdit('rec', r, { xfer: { ...(r.xfer || {}), tid, by: myDev, from: devName(), parts, size, ok: 1, at: Date.now() } });
+      pushSoon(); vtBar('');
+      toast('🎬 « ' + (r.title || 'Vidéo') + ' » envoyée vers ton autre appareil');
+    }
+  }
 }
 async function vtUpload() {
   for (const t of vtOut().filter(x => !x.sent)) {
@@ -8112,6 +8193,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [156, 'Vidéos entre tes appareils : sur une vidéo « Sur ton iPad », touche « Faire venir sur cet appareil ». Elle est copiée dès que l’app est ouverte sur l’autre appareil, puis effacée du cloud.'],
   [155, 'Page « Mes vidéos » (Réglages › Mes vidéos, ou « Toutes mes vidéos » sous les vidéos d’un chant ou d’une note) : toutes les vidéos de l’appareil, tri par date ou par taille, vidéos reçues, et sélection pour envoyer, enregistrer dans Photos ou supprimer d’un coup.'],
   [154, 'Vidéos filmées dans l’app : rangement plus sûr sur iPhone et iPad (la vidéo est recopiée puis vérifiée avant d’effacer les morceaux du tournage).'],
   [153, 'Envoyer des vidéos à l’équipe : dans une vidéo, « Envoyer à des membres de l’équipe… », choisis une ou plusieurs vidéos et les personnes. Elles passent par le cloud seulement le temps du transfert (effacées dès réception, au plus tard 7 jours). Chez la personne, la vidéo arrive au même endroit (ou dans une note « Vidéos de … »).'],
