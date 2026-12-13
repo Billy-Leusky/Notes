@@ -4983,10 +4983,10 @@ async function vrecOpen(parentId, team, title) {
     const type = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
     const ro = { videoBitsPerSecond: 1100000, audioBitsPerSecond: 128000 }; if (type) ro.mimeType = type;
     let mr; try { mr = new MediaRecorder(stream, ro); } catch (e) { mr = new MediaRecorder(stream); }
-    const key = uid(); let n = 0, pend = Promise.resolve();
-    vrec = { mr, key, start: Date.now(), parentId, team, title, ov, close, type: mr.mimeType || type || 'video/mp4' };
+    const key = uid(); let n = 0, pend = Promise.resolve(); const mem = [];
+    vrec = { mr, key, mem, start: Date.now(), parentId, team, title, ov, close, type: mr.mimeType || type || 'video/mp4' };
     setPref('vrecPending', JSON.stringify({ key, parentId, team, title, type: vrec.type }));
-    mr.ondataavailable = ev => { if (!ev.data || !ev.data.size) return; const k = n++; pend = pend.then(() => put('video', { id: key + '~' + String(k).padStart(5, '0'), part: key, blob: ev.data })).catch(() => { toast('Plus de place sur l\'appareil : vidéo arrêtée.'); vrecStop(); }); vrec && (vrec.pend = pend); };
+    mr.ondataavailable = ev => { if (!ev.data || !ev.data.size) return; const k = n++; mem.push(ev.data); pend = pend.then(() => put('video', { id: key + '~' + String(k).padStart(5, '0'), part: key, blob: ev.data })).catch(() => { toast('Plus de place sur l\'appareil : vidéo arrêtée.'); vrecStop(); }); vrec && (vrec.pend = pend); };
     stream.getVideoTracks()[0].addEventListener('ended', () => { if (vrec && vrec.mr === mr) vrecStop(); });
     mr.start(2000); keepAwake(true); ov.classList.add('on');
     vrec.iv = setInterval(() => { ov.querySelector('.vtime').textContent = fmt((Date.now() - vrec.start) / 1000); }, 500);
@@ -4995,15 +4995,28 @@ async function vrecOpen(parentId, team, title) {
 function vrecStop() {
   const v = vrec; if (!v) return; vrec = null; clearInterval(v.iv);
   const d = (Date.now() - v.start) / 1000;
-  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } };
+  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d, v.mem); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } };
   try { v.mr.stop(); } catch (e) { v.mr.onstop(); }
 }
-async function vidAssemble(key, parentId, team, title, type, d) {
+// iPhone / iPad : une vidéo faite de morceaux relus depuis la base de l'appareil peut devenir illisible
+// (les morceaux référencent des fichiers internes). On recopie donc les octets avant de ranger la vidéo,
+// on vérifie qu'elle se relit, et seulement alors on efface les morceaux.
+async function solidBlob(blobs, type) {
+  const bufs = []; for (const b of blobs) bufs.push(await b.arrayBuffer());
+  return new Blob(bufs, { type });
+}
+async function vidCheck(id, size) {
+  try { const v = await get('video', id); if (!v || !v.blob || v.blob.size !== size) return false; await v.blob.slice(0, 4096).arrayBuffer(); await v.blob.slice(Math.max(0, size - 4096)).arrayBuffer(); return true; } catch (e) { return false; }
+}
+async function vidAssemble(key, parentId, team, title, type, d, mem) {
   const parts = (await all('video')).filter(x => x.part === key).sort((a, b) => a.id.localeCompare(b.id));
+  const t = (type || (parts[0] && parts[0].blob.type) || 'video/mp4').split(';')[0];
+  const src = mem && mem.length && mem.length >= parts.length ? mem : parts.map(x => x.blob); // morceaux encore en mémoire : les plus sûrs
+  if (!src.length) { try { localStorage.removeItem('vrecPending'); } catch (e) {} toast('Vidéo vide : rien n\'a été gardé.'); return; }
+  let blob; try { blob = await solidBlob(src, t); } catch (e) { blob = new Blob(src, { type: t }); }
+  const o = await saveVideo(blob, parentId, team, title, d, 'app ' + type + ' · ' + src.length + ' morceaux' + (src === mem ? ' (mémoire)' : ''));
+  if (!(await vidCheck(o.id, blob.size))) { remove('rec', o); await del('video', o.id).catch(() => {}); refreshUI(true); toast('⚠️ La vidéo n\'a pas pu être rangée correctement : les morceaux sont gardés, elle sera reconstruite au prochain lancement.'); return; }
   try { localStorage.removeItem('vrecPending'); } catch (e) {}
-  if (!parts.length) { toast('Vidéo vide : rien n\'a été gardé.'); return; }
-  const blob = new Blob(parts.map(x => x.blob), { type: (type || parts[0].blob.type || 'video/mp4').split(';')[0] });
-  await saveVideo(blob, parentId, team, title, d, 'app ' + type + ' · ' + parts.length + ' morceaux');
   for (const x of parts) await del('video', x.id);
 }
 // Lancement : une vidéo interrompue (app fermée pendant le tournage) est récupérée
@@ -5155,10 +5168,11 @@ async function vtReceive(force) {
         }
       }
       const parts = (await all('video')).filter(x => x.part === key).sort((a, b) => a.id.localeCompare(b.id));
-      const blob = new Blob(parts.map(x => x.blob), { type: it.type || 'video/mp4' });
+      let blob; try { blob = await solidBlob(parts.map(x => x.blob), it.type || 'video/mp4'); } catch (e) { blob = new Blob(parts.map(x => x.blob), { type: it.type || 'video/mp4' }); }
       const parent = await vtPlace(t, it);
       const o = newVid(parent, null, it.title, it.d, { from: t.from, fromName: who, src: it.src, rx: t.tid });
       await put('video', { id: o.id, blob, thumb: it.thumb || '', at: Date.now(), how: 'reçue de ' + who });
+      if (!(await vidCheck(o.id, blob.size))) { remove('rec', o); await del('video', o.id).catch(() => {}); throw new Error('rangement'); }
       for (const x of parts) await del('video', x.id);
     }
     await vtCall({ op: 'ack', from: t.from, tid: t.tid });
@@ -8021,6 +8035,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [154, 'Vidéos filmées dans l’app : rangement plus sûr sur iPhone et iPad (la vidéo est recopiée puis vérifiée avant d’effacer les morceaux du tournage).'],
   [153, 'Envoyer des vidéos à l’équipe : dans une vidéo, « Envoyer à des membres de l’équipe… », choisis une ou plusieurs vidéos et les personnes. Elles passent par le cloud seulement le temps du transfert (effacées dès réception, au plus tard 7 jours). Chez la personne, la vidéo arrive au même endroit (ou dans une note « Vidéos de … »).'],
   [152, 'Vidéos : lecture plus fiable (nouvel essai automatique si l’appareil refuse le fichier) et message clair avec le détail du problème si une vidéo ne peut pas être lue.'],
   [151, 'Vidéo dans les notes : bouton caméra dans la barre d’outils de la note. Comme pour les chants, la vidéo reste sur l’appareil.'],
