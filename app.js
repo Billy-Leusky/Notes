@@ -6899,7 +6899,8 @@ function saveYtPart(song, vid, p, remove) {
   v.parts = ps.sort((x, y) => x.a - y.a); saveVideos(song, vs);
   if (curSong() === song) { $('#s-vids').__sig = null; drawVideos(song); }
 }
-// Interface officielle de YouTube (nécessaire pour la boucle et « Ici ») ; chargée une fois
+// Lecteur youtube-nocookie piloté par l’interface officielle de YouTube (boucle, « Prendre ») :
+// c’est le même lecteur que celui affiché par yout-ube.com (qui redirige vers youtube-nocookie.com/embed).
 let ytApiP = null;
 function ytApi() {
   if (window.YT && YT.Player) return Promise.resolve(window.YT);
@@ -6925,7 +6926,7 @@ function ytPassSheet(song, vid, pid, onDone) {
     + '<div class="seg speeds ysp">' + [0.5, 0.75, 1].map(v => `<button type="button" data-ysp="${v}">${Math.round(v * 100)} %</button>`).join('') + '</div>'
     + '<div class="chips yplist"></div>'
     + (ed ? '<div class="ypedit"><input class="fld ypn" placeholder="Nom (ex. Pont – riff guitare)" autocomplete="off" enterkeyhint="done"><div class="yptimes"><div class="ypt"><small>Début</small><div class="yprow"><button type="button" class="ystep" data-f="a" data-st="-1" aria-label="−1 seconde">−</button><input class="fld ypa" inputmode="numeric" placeholder="0:00" autocomplete="off" enterkeyhint="done"><button type="button" class="ystep" data-f="a" data-st="1" aria-label="+1 seconde">+</button></div><button type="button" class="yph" data-h="a"><span class="yhl">⏱ Prendre</span> <b class="ynow">0:00</b></button></div><div class="ypt"><small>Fin</small><div class="yprow"><button type="button" class="ystep" data-f="b" data-st="-1" aria-label="−1 seconde">−</button><input class="fld ypb" inputmode="numeric" placeholder="0:00" autocomplete="off" enterkeyhint="done"><button type="button" class="ystep" data-f="b" data-st="1" aria-label="+1 seconde">+</button></div><button type="button" class="yph" data-h="b"><span class="yhl">⏱ Prendre</span> <b class="ynow">0:00</b></button></div><small class="ypthelp">Touche « Prendre » pendant la lecture : le minutage se copie tout seul. À la main : tape juste les chiffres (1 3 2 = 1:32), ou ajuste avec − / +.</small></div><button type="button" class="ok ypsave">Enregistrer le passage</button><button type="button" class="alt ypdel hidden">Supprimer ce passage</button></div>' : '')
-    + '<small class="ypmsg"></small><button type="button" class="alt ypfree">Lecteur sans pub (yout-ube)</button><button class="cancel">Fermer</button>');
+    + '<small class="ypmsg"></small><button type="button" class="alt ypfree">Lecteur de secours (yout-ube)</button><button class="cancel">Fermer</button>');
   sh.classList.add('ypsh');
   const box = sh.querySelector('.ypf'), msg = sh.querySelector('.ypmsg');
   let player = null, ok = false, free = false, sel = pid && pid !== 'new' ? pid : '', loop = true, rate = 1, editing = pid === 'new' ? null : sel || null;
@@ -6955,15 +6956,15 @@ function ytPassSheet(song, vid, pid, onDone) {
     sh.querySelectorAll('[data-ysp]').forEach(x => x.classList.toggle('on', +x.dataset.ysp === rate));
     for (const c of ['.ypnow', '.ypctl', '.ypopts', '.ysp']) sh.querySelector(c).classList.toggle('hidden', free);
     sh.querySelectorAll('.yph').forEach(x => { x.querySelector('.yhl').textContent = free ? '📋 Coller un lien YouTube' : '⏱ Prendre'; x.querySelector('.ynow').textContent = free ? '' : fmt(now()); });
-    const th = sh.querySelector('.ypthelp'); if (th) th.textContent = free ? 'Lecteur sans pub : l\'app ne voit pas le minutage. Copie le lien de la vidéo « au moment actuel » sur YouTube puis « Coller », ou tape juste les chiffres (1 3 2 = 1:32), ou ajuste avec − / +.' : 'Touche « Prendre » pendant la lecture : le minutage se copie tout seul. À la main : tape juste les chiffres (1 3 2 = 1:32), ou ajuste avec − / +.';
-    sh.querySelector('.ypfree').textContent = free ? 'Lecteur avec boucle (YouTube)' : 'Lecteur sans pub (yout-ube)';
+    const th = sh.querySelector('.ypthelp'); if (th) th.textContent = free ? 'Lecteur de secours : l\'app ne voit pas le minutage. Copie le lien de la vidéo « au moment actuel » sur YouTube puis « Coller », ou tape juste les chiffres (1 3 2 = 1:32), ou ajuste avec − / +.' : 'Touche « Prendre » pendant la lecture : le minutage se copie tout seul. À la main : tape juste les chiffres (1 3 2 = 1:32), ou ajuste avec − / +.';
+    sh.querySelector('.ypfree').textContent = free ? 'Revenir au lecteur complet (boucle, « Prendre »)' : 'Lecteur de secours (yout-ube)';
   }
   // Lecteur simple (yout-ube) : pas de pub, mais l'app ne peut ni lire le temps ni boucler
   function goFree(t) {
     free = true; ok = false; try { player && player.destroy(); } catch (e) {} player = null;
     box.classList.add('web');
     box.innerHTML = `<iframe src="${ytView(vid)}${t ? '&t=' + Math.floor(t) + 's' : ''}" title="Vidéo (yout-ube)" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>`;
-    msg.textContent = 'Lecteur sans pub : touche un passage pour y aller directement. La boucle et « Ici » ne marchent qu\'avec le lecteur YouTube.';
+    msg.textContent = 'Lecteur de secours : touche un passage pour y aller directement. « Prendre » et la boucle marchent avec le lecteur complet.';
     draw();
   }
   let loading = false, pendT = 0;
@@ -6976,11 +6977,23 @@ function ytPassSheet(song, vid, pid, onDone) {
       if (!sh.isConnected || free) return;
       player = new Y.Player(box.querySelector('.ytp'), {
         videoId: vid, host: 'https://www.youtube-nocookie.com',
-        playerVars: { start: Math.floor(t || 0), autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+        playerVars: { start: Math.floor(t || 0), autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3 }, // même lecteur que yout-ube (youtube-nocookie)
         events: {
           onReady: () => { ok = true; msg.textContent = ''; try { player.setPlaybackRate(rate); if (t) player.seekTo(t, true); player.playVideo(); } catch (e) {} draw(); },
           onStateChange: () => draw(),
-          onError: () => { if (sh.isConnected && !free) goFree(t); }
+          onError: ev => {
+            if (!sh.isConnected || free) return;
+            const code = ev && ev.data;
+            // 100 : vidéo introuvable ; 101 / 150 : son propriétaire interdit la lecture hors de YouTube
+            // (yout-ube ne peut pas la lire non plus : il affiche ce même lecteur)
+            if (code === 100 || code === 101 || code === 150) {
+              ok = false; box.classList.add('web');
+              const at = Math.floor((selP() || {}).a || 0);
+              box.innerHTML = `<div class="ypblk"><p>${code === 100 ? 'Cette vidéo n\'existe plus sur YouTube.' : 'Le propriétaire de cette vidéo interdit sa lecture en dehors de YouTube.'}</p>${code === 100 ? '' : `<a href="https://www.youtube.com/watch?v=${vid}${at ? '&t=' + at + 's' : ''}" target="_blank" rel="noopener">Ouvrir dans YouTube${at ? ' à ' + fmt(at) : ''}</a>`}<small>Astuce : ajoute une autre version de ce chant (Versions YouTube) qui accepte la lecture ici.</small></div>`;
+              msg.textContent = ''; draw(); return;
+            }
+            goFree(t);
+          }
         }
       });
     }).catch(() => { loading = false; if (sh.isConnected && !free) goFree(pendT); });
@@ -7063,8 +7076,8 @@ function ytPassSheet(song, vid, pid, onDone) {
   });
   fillEdit(); drawList(); draw();
   const p0 = selP(), t0 = p0 ? p0.a : 0;
-  if (pref('ypFree', '0') === '1') goFree(t0); else goApi(t0);
-  sh.querySelector('.ypfree').addEventListener('click', () => setPref('ypFree', free ? '1' : '0'));
+  if (pref('ypFree2', '0') === '1') goFree(t0); else goApi(t0);
+  sh.querySelector('.ypfree').addEventListener('click', () => setPref('ypFree2', free ? '1' : '0'));
   if (pid === 'new' && ed) setTimeout(() => sh.querySelector('.ypn').focus(), 60);
   return sh;
 }
@@ -8427,6 +8440,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [160, 'Passages YouTube : le lecteur des passages est le même que celui de yout-ube (youtube-nocookie) ; « Prendre » et la boucle marchent donc directement dedans. Si le propriétaire d’une vidéo interdit sa lecture hors de YouTube, l’app le dit clairement et propose de l’ouvrir dans YouTube au bon moment.'],
   [159, 'Passages YouTube plus simples : « ⏱ Prendre » copie tout seul le minutage de la vidéo en cours (début ou fin). À la main, tape juste les chiffres (1 3 2 = 1:32) ou ajuste avec − / + (maintenir pour aller vite) : la vidéo part du point réglé pour vérifier. En lecteur sans pub, « Coller » reprend le minutage d’un lien YouTube copié.'],
   [158, 'Passages YouTube : sur une vidéo d’un chant, crée des passages (ex. « Pont – riff guitare » de 1:32 à 2:05) avec « Ici » pendant la lecture ou en tapant les temps. Un toucher et la vidéo part au bon moment, en boucle, même au ralenti. Ils restent dans la fiche du chant et apparaissent en mode Répétition, pour toute l’équipe.'],
   [157, 'Révision complète de l’app : synchronisation plus rapide (les audios manquants ne sont plus cherchés en double), et la fenêtre d’une répétition se met à jour toute seule quand un chant ou une note arrive d’un autre appareil.'],
