@@ -133,7 +133,7 @@ async function openNote(n) {
   for (const k of body.querySelectorAll('.nkey')) { k.contentEditable = 'false'; k.textContent = keyLabel(k.dataset.k); } // notation Do/C à jour
   for (const c of body.querySelectorAll('.nsong')) { c.contentEditable = 'false'; nsongRefresh(c); }
   hideSugg(); setTimeout(noteBarSync, 50);
-  const nv = $('#n-vcam'); nv.__sig = null; nv.innerHTML = ''; renderVids(nv, n.id);
+  const nv = $('#n-vcam'); nv.__sig = null; html(nv, ''); renderVids(nv, n.id);
   for (const old of body.querySelectorAll('.rec')) {
     // Reconstruit le lecteur (met aussi à jour les anciens enregistrements sans titre)
     const c = chip(old.dataset.id, +old.dataset.d || 0, old.dataset.title);
@@ -2328,7 +2328,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
-    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
+    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="vids"><b>Mes vidéos</b><small>Toutes les vidéos gardées sur cet appareil</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
   if (user && isAdmin && s.querySelector('.adminbtn')) { const ab = s.querySelector('.adminbtn'); ab.classList.remove('hidden'); ab.onclick = () => { s.remove(); adminSheet(); }; }
@@ -2358,7 +2358,7 @@ function cloudSheet() {
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
-    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, tuner: tunerSheet, notif: notifSheet })[b.dataset.nav](); return; }
+    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, tuner: tunerSheet, notif: notifSheet, vids: myVidsSheet })[b.dataset.nav](); return; }
     if (b.classList.contains('forgot')) { forgotPassword(s.querySelector('.em').value.trim()); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
@@ -4871,9 +4871,9 @@ async function renderVids(host, parentId) {
   const sig = list.map(r => r.id + r.title + (local.has(r.id) ? 1 : 0)).join('/');
   if (host.__sig === sig) return; host.__sig = sig;
   html(host, list.map(r => { const v = local.get(r.id), mine = !r.owner || (user && r.owner === user.id);
-    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '🎬'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) + (r.from ? ' · de ' + esc(r.fromName || 'un membre') : '') : 'Sur ' + devWhere(r) + ' (pas envoyée dans le cloud)'}</small></span></button>`; }).join(''));
+    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '🎬'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) + (r.from ? ' · de ' + esc(r.fromName || 'un membre') : '') : 'Sur ' + devWhere(r) + ' (pas envoyée dans le cloud)'}</small></span></button>`; }).join('') + (local.size ? '<button type="button" class="vallk">Toutes mes vidéos ›</button>' : ''));
 }
-document.addEventListener('click', e => { const b = e.target.closest('.vidc'); if (b) vidSheet(b.dataset.vid); });
+document.addEventListener('click', e => { const b = e.target.closest('.vidc'); if (b) vidSheet(b.dataset.vid); else if (e.target.closest('.vallk')) myVidsSheet(); });
 async function vidSheet(id) {
   const r = recDocs.get(id); if (!r) return;
   const v = await get('video', id).catch(() => null);
@@ -4908,8 +4908,7 @@ async function vidSheet(id) {
   vid.addEventListener('loadedmetadata', () => { const b = sh.querySelector('.vfail'); if (b) b.remove(); });
   new MutationObserver((_, ob) => { if (!sh.isConnected) { vid.pause(); ob.disconnect(); } }).observe(document.body, { childList: true });
   sh.querySelector('.vshare').onclick = async () => {
-    const ext = /mp4/.test(v.blob.type) ? 'mp4' : /quicktime/.test(v.blob.type) ? 'mov' : 'webm';
-    const f = new File([v.blob], (clean(r.title || 'video').replace(/[\\/:*?"<>|]/g, '-') || 'video') + '.' + ext, { type: v.blob.type || 'video/mp4' });
+    const f = vidFile(r.title, v.blob);
     try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: r.title || 'Vidéo' }); return; } } catch (x) { if (x && x.name === 'AbortError') return; }
     const a = document.createElement('a'); a.href = vidUrls[id]; a.download = f.name; document.body.append(a); a.click(); a.remove();
   };
@@ -5057,7 +5056,84 @@ function vtBar(txt, onTap) {
   if (!b) { b = document.createElement('button'); b.type = 'button'; b.id = 'vtbar'; document.body.append(b); }
   b.textContent = txt; b.onclick = onTap || null; b.classList.toggle('tap', !!onTap);
 }
-async function vtSheet(firstId) {
+// ---------- Page « Mes vidéos » : toutes les vidéos gardées sur cet appareil ----------
+const vidFile = (title, blob) => new File([blob], (clean(title || 'video').replace(/[\\/:*?"<>|]/g, '-') || 'video') + '.' + (/mp4/.test(blob.type) ? 'mp4' : /quicktime/.test(blob.type) ? 'mov' : 'webm'), { type: blob.type || 'video/mp4' });
+async function vidWhere(r) {
+  const pid = r && r.parentId; if (!pid) return { txt: 'Rangée nulle part', open: null };
+  const sg = songs.get(pid); if (sg) return { txt: '🎵 ' + (clean(sg.title || '') || 'Chant'), open: () => { nav = []; go('song', { id: sg.id }); } };
+  const it = items.get(pid), st = it && sets.get(it.setId);
+  if (it && st) return { txt: '📋 ' + (clean(st.name || '') || 'Set') + ' · ' + itemTitle(it), open: async () => { nav = []; await go('set', { id: st.id }); go('item', { id: st.id, item: it.id }); } };
+  const n = await get('notes', pid).catch(() => null);
+  if (n && !n.deleted) return { txt: '📝 ' + (clean(n.title || '') || 'Note sans titre'), open: () => { tab = 'notes'; setPref('tab', tab); nav = []; openNote(n); } };
+  return { txt: 'Chant ou note supprimé', open: null };
+}
+async function myVidsSheet() {
+  document.querySelectorAll('.sheet.mvsh').forEach(x => x.remove());
+  const sh = sheet(`<p>Mes vidéos</p><small class="calsum mvsum">Calcul…</small>
+    <div class="mvbar"><div class="chips mvsort"><button type="button" class="chip on" data-s="date">Récentes</button><button type="button" class="chip" data-s="size">Taille</button><button type="button" class="chip" data-s="rx">Reçues</button></div><button type="button" class="mvsel">Sélectionner</button></div>
+    <div class="mvlist"></div>
+    <div class="mvacts hidden"><span class="mvn"></span><button type="button" class="mvsend">Envoyer</button><button type="button" class="mvsave">Photos</button><button type="button" class="mvdel">Supprimer</button></div>
+    <small class="rqh">Ces vidéos sont seulement sur cet appareil : elles ne sont pas dans le cloud. Pour garder une vidéo importante, enregistre-la dans Photos.</small><button class="cancel">Fermer</button>`);
+  sh.classList.add('mvsh');
+  let sort = 'date', sel = null, rows = [];
+  const load = async () => {
+    rows = [];
+    for (const v of await all('video')) {
+      if (v.part || !v.blob) continue;
+      const r = recDocs.get(v.id), ok = r && !r.deleted;
+      rows.push({ id: v.id, v, r: ok ? r : null, title: ok ? r.title || 'Vidéo' : 'Vidéo sans fiche', at: (ok && r.at) || v.at || 0, size: v.blob.size, w: await vidWhere(ok ? r : null) });
+    }
+  };
+  const draw = () => {
+    const tot = rows.reduce((n, x) => n + x.size, 0);
+    freeSpaceTxt().then(f => { const e = sh.querySelector('.mvsum'); if (e) e.textContent = rows.length ? rows.length + ' vidéo' + (rows.length > 1 ? 's' : '') + ' · ' + moFmt(tot) + (f ? ' · place libre ≈ ' + (f > 2 * 1073741824 ? Math.round(f / 1073741824) + ' Go' : moFmt(f)) : '') : 'Aucune vidéo sur cet appareil pour l\'instant. Filme depuis un chant, un chant d\'un set ou une note (bouton 🎬).'; });
+    let list = rows.slice();
+    if (sort === 'rx') list = list.filter(x => x.r && x.r.from);
+    list.sort(sort === 'size' ? (a, b) => b.size - a.size : (a, b) => b.at - a.at);
+    html(sh.querySelector('.mvlist'), list.length ? list.map(x => `<div class="mvrow${sel && sel.has(x.id) ? ' on' : ''}" data-mv="${esc(x.id)}">${sel ? `<span class="mvck">${sel.has(x.id) ? '✓' : ''}</span>` : ''}<span class="vth">${x.v.thumb ? `<img src="${x.v.thumb}" alt="">` : '🎬'}<i>${fmt(x.r ? x.r.d : 0)}</i></span><span class="vtx"><b>${esc(x.title)}</b><small>${mo(x.size)} · ${dShort(new Date(x.at || Date.now()).toISOString().slice(0, 10))}${x.r && x.r.from ? ' · de ' + esc(x.r.fromName || 'un membre') : ''}</small>${x.w.open ? `<button type="button" class="mvgo">${esc(x.w.txt)} ›</button>` : `<small>${esc(x.w.txt)}</small>`}</span></div>`).join('')
+      : `<div class="mvempty">${sort === 'rx' ? 'Aucune vidéo reçue.' : ''}</div>`);
+    sh.querySelector('.mvsel').textContent = sel ? 'Terminé' : 'Sélectionner';
+    sh.querySelector('.mvsel').classList.toggle('hidden', !rows.length);
+    const acts = sh.querySelector('.mvacts'); acts.classList.toggle('hidden', !sel);
+    if (sel) {
+      const s = rows.filter(x => sel.has(x.id)), size = s.reduce((n, x) => n + x.size, 0);
+      sh.querySelector('.mvn').textContent = s.length ? s.length + ' · ' + mo(size) : 'Touche les vidéos';
+      sh.querySelectorAll('.mvacts button').forEach(b => { b.disabled = !s.length; });
+      sh.querySelector('.mvsend').classList.toggle('hidden', !(user && myTeamsL().length));
+    }
+  };
+  const refresh = async () => { await load(); if (sel) for (const id of [...sel]) if (!rows.some(x => x.id === id)) sel.delete(id); draw(); };
+  sh.addEventListener('click', async e => {
+    const so = e.target.closest('[data-s]'); if (so) { sort = so.dataset.s; sh.querySelectorAll('.mvsort .chip').forEach(c => c.classList.toggle('on', c === so)); draw(); return; }
+    if (e.target.closest('.mvsel')) { sel = sel ? null : new Set(); draw(); return; }
+    const row = e.target.closest('[data-mv]');
+    if (row && e.target.closest('.mvgo') && !sel) { const x = rows.find(y => y.id === row.dataset.mv); if (x && x.w.open) { sh.remove(); document.querySelectorAll('.sheet').forEach(s => s.remove()); await x.w.open(); } return; }
+    if (row) {
+      if (sel) { sel.has(row.dataset.mv) ? sel.delete(row.dataset.mv) : sel.add(row.dataset.mv); draw(); return; }
+      const x = rows.find(y => y.id === row.dataset.mv);
+      if (x && x.r) { vidSheet(x.id); const wait = setInterval(() => { if (!document.querySelector('.sheet.vidsh') && !document.querySelector('.sheet:not(.mvsh)')) { clearInterval(wait); if (sh.isConnected) refresh(); } }, 500); }
+      else if (x) ask('Cette vidéo n\'est plus rattachée à un chant ou une note. La supprimer de l\'appareil ?', async () => { await del('video', x.id); toast('Vidéo supprimée'); refresh(); }, 'Supprimer');
+      return;
+    }
+    const s = sel ? rows.filter(x => sel.has(x.id)) : [];
+    if (e.target.closest('.mvsend') && s.length) { const first = s.find(x => x.r); if (!first) return; sh.remove(); vtSheet(first.id, s.filter(x => x.r).map(x => x.id)); return; }
+    if (e.target.closest('.mvsave') && s.length) {
+      const files = s.map(x => vidFile(x.title, x.v.blob));
+      try { if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files, title: files.length > 1 ? files.length + ' vidéos' : s[0].title }); return; } } catch (x) { if (x && x.name === 'AbortError') return; }
+      for (const f of files) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); await vtWait(400); }
+      return;
+    }
+    if (e.target.closest('.mvdel') && s.length) {
+      const size = s.reduce((n, x) => n + x.size, 0);
+      ask('Supprimer ' + (s.length > 1 ? 'ces ' + s.length + ' vidéos' : 'cette vidéo') + ' (' + mo(size) + ') ? Elles ne sont que sur cet appareil : elles seront perdues (sauf si tu les as enregistrées dans Photos).', async () => {
+        for (const x of s) { if (x.r) remove('rec', x.r); await del('video', x.id); if (vidUrls[x.id]) { URL.revokeObjectURL(vidUrls[x.id]); delete vidUrls[x.id]; } }
+        sel = new Set(); refreshUI(true); toast((s.length > 1 ? s.length + ' vidéos supprimées' : 'Vidéo supprimée') + ' · ' + mo(size) + ' libérés'); refresh();
+      }, 'Supprimer');
+    }
+  });
+  await refresh();
+}
+async function vtSheet(firstId, preIds) {
   if (!user || !sb) { toast('Connecte-toi pour envoyer des vidéos à ton équipe.'); return; }
   const tl = myTeamsL(); if (!tl.length) { toast('Rejoins une équipe pour envoyer des vidéos.'); return; }
   const r0 = recDocs.get(firstId) || {};
@@ -5065,7 +5141,7 @@ async function vtSheet(firstId) {
   for (const v of await all('video')) if (!v.part && v.blob) { const r = recDocs.get(v.id); if (r && !r.deleted) loc.push({ r, v }); }
   loc.sort((a, b) => (b.r.parentId === r0.parentId) - (a.r.parentId === r0.parentId) || (b.r.at || 0) - (a.r.at || 0));
   let team = r0.team && tl.some(t => t.id === r0.team) ? r0.team : (tl.find(t => t.id === space) || tl[0]).id, all_ = false;
-  const pick = new Set([firstId]), to = new Set();
+  const pick = new Set(preIds && preIds.length ? preIds : [firstId]), to = new Set();
   const sh = sheet(`<p>Envoyer à l'équipe</p><small>Vidéos</small><div class="vtlist"></div>
     ${tl.length > 1 ? `<small>Équipe</small><select class="vtteam">${tl.map(t => `<option value="${esc(t.id)}"${t.id === team ? ' selected' : ''}>${esc(t.name || 'Équipe')}</option>`).join('')}</select>` : ''}
     <small>À qui ?</small><div class="vtwho"></div><small class="calsum vtinfo"></small><label class="vtcell hidden"><input type="checkbox"> Utiliser les données mobiles (sinon l'envoi attend le Wi-Fi)</label>
@@ -7928,12 +8004,13 @@ async function dataSheet() {
   const sh = sheet(`<p>Données et sauvegarde</p><small>Sauvegarde</small><button class="alt dexp">Télécharger une sauvegarde (chants, sets, notes)</button><button class="alt dimp">Restaurer depuis une sauvegarde…</button><input type="file" class="dfile" accept=".json,application/json" hidden><small class="rqh">La sauvegarde est un fichier que tu gardes où tu veux (Fichiers, Drive…). Elle contient le texte, les structures, les accords et la liste des enregistrements, mais pas le son lui-même (il reste dans le cloud).</small>
     <small>Synchronisation des audios</small><div class="dsync"><em>Calcul…</em></div><button class="alt dsyncgo">Synchroniser les audios maintenant</button>
     <small>Place sur cet appareil</small><div class="dusage"><em>Calcul…</em></div><button class="alt dfree">Libérer la place (garder dans le cloud)</button><small class="rqh">Efface de ce téléphone les audios déjà envoyés dans le cloud. Ils se retéléchargent quand tu les écoutes.</small>
-    <small>Vidéos (seulement sur cet appareil)</small><div class="dvid"><em>Calcul…</em></div><button class="alt dvclean">Effacer les vidéos de plus de 30 jours</button><small class="rqh">Les vidéos ne vont pas dans le cloud : une fois effacées, elles sont perdues. Enregistre d'abord dans Photos celles que tu veux garder (ouvre la vidéo › Partager).</small>
+    <small>Vidéos (seulement sur cet appareil)</small><div class="dvid"><em>Calcul…</em></div><button class="alt dvall">Voir mes vidéos</button><button class="alt dvclean">Effacer les vidéos de plus de 30 jours</button><small class="rqh">Les vidéos ne vont pas dans le cloud : une fois effacées, elles sont perdues. Enregistre d'abord dans Photos celles que tu veux garder (ouvre la vidéo › Partager).</small>
     <button class="alt dtrash">Corbeille</button><button class="cancel">OK</button>`);
   const drawU = async () => { const u = await audioUsage(); let est = null; try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch (e) {} html(sh.querySelector('.dusage'), `<b>${u.n}</b> audio${u.n > 1 ? 's' : ''} · <b>${moFmt(u.bytes)}</b> sur l'appareil, dont ${moFmt(u.upBytes)} déjà dans le cloud${est && est.usage ? ` · l'app occupe ${moFmt(est.usage)} au total` : ''}`); sh.querySelector('.dfree').disabled = !u.up || !user; };
   drawU();
   const drawV = async () => { const v = await vidUsage(); html(sh.querySelector('.dvid'), v.n ? `<b>${v.n}</b> vidéo${v.n > 1 ? 's' : ''} · <b>${moFmt(v.b)}</b>` : 'Aucune vidéo sur cet appareil'); sh.querySelector('.dvclean').disabled = !v.n; };
   drawV();
+  sh.querySelector('.dvall').onclick = () => { sh.remove(); myVidsSheet(); };
   sh.querySelector('.dvclean').onclick = () => ask('Effacer de cet appareil les vidéos de plus de 30 jours ? Elles ne sont pas dans le cloud : elles seront perdues.', async () => { const n = await vidClean(30); toast(n ? n + ' vidéo' + (n > 1 ? 's' : '') + ' effacée' + (n > 1 ? 's' : '') : 'Aucune vidéo de plus de 30 jours'); drawV(); drawU(); }, 'Effacer');
   const drawS = async () => {
     if (!user) { html(sh.querySelector('.dsync'), '<em>Connecte-toi pour retrouver tes audios sur tous tes appareils.</em>'); sh.querySelector('.dsyncgo').disabled = true; return; }
@@ -8035,6 +8112,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [155, 'Page « Mes vidéos » (Réglages › Mes vidéos, ou « Toutes mes vidéos » sous les vidéos d’un chant ou d’une note) : toutes les vidéos de l’appareil, tri par date ou par taille, vidéos reçues, et sélection pour envoyer, enregistrer dans Photos ou supprimer d’un coup.'],
   [154, 'Vidéos filmées dans l’app : rangement plus sûr sur iPhone et iPad (la vidéo est recopiée puis vérifiée avant d’effacer les morceaux du tournage).'],
   [153, 'Envoyer des vidéos à l’équipe : dans une vidéo, « Envoyer à des membres de l’équipe… », choisis une ou plusieurs vidéos et les personnes. Elles passent par le cloud seulement le temps du transfert (effacées dès réception, au plus tard 7 jours). Chez la personne, la vidéo arrive au même endroit (ou dans une note « Vidéos de … »).'],
   [152, 'Vidéos : lecture plus fiable (nouvel essai automatique si l’appareil refuse le fichier) et message clair avec le détail du problème si une vidéo ne peut pas être lue.'],

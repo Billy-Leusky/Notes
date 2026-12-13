@@ -1940,3 +1940,29 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 #vtbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom));z-index:9;width:auto;max-width:92vw;height:auto;min-height:0;margin:0;padding:9px 14px;border:0;border-radius:999px;background:var(--ink);color:var(--bg);font-size:13.5px;font-weight:500;box-shadow:var(--sh2);pointer-events:none}
 #vtbar.tap{pointer-events:auto;cursor:pointer}
 .vidsh .vtrk:empty{display:none}
+/* Mes vidéos */
+.mvsh .mvbar{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:2px 0 8px}
+.mvsh .mvsort{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;min-width:0}
+.mvsh .mvsort .chip,.mvsh .mvsel{width:auto;height:auto;min-height:0;margin:0;padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13.5px;font-weight:500}
+.mvsh .mvsort .chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.mvsh .mvsel{color:var(--acc);font-weight:600;flex:none}
+.mvsh .mvlist{display:flex;flex-direction:column;gap:6px;max-height:56vh;overflow:auto}
+.mvsh .mvrow{display:flex;align-items:center;gap:10px;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--card);cursor:pointer}
+.mvsh .mvrow.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.mvsh .mvck{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff}
+.mvsh .mvrow.on .mvck{background:var(--acc);border-color:var(--acc)}
+.mvsh .vth{position:relative;flex:none;width:88px;height:50px;border-radius:9px;overflow:hidden;background:#1c1c1e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px}
+.mvsh .vth img{width:100%;height:100%;object-fit:cover}
+.mvsh .vth i{position:absolute;right:4px;bottom:3px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.6);font-style:normal;font-size:11px;font-weight:600}
+.mvsh .vtx{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start}
+.mvsh .vtx b{font-size:14.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mvsh .vtx small{color:var(--mute);font-size:12.5px}
+.mvsh .mvgo{width:auto;height:auto;min-height:0;margin:2px 0 0;padding:0;border:0;background:none;color:var(--acc);font-size:12.5px;font-weight:500;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mvsh .mvempty{color:var(--mute);font-size:14px;padding:6px 2px}
+.mvsh .mvacts{display:flex;align-items:center;gap:6px;margin:8px 0 2px}
+.mvsh .mvacts .mvn{flex:1;font-size:13.5px;color:var(--mute)}
+.mvsh .mvacts button{width:auto;height:auto;min-height:0;margin:0;padding:8px 12px;border-radius:12px;font-size:14px;font-weight:600}
+.mvsh .mvacts .mvdel{color:var(--rec)}
+.mvsh .mvacts button:disabled{opacity:.4}
+.vallk{width:auto;height:auto;min-height:0;margin:2px 0 0;padding:2px 0;border:0;background:none;color:var(--acc);font-size:13px;font-weight:500;align-self:flex-start}
+.mvsh .mvsort .chip{white-space:nowrap;flex:none}
