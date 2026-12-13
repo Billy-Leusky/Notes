@@ -8204,7 +8204,6 @@ async function inboxToNote(r) {
   $('#new').addEventListener('pointerdown', () => { long = false; clearTimeout(t); t = setTimeout(() => { long = true; try { navigator.vibrate && navigator.vibrate(25); } catch (e) {} quickVoiceNote(); }, 500); });
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('#new').addEventListener(ev, () => clearTimeout(t));
   $('#new').addEventListener('click', e => { if (long) { e.stopImmediatePropagation(); e.preventDefault(); long = false; } }, true);
-  [158, 'Passages YouTube : sur une vidéo d’un chant, crée des passages (ex. « Pont – riff guitare » de 1:32 à 2:05) avec « Ici » pendant la lecture ou en tapant les temps. Un toucher et la vidéo part au bon moment, en boucle, même au ralenti. Ils restent dans la fiche du chant et apparaissent en mode Répétition, pour toute l’équipe.'],
   $('#new').addEventListener('contextmenu', e => e.preventDefault());
 }
 document.addEventListener('keydown', e => {
@@ -8381,6 +8380,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [158, 'Passages YouTube : sur une vidéo d’un chant, crée des passages (ex. « Pont – riff guitare » de 1:32 à 2:05) avec « Ici » pendant la lecture ou en tapant les temps. Un toucher et la vidéo part au bon moment, en boucle, même au ralenti. Ils restent dans la fiche du chant et apparaissent en mode Répétition, pour toute l’équipe.'],
   [157, 'Révision complète de l’app : synchronisation plus rapide (les audios manquants ne sont plus cherchés en double), et la fenêtre d’une répétition se met à jour toute seule quand un chant ou une note arrive d’un autre appareil.'],
   [156, 'Vidéos entre tes appareils : sur une vidéo « Sur ton iPad », touche « Faire venir sur cet appareil ». Elle est copiée dès que l’app est ouverte sur l’autre appareil, puis effacée du cloud.'],
   [155, 'Page « Mes vidéos » (Réglages › Mes vidéos, ou « Toutes mes vidéos » sous les vidéos d’un chant ou d’une note) : toutes les vidéos de l’appareil, tri par date ou par taille, vidéos reçues, et sélection pour envoyer, enregistrer dans Photos ou supprimer d’un coup.'],
