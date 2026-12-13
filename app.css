@@ -1980,9 +1980,16 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .ypnow{display:flex;justify-content:space-between;gap:10px;font-size:14px;font-variant-numeric:tabular-nums;color:var(--mute)}
 .ypnow .cur{color:var(--ink);font-weight:700}
 .ypedit{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
-.yptimes{display:grid;grid-template-columns:1fr auto 1fr auto;gap:6px;align-items:end;margin-top:6px}
-.yptimes label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:3px}
-.yptimes .fld{margin:0;text-align:center;font-variant-numeric:tabular-nums}
-.sheet .yptimes .yph{width:auto;height:40px;margin:0;padding:0 10px;font-size:14px;background:var(--fill2);color:var(--acc)}
+.yptimes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.ypt{display:flex;flex-direction:column;gap:5px;min-width:0}
+.ypt>small{font-size:12px;color:var(--mute);font-weight:600;text-align:center}
+.yprow{display:flex;align-items:center;gap:4px}
+.sheet .yprow .ystep{flex:none;width:40px;height:44px;margin:0;padding:0;border-radius:12px;background:var(--fill2);font-size:22px;font-weight:600;color:var(--ink);touch-action:none;-webkit-user-select:none;user-select:none}
+.yprow .fld{flex:1;min-width:0;margin:0;height:44px;text-align:center;font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.sheet .ypt .yph{height:auto;min-height:40px;margin:0;padding:6px 8px;font-size:13.5px;line-height:1.25;background:var(--fill2);color:var(--acc)}
+.ypt .yph b{font-variant-numeric:tabular-nums;color:var(--ink)}
+.ypthelp{grid-column:1/-1;font-size:12px;color:var(--mute);line-height:1.4}
+.ypfl{animation:ypfl .6s}
+@keyframes ypfl{0%{box-shadow:0 0 0 3px var(--acc)}100%{box-shadow:0 0 0 0 transparent}}
 .ypmsg{display:block;color:var(--mute);margin-top:6px}
 .ypmsg:empty{display:none}

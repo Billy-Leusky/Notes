@@ -6868,10 +6868,25 @@ const ypRange = p => fmt(p.a) + (p.b != null ? '–' + fmt(p.b) : '');
 const ypName = p => clean(p.n || '') || 'Passage ' + fmt(p.a);
 // « 1:32 », « 92 », « 1:02:05 », « 1m32 » → secondes (null si illisible)
 function tParse(v) {
+  const lk = tFromLink(v); if (lk != null) return lk;
   const s = String(v == null ? '' : v).trim().replace(',', '.').replace(/m/i, ':').replace(/s$/i, '');
   if (!s) return null;
+  if (/^\d{3,6}$/.test(s)) { const sec = +s.slice(-2), mn = +s.slice(0, -2); return sec < 60 ? mn * 60 + sec : null; } // « 132 » = 1:32
   const ps = s.split(':'); if (ps.length > 3 || ps.some(x => !/^\d+(\.\d+)?$/.test(x))) return null;
   return Math.round(ps.reduce((t, x) => t * 60 + +x, 0) * 10) / 10;
+}
+// Minutage d'un lien YouTube copié (« …?t=92 », « &t=1m32s », « #t=1:32 ») ; null s'il n'y en a pas
+function tFromLink(v) {
+  const m = String(v || '').match(/[?&#](?:t|start)=((?:\d+h)?(?:\d+m)?\d+s?|\d+:\d{2}(?::\d{2})?)/); if (!m) return null;
+  const x = m[1]; if (x.includes(':')) return x.split(':').reduce((t, y) => t * 60 + +y, 0);
+  const g = x.match(/(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?/); return (+(g[1] || 0)) * 3600 + (+(g[2] || 0)) * 60 + (+(g[3] || 0));
+}
+// Saisie à la main : on tape seulement des chiffres, les « : » se placent tout seuls (1 3 2 → 1:32)
+function tMask(inp) {
+  const v = inp.value, lk = tFromLink(v);
+  if (lk != null) { inp.value = fmt(lk); return; }
+  const d = v.replace(/\D/g, '').replace(/^0+(?=\d{3})/, '').slice(0, 6);
+  inp.value = d.length <= 2 ? d : d.slice(0, -2) + ':' + d.slice(-2);
 }
 function ytPassChips(v, ed) {
   const ps = (v.parts || []).slice().sort((x, y) => x.a - y.a);
@@ -6909,7 +6924,7 @@ function ytPassSheet(song, vid, pid, onDone) {
     + '<div class="rhopts ypopts"><button type="button" class="lp ylp">↻ Boucle</button></div>'
     + '<div class="seg speeds ysp">' + [0.5, 0.75, 1].map(v => `<button type="button" data-ysp="${v}">${Math.round(v * 100)} %</button>`).join('') + '</div>'
     + '<div class="chips yplist"></div>'
-    + (ed ? '<div class="ypedit"><input class="fld ypn" placeholder="Nom (ex. Pont – riff guitare)" autocomplete="off" enterkeyhint="done"><div class="yptimes"><label>Début <input class="fld ypa" inputmode="decimal" placeholder="1:32"></label><button type="button" class="yph" data-h="a">Ici</button><label>Fin <input class="fld ypb" inputmode="decimal" placeholder="2:05"></label><button type="button" class="yph" data-h="b">Ici</button></div><button type="button" class="ok ypsave">Enregistrer le passage</button><button type="button" class="alt ypdel hidden">Supprimer ce passage</button></div>' : '')
+    + (ed ? '<div class="ypedit"><input class="fld ypn" placeholder="Nom (ex. Pont – riff guitare)" autocomplete="off" enterkeyhint="done"><div class="yptimes"><div class="ypt"><small>Début</small><div class="yprow"><button type="button" class="ystep" data-f="a" data-st="-1" aria-label="−1 seconde">−</button><input class="fld ypa" inputmode="numeric" placeholder="0:00" autocomplete="off" enterkeyhint="done"><button type="button" class="ystep" data-f="a" data-st="1" aria-label="+1 seconde">+</button></div><button type="button" class="yph" data-h="a"><span class="yhl">⏱ Prendre</span> <b class="ynow">0:00</b></button></div><div class="ypt"><small>Fin</small><div class="yprow"><button type="button" class="ystep" data-f="b" data-st="-1" aria-label="−1 seconde">−</button><input class="fld ypb" inputmode="numeric" placeholder="0:00" autocomplete="off" enterkeyhint="done"><button type="button" class="ystep" data-f="b" data-st="1" aria-label="+1 seconde">+</button></div><button type="button" class="yph" data-h="b"><span class="yhl">⏱ Prendre</span> <b class="ynow">0:00</b></button></div><small class="ypthelp">Touche « Prendre » pendant la lecture : le minutage se copie tout seul. À la main : tape juste les chiffres (1 3 2 = 1:32), ou ajuste avec − / +.</small></div><button type="button" class="ok ypsave">Enregistrer le passage</button><button type="button" class="alt ypdel hidden">Supprimer ce passage</button></div>' : '')
     + '<small class="ypmsg"></small><button type="button" class="alt ypfree">Lecteur sans pub (yout-ube)</button><button class="cancel">Fermer</button>');
   sh.classList.add('ypsh');
   const box = sh.querySelector('.ypf'), msg = sh.querySelector('.ypmsg');
@@ -6939,7 +6954,8 @@ function ytPassSheet(song, vid, pid, onDone) {
     sh.querySelector('.ylp').classList.toggle('on', loop);
     sh.querySelectorAll('[data-ysp]').forEach(x => x.classList.toggle('on', +x.dataset.ysp === rate));
     for (const c of ['.ypnow', '.ypctl', '.ypopts', '.ysp']) sh.querySelector(c).classList.toggle('hidden', free);
-    sh.querySelectorAll('.yph').forEach(x => x.classList.toggle('hidden', free));
+    sh.querySelectorAll('.yph').forEach(x => { x.querySelector('.yhl').textContent = free ? '📋 Coller un lien YouTube' : '⏱ Prendre'; x.querySelector('.ynow').textContent = free ? '' : fmt(now()); });
+    const th = sh.querySelector('.ypthelp'); if (th) th.textContent = free ? 'Lecteur sans pub : l\'app ne voit pas le minutage. Copie le lien de la vidéo « au moment actuel » sur YouTube puis « Coller », ou tape juste les chiffres (1 3 2 = 1:32), ou ajuste avec − / +.' : 'Touche « Prendre » pendant la lecture : le minutage se copie tout seul. À la main : tape juste les chiffres (1 3 2 = 1:32), ou ajuste avec − / +.';
     sh.querySelector('.ypfree').textContent = free ? 'Lecteur avec boucle (YouTube)' : 'Lecteur sans pub (yout-ube)';
   }
   // Lecteur simple (yout-ube) : pas de pub, mais l'app ne peut ni lire le temps ni boucler
@@ -6993,7 +7009,19 @@ function ytPassSheet(song, vid, pid, onDone) {
       pick(b.dataset.yq); return;
     }
     if (b.dataset.ysp) { rate = +b.dataset.ysp; try { ok && player.setPlaybackRate(rate); } catch (er) {} draw(); return; }
-    if (b.dataset.h) { if (!ok) return; sh.querySelector(b.dataset.h === 'a' ? '.ypa' : '.ypb').value = fmt(now()); haptic(); return; }
+    if (b.dataset.h) {
+      const inp = sh.querySelector('.yp' + b.dataset.h);
+      if (!free && !ok) { toast('La vidéo se charge… réessaie dans un instant.'); return; }
+      if (free) { // pas de minutage lisible : on le prend dans un lien copié
+        (navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.reject()).then(tx => {
+          const t = tParse(String(tx || '').trim()); if (t == null) { toast('Rien d\'utilisable dans le presse-papiers : copie le lien YouTube « au moment actuel », ou tape les chiffres.'); return; }
+          inp.value = fmt(t); haptic(); toast('Minutage collé : ' + fmt(t));
+        }).catch(() => { inp.focus(); toast('Colle le lien dans la case (appui long › Coller).'); });
+        return;
+      }
+      inp.value = fmt(now()); haptic(); flash(inp); return;
+    }
+    if (b.dataset.st) return; // − / + : géré à l'appui (maintenir pour aller vite)
     const c = b.classList;
     if (c.contains('ypl')) { try { playing() ? player.pauseVideo() : player.playVideo(); } catch (er) {} setTimeout(draw, 100); }
     else if (c.contains('ym5')) seek(now() - 5);
@@ -7014,6 +7042,25 @@ function ytPassSheet(song, vid, pid, onDone) {
     }
   });
   sh.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.ypedit input')) { e.preventDefault(); e.target.blur(); } });
+  const flash = el => { el.classList.remove('ypfl'); void el.offsetWidth; el.classList.add('ypfl'); };
+  sh.addEventListener('input', e => { if (e.target.matches('.ypa,.ypb')) tMask(e.target); });
+  // Aperçu : après un réglage, la vidéo part du début du passage (ou juste avant la fin)
+  let pvT = 0;
+  const preview = f => { clearTimeout(pvT); pvT = setTimeout(() => {
+    if (!ok) return; const a = tParse(sh.querySelector('.ypa').value), bb = tParse(sh.querySelector('.ypb').value);
+    const t = f === 'b' && bb != null ? Math.max(a || 0, bb - 3) : a; if (t == null) return;
+    seek(t); try { player.playVideo(); } catch (er) {}
+  }, 450); };
+  sh.addEventListener('change', e => { if (e.target.matches('.ypa,.ypb')) preview(e.target.matches('.ypa') ? 'a' : 'b'); });
+  sh.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.ystep'); if (!b) return; e.preventDefault();
+    const inp = sh.querySelector('.yp' + b.dataset.f), st = +b.dataset.st;
+    const step = () => { const base = tParse(inp.value) ?? (b.dataset.f === 'b' ? tParse(sh.querySelector('.ypa').value) || 0 : Math.floor(now())); inp.value = fmt(Math.max(0, Math.round(base) + st)); };
+    step(); haptic();
+    let rep = setTimeout(function r() { step(); rep = setTimeout(r, 90); }, 420);
+    const up = () => { clearTimeout(rep); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); preview(b.dataset.f); };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
   fillEdit(); drawList(); draw();
   const p0 = selP(), t0 = p0 ? p0.a : 0;
   if (pref('ypFree', '0') === '1') goFree(t0); else goApi(t0);
@@ -8380,6 +8427,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [159, 'Passages YouTube plus simples : « ⏱ Prendre » copie tout seul le minutage de la vidéo en cours (début ou fin). À la main, tape juste les chiffres (1 3 2 = 1:32) ou ajuste avec − / + (maintenir pour aller vite) : la vidéo part du point réglé pour vérifier. En lecteur sans pub, « Coller » reprend le minutage d’un lien YouTube copié.'],
   [158, 'Passages YouTube : sur une vidéo d’un chant, crée des passages (ex. « Pont – riff guitare » de 1:32 à 2:05) avec « Ici » pendant la lecture ou en tapant les temps. Un toucher et la vidéo part au bon moment, en boucle, même au ralenti. Ils restent dans la fiche du chant et apparaissent en mode Répétition, pour toute l’équipe.'],
   [157, 'Révision complète de l’app : synchronisation plus rapide (les audios manquants ne sont plus cherchés en double), et la fenêtre d’une répétition se met à jour toute seule quand un chant ou une note arrive d’un autre appareil.'],
   [156, 'Vidéos entre tes appareils : sur une vidéo « Sur ton iPad », touche « Faire venir sur cet appareil ». Elle est copiée dès que l’app est ouverte sur l’autre appareil, puis effacée du cloud.'],
