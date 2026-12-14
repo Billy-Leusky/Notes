@@ -2033,3 +2033,11 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .sheet .stlay .chk{margin:8px 0 0;font-size:15px}
 .sheet .stlay .chk input{accent-color:var(--acc)}
 .stcptools>*{flex:none}.stcptools .seg.small button{min-width:34px}
+/* Icône « filmer » : [● REC] */
+.recico{display:inline-flex;align-items:center;gap:.25em;position:relative;padding:0 .5em;font-weight:900;font-size:.8em;letter-spacing:.03em;line-height:1.55;vertical-align:middle;font-family:system-ui,-apple-system,sans-serif}
+.recico::before,.recico::after{content:'';position:absolute;top:0;bottom:0;width:.32em;border:.16em solid currentColor}
+.recico::before{left:0;border-right:0}
+.recico::after{right:0;border-left:0}
+.recico i{width:.78em;height:.78em;border-radius:50%;background:#e3261c;flex:none}
+#st-vid .recico{font-size:12px}
+.vth .recico{font-size:11px;color:#fff}

@@ -4894,7 +4894,7 @@ async function renderVids(host, parentId) {
   const sig = list.map(r => r.id + r.title + (local.has(r.id) ? 1 : 0) + (r.want && r.want[myDev] ? 'w' : '') + (r.xfer && r.xfer.ok ? 'x' : '')).join('/');
   if (host.__sig === sig) return; host.__sig = sig;
   html(host, list.map(r => { const v = local.get(r.id), mine = !r.owner || (user && r.owner === user.id);
-    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '🎬'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) + (r.from ? ' · de ' + esc(r.fromName || 'un membre') : '') : 'Sur ' + devWhere(r) + (user && r.owner === user.id && r.want && r.want[myDev] ? (r.xfer && r.xfer.ok ? ' · arrive…' : ' · demandée ⏳') : user && r.owner === user.id ? ' · toucher pour la faire venir' : ' (pas envoyée dans le cloud)')}</small></span></button>`; }).join('') + (local.size ? '<button type="button" class="vallk">Toutes mes vidéos ›</button>' : ''));
+    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '<span class="recico" aria-hidden="true"><i></i>REC</span>'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) + (r.from ? ' · de ' + esc(r.fromName || 'un membre') : '') : 'Sur ' + devWhere(r) + (user && r.owner === user.id && r.want && r.want[myDev] ? (r.xfer && r.xfer.ok ? ' · arrive…' : ' · demandée ⏳') : user && r.owner === user.id ? ' · toucher pour la faire venir' : ' (pas envoyée dans le cloud)')}</small></span></button>`; }).join('') + (local.size ? '<button type="button" class="vallk">Toutes mes vidéos ›</button>' : ''));
 }
 document.addEventListener('click', e => { const b = e.target.closest('.vidc'); if (b) vidSheet(b.dataset.vid); else if (e.target.closest('.vallk')) myVidsSheet(); });
 async function vidSheet(id) {
@@ -4973,9 +4973,9 @@ async function freeSpaceTxt() { try { const e = await navigator.storage.estimate
 async function vidStart(parentId, team, title) {
   if (rec || vrec) { toast('Un enregistrement est déjà en cours.'); return; }
   const free = await freeSpaceTxt();
-  const sh = sheet(`<p>🎬 Vidéo</p><small class="calsum">Gardée sur cet appareil seulement (pas dans le cloud).${free ? ' Place libre pour l\'app : ≈ ' + mo(free) + '.' : ''}</small>
+  const sh = sheet(`<p><span class="recico" aria-hidden="true"><i></i>REC</span> Vidéo</p><small class="calsum">Gardée sur cet appareil seulement (pas dans le cloud).${free ? ' Place libre pour l\'app : ≈ ' + mo(free) + '.' : ''}</small>
     <button class="ok vcam">📷 Caméra ${/iPad/.test(devName()) ? 'de l\'iPad' : 'du téléphone'}<small>meilleure qualité · ≈ 60 à 100 Mo par minute</small></button>
-    <button class="alt vapp">🎬 Filmer dans l'app<small>léger (720p) · ≈ 9 Mo par minute · 20 min ≈ 180 Mo</small></button>
+    <button class="alt vapp"><span class="recico" aria-hidden="true"><i></i>REC</span> Filmer dans l'app<small>léger (720p) · ≈ 9 Mo par minute · 20 min ≈ 180 Mo</small></button>
     <button class="alt vimp">Importer une vidéo déjà filmée</button><button class="cancel">Annuler</button>`);
   sh.classList.add('vstartsh');
   const pick = capture => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'video/*'; if (capture) i.setAttribute('capture', 'environment');
@@ -6484,7 +6484,7 @@ drawAblBtn();
 // un élément masqué se réaffiche d'un geste). « cp » (paroles/accords) et « abl » (Ableton)
 // réutilisent leurs réglages existants ; les autres sont dans la liste stHide.
 const STAGE_EL = [
-  ['Barre du haut', [['set', 'Nom du set et n° du chant', '.stset>*'], ['prog', 'Barre de progression', '#st-prog'], ['timer', 'Minuteur', '#st-timer'], ['cpbtn', 'Bouton « Accords »', '#st-cpbtn'], ['metro', 'Bouton métronome', '#st-metro'], ['tune', 'Accordeur 🎚', '#st-tune'], ['vid', 'Filmer une vidéo 🎬', '#st-vid'], ['abl', 'Ableton (je gère les séquences)'], ['team', 'Diriger / Suivre (équipe)', '#st-lead,#st-follow,#st-leader']]],
+  ['Barre du haut', [['set', 'Nom du set et n° du chant', '.stset>*'], ['prog', 'Barre de progression', '#st-prog'], ['timer', 'Minuteur', '#st-timer'], ['cpbtn', 'Bouton « Accords »', '#st-cpbtn'], ['metro', 'Bouton métronome', '#st-metro'], ['tune', 'Accordeur 🎚', '#st-tune'], ['vid', 'Filmer une vidéo (REC)', '#st-vid'], ['abl', 'Ableton (je gère les séquences)'], ['team', 'Diriger / Suivre (équipe)', '#st-lead,#st-follow,#st-leader']]],
   ['Le chant', [['title', 'Titre', '#st-title'], ['key', 'Tonalité', '#st-key'], ['orig', 'Version, ton d\'origine, mon instrument', '#st-orig'], ['meta', 'Tempo, mesure, style, séquence', '#st-meta'], ['beat', 'Pulsation du métronome', '#st-beat'], ['pills', 'Structure (C1, R…)', '#st-pills'], ['degs', 'Grilles en degrés', '#st-degs'], ['my', 'Ma ligne d\'arrangement', '#st-arr .stmy'], ['curve', 'Courbe d\'intensité', '#st-arr .stcurve'], ['lead', 'Lead (qui chante)', '#st-lead-name'], ['note', 'Note du set', '#st-note'], ['pnote', 'Mes notes perso', '#st-pnote']]],
   ['Paroles et accords', [['cp', 'Afficher les paroles / accords'], ['cptools', 'Outils (mode, taille, défilement)', '#st-cptools']]],
   ['Bas de l\'écran', [['cues', 'Repères du leader', '#st-cues'], ['next', 'Chant suivant (les flèches restent)', '#st-next']]]];
@@ -8502,6 +8502,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [169, 'Nouvelle icône pour filmer : [● REC] sur les boutons Vidéo et en mode scène.'],
   [168, 'Mode scène à ta façon : Paramètres › Mode scène (ou touche le nom du set en scène) pour afficher ou masquer chaque élément — paroles, tonalité, structure, minuteur, boutons… Modèles « Tout », « Chant », « Essentiel ». Chacun compose son écran.'],
   [167, 'App épurée : les actions rares sont rangées derrière « ⋯ » (paroles, enregistrements), « Plus de réglages » regroupe icône, son, raccourci et micro, la fiche séquence n’apparaît que pour qui gère Ableton, et les sets sont plus lisibles. Aucune fonction retirée.'],
   [166, 'Mode scène : bouton 🎬 pour filmer le chant affiché (caméra, filmer dans l’app ou importer) ; la vidéo est rangée avec ce chant du set. Le bouton « Ableton » n’apparaît plus que pour la personne qui gère Ableton (Réglages › Affichage › « Je gère Ableton »).'],
