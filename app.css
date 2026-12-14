@@ -1997,3 +1997,16 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .ypblk p{margin:0;font-weight:600}
 .ypblk a{color:#fff;background:#c00;padding:9px 14px;border-radius:20px;text-decoration:none;font-weight:600}
 .ypblk small{color:#bbb;font-size:12px}
+/* Chrono des passages (lecteur yout-ube) */
+.ychr{display:flex;align-items:center;gap:10px;margin:2px 0 6px;padding:8px 10px;border-radius:14px;background:var(--fill2)}
+.sheet .ychr .ychp{flex:none;width:44px;height:44px;margin:0;padding:0;border-radius:22px;display:grid;place-items:center;background:var(--card)}
+.ychr .ychp svg{width:22px;height:22px;fill:var(--ink)}
+.ychd{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.15}
+.ycht{font-size:24px;font-variant-numeric:tabular-nums}
+.ychst{font-size:12px;color:var(--mute)}
+.ychr.run .ycht{color:var(--acc)}
+.ychr.armed .ychst{color:var(--acc)}
+.sheet .ychr .ylaunch{flex:none;width:auto;height:44px;margin:0;padding:0 12px;font-size:14px;background:var(--acc);color:#fff;border-radius:22px}
+.sheet .ypt .ytest{height:34px;margin:0;font-size:13px;font-weight:600;background:none;color:var(--acc);border:1px solid var(--line)}
+.sheet .ypaste{grid-column:1/-1;height:38px;margin:0;font-size:14px;background:none;color:var(--acc);border:1px dashed var(--line)}
+.ypsh .ytframe.web{height:min(34vh,300px)}
