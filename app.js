@@ -2339,7 +2339,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
-    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="vids"><b>Mes vidéos</b><small>Toutes les vidéos gardées sur cet appareil</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
+    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="stage"><b>Mode scène</b><small>Composer mon écran : paroles, tonalité, structure, boutons…</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="vids"><b>Mes vidéos</b><small>Toutes les vidéos gardées sur cet appareil</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
   // Épuré : la notation et les rubriques d'abord ; icône, enregistrement, raccourci et micro dans « Plus de réglages »
   { const top = s.firstChild, nav = top.querySelector(':scope > .setnav'), nseg = top.querySelector('[data-n]').parentNode, nlab = nseg.previousElementSibling;
     const det = document.createElement('details'); det.className = 'setmore';
@@ -2375,7 +2375,7 @@ function cloudSheet() {
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
-    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, tuner: tunerSheet, notif: notifSheet, vids: myVidsSheet })[b.dataset.nav](); return; }
+    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, tuner: tunerSheet, notif: notifSheet, stage: stageLayoutSheet, vids: myVidsSheet })[b.dataset.nav](); return; }
     if (b.classList.contains('forgot')) { forgotPassword(s.querySelector('.em').value.trim()); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
@@ -6479,6 +6479,44 @@ $('#st-midi').onclick = () => midiSheet();
 function ablMe() { return midiOk() && pref('ablMe', pref('midiOn', '') === '1' ? '1' : '0') === '1'; }
 const drawAblBtn = () => $('#st-midi').classList.toggle('hidden', !ablMe());
 drawAblBtn();
+// ---------- Composer son écran de mode scène ----------
+// Chaque personne choisit, sur son appareil, ce que montre le mode scène (rien n'est supprimé :
+// un élément masqué se réaffiche d'un geste). « cp » (paroles/accords) et « abl » (Ableton)
+// réutilisent leurs réglages existants ; les autres sont dans la liste stHide.
+const STAGE_EL = [
+  ['Barre du haut', [['set', 'Nom du set et n° du chant', '.stset>*'], ['prog', 'Barre de progression', '#st-prog'], ['timer', 'Minuteur', '#st-timer'], ['cpbtn', 'Bouton « Accords »', '#st-cpbtn'], ['metro', 'Bouton métronome', '#st-metro'], ['tune', 'Accordeur 🎚', '#st-tune'], ['vid', 'Filmer une vidéo 🎬', '#st-vid'], ['abl', 'Ableton (je gère les séquences)'], ['team', 'Diriger / Suivre (équipe)', '#st-lead,#st-follow,#st-leader']]],
+  ['Le chant', [['title', 'Titre', '#st-title'], ['key', 'Tonalité', '#st-key'], ['orig', 'Version, ton d\'origine, mon instrument', '#st-orig'], ['meta', 'Tempo, mesure, style, séquence', '#st-meta'], ['beat', 'Pulsation du métronome', '#st-beat'], ['pills', 'Structure (C1, R…)', '#st-pills'], ['degs', 'Grilles en degrés', '#st-degs'], ['my', 'Ma ligne d\'arrangement', '#st-arr .stmy'], ['curve', 'Courbe d\'intensité', '#st-arr .stcurve'], ['lead', 'Lead (qui chante)', '#st-lead-name'], ['note', 'Note du set', '#st-note'], ['pnote', 'Mes notes perso', '#st-pnote']]],
+  ['Paroles et accords', [['cp', 'Afficher les paroles / accords'], ['cptools', 'Outils (mode, taille, défilement)', '#st-cptools']]],
+  ['Bas de l\'écran', [['cues', 'Repères du leader', '#st-cues'], ['next', 'Chant suivant (les flèches restent)', '#st-next']]]];
+const STAGE_PRESETS = { all: [], singer: ['degs', 'beat', 'metro', 'tune', 'curve', 'meta', 'orig'], min: ['prog', 'timer', 'metro', 'tune', 'vid', 'orig', 'meta', 'beat', 'degs', 'my', 'curve', 'lead', 'cptools'] };
+function stHide() { try { return new Set(JSON.parse(pref('stHide', '[]'))); } catch (e) { return new Set(); } }
+(() => { const st = document.createElement('style'); st.textContent = STAGE_EL.flatMap(g => g[1]).filter(e => e[2]).map(([k, , sel]) => sel.split(',').map(s => `#stage.h-${k} ${s}`).join(',') + '{display:none!important}').join('\n'); document.head.append(st); })();
+function applyStageLayout() {
+  const h = stHide(), el = $('#stage');
+  for (const g of STAGE_EL) for (const [k, , sel] of g[1]) if (sel) el.classList.toggle('h-' + k, h.has(k));
+}
+applyStageLayout();
+const stShown = k => k === 'cp' ? pref('stageCp', '1') === '1' : k === 'abl' ? ablMe() : !stHide().has(k);
+function stageLayoutSheet() {
+  const sh = sheet(`<p>Mon écran de scène</p><small class="rqh">Choisis ce que tu vois en mode scène. Réglage personnel, sur cet appareil : chacun compose le sien. Rien n'est supprimé.</small>
+    <small>Partir d'un modèle</small><div class="seg stpre"><button data-pre="all">Tout</button><button data-pre="singer">Chant</button><button data-pre="min">Essentiel</button></div>
+    ${STAGE_EL.map(([g, els]) => `<small>${esc(g)}</small><div class="stlay">${els.filter(([k]) => k !== 'abl' || midiOk()).map(([k, l]) => `<label class="chk"><input type="checkbox" data-sl="${k}"> ${esc(l)}</label>`).join('')}</div>`).join('')}
+    <button class="cancel">OK</button>`);
+  const mark = () => sh.querySelectorAll('[data-sl]').forEach(c => { c.checked = stShown(c.dataset.sl); });
+  const refresh = () => { applyStageLayout(); drawAblBtn(); mark(); if (curView() === 'stage') render(); };
+  mark();
+  sh.addEventListener('change', e => {
+    const k = e.target.dataset && e.target.dataset.sl; if (!k) return;
+    if (k === 'cp') setPref('stageCp', e.target.checked ? '1' : '0');
+    else if (k === 'abl') setPref('ablMe', e.target.checked ? '1' : '0');
+    else { const h = stHide(); e.target.checked ? h.delete(k) : h.add(k); setPref('stHide', JSON.stringify([...h])); }
+    haptic(); refresh();
+  });
+  sh.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { setPref('stHide', JSON.stringify(STAGE_PRESETS[b.dataset.pre])); setPref('stageCp', '1'); haptic(); refresh(); });
+  return sh;
+}
+$('#stage .stset').addEventListener('click', () => stageLayoutSheet());
+
 
 // ---------- Pense-bête de répétition (privé) ----------
 // Un par set : chants « à retravailler » avec une note, notes générales, enregistrements du jour.
@@ -8321,12 +8359,9 @@ function displaySheet() {
     <small>Verset du jour (onglet Sets)</small><div class="seg dvs"><button data-vs="1">Afficher</button><button data-vs="0">Masquer</button></div>
     <small>Taille du texte</small><div class="seg dts">${[[0.9, 'Petite'], [1, 'Normale'], [1.12, 'Grande'], [1.25, 'Très grande']].map(([v, l]) => `<button data-ts="${v}">${l}</button>`).join('')}</div>
     <small>Garder l'écran allumé</small><div class="seg daw"><button data-aw="stage">Mode scène</button><button data-aw="work">+ répétition et notes</button><button data-aw="always">Toujours</button></div><small class="rqh">L'écran ne se met pas en veille pendant que tu joues.</small>
-    ${midiOk() ? '<small>Ableton (mode scène)</small><div class="seg dab"><button data-ab="1">Je gère Ableton</button><button data-ab="0">Masquer le bouton</button></div><small class="rqh">Le bouton « Ableton » du mode scène n\'apparaît que pour la personne qui gère Ableton, sur cet appareil.</small>' : ''}
     <button type="button" class="alt dtp">🎷 Mon instrument : <b></b><small>Sax, trompette, clarinette : accords écrits pour ton instrument</small></button><button class="cancel">OK</button>`);
   const markT = () => { sh.querySelector('.dtp b').textContent = instTr() ? 'en ' + instTr()[0] : 'son réel (Ut)'; };
   markT(); sh.querySelector('.dtp').onclick = () => transpSheet(markT);
-  const markAb = () => sh.querySelectorAll('[data-ab]').forEach(b => b.classList.toggle('on', (b.dataset.ab === '1') === ablMe()));
-  markAb(); sh.querySelectorAll('[data-ab]').forEach(b => b.onclick = () => { setPref('ablMe', b.dataset.ab); drawAblBtn(); markAb(); haptic(); });
   const mark = () => { sh.querySelectorAll('[data-th]').forEach(b => b.classList.toggle('on', b.dataset.th === pref('theme', ''))); sh.querySelectorAll('[data-ts]').forEach(b => b.classList.toggle('on', +b.dataset.ts === +pref('textSize', '1'))); sh.querySelectorAll('[data-aw]').forEach(b => b.classList.toggle('on', b.dataset.aw === pref('awake', 'stage'))); };
   mark();
   const markX = () => sh.querySelectorAll('[data-xm]').forEach(b => b.classList.toggle('on', b.dataset.xm === pref('xmas', 'auto')));
@@ -8407,9 +8442,13 @@ async function importBackup(f) {
   ask2.querySelector('.go').onclick = async () => {
     ask2.remove(); const map = {}; let ns = 0, nset = 0, nn = 0;
     const strip = o => { const x = { ...o }; for (const k of ['id', 'team', '_ts', 'ver', 'dirty', 'seq', 'base', 'uid', '_by', 'deleted', 'shareToken']) delete x[k]; return x; };
+    // une restauration n'entre pas dans « Annuler » (sinon une bulle « Création (chant) » s'affichait)
+    undoing = true;
+    try {
     for (const s of d.songs) { if (s.deleted) continue; const h = have.get(key(s)); if (h) { map[s.id] = h.id; continue; } const c = create('song', strip(s), null); map[s.id] = c.id; ns++; }
     for (const st of d.sets || []) { if (st.deleted) continue; const c = create('set', strip(st), null); map[st.id] = c.id; nset++; }
     for (const it of d.items || []) { if (it.deleted || !map[it.setId] || !map[it.songId]) continue; create('item', { ...strip(it), setId: map[it.setId], songId: map[it.songId] }, null); }
+    } finally { undoing = false; }
     for (const n of d.notes || []) { const id = uid(); await put('notes', { ...strip(n), id, team: null, _ts: {}, ver: 0, dirty: true, seq: 1, edited: n.edited || Date.now() }); nn++; }
     await flush(); refreshUI(true); pushSoon(300);
     toast('Restauré : ' + ns + ' chant' + (ns > 1 ? 's' : '') + ', ' + nset + ' set' + (nset > 1 ? 's' : '') + ', ' + nn + ' note' + (nn > 1 ? 's' : ''));
@@ -8463,6 +8502,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [168, 'Mode scène à ta façon : Paramètres › Mode scène (ou touche le nom du set en scène) pour afficher ou masquer chaque élément — paroles, tonalité, structure, minuteur, boutons… Modèles « Tout », « Chant », « Essentiel ». Chacun compose son écran.'],
   [167, 'App épurée : les actions rares sont rangées derrière « ⋯ » (paroles, enregistrements), « Plus de réglages » regroupe icône, son, raccourci et micro, la fiche séquence n’apparaît que pour qui gère Ableton, et les sets sont plus lisibles. Aucune fonction retirée.'],
   [166, 'Mode scène : bouton 🎬 pour filmer le chant affiché (caméra, filmer dans l’app ou importer) ; la vidéo est rangée avec ce chant du set. Le bouton « Ableton » n’apparaît plus que pour la personne qui gère Ableton (Réglages › Affichage › « Je gère Ableton »).'],
   [165, 'Passages YouTube : le chrono est retiré. Retour aux deux lecteurs : YouTube (« ⏱ Prendre », boucle, vitesse ; pub possible) et « Lecteur sans pub (yout-ube) » (un toucher sur un passage y va directement). L’app retient ton dernier choix.'],

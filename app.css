@@ -2026,3 +2026,10 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 /* Liste des chants : structure sur une seule ligne (le détail reste dans la fiche) */
 .songc .pills{flex-wrap:nowrap;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
 .songc .pills>*{flex:none}
+/* Mode scène : écran composable */
+.stset{cursor:pointer}
+#st-pos::after{content:' · ⚙';opacity:.7}
+.sheet .stlay{display:flex;flex-direction:column;background:var(--card,#f2f2f2);border-radius:14px;padding:2px 12px 10px;margin-top:4px}
+.sheet .stlay .chk{margin:8px 0 0;font-size:15px}
+.sheet .stlay .chk input{accent-color:var(--acc)}
+.stcptools>*{flex:none}.stcptools .seg.small button{min-width:34px}
