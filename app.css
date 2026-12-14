@@ -1708,27 +1708,6 @@ body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-sele
 .dsync{font-size:14px;margin:2px 0 8px;color:var(--ink)}.dsync .warn{color:#e5484d}
 .ibres .ibh{display:block;margin:8px 0 4px;color:var(--mute)}.ibres .ibback{color:var(--acc)!important;font-weight:600}
 /* Accordeur */
-.tunsheet .tunopts{gap:8px;margin-bottom:6px}
-.tunsheet .tunopts select{flex:1;min-width:0;height:42px;font-size:14px}
-.tuner{text-align:center;padding:6px 0 2px;--okc:#1f9a55}
-@media(prefers-color-scheme:dark){.tuner{--okc:#3ccf7d}}
-.tuner .tstr{font-size:14px;font-weight:600;color:var(--mute);min-height:20px}
-.tuner .tnote{font:800 clamp(56px,18vw,84px)/1 var(--disp);color:var(--ink)}
-.tuner .thz{color:var(--mute);font-size:13px;margin:6px 0 10px;font-variant-numeric:tabular-nums}
-.tuner .tmeter{position:relative;height:34px;background:var(--fill);border-radius:10px;overflow:hidden}
-.tuner .tzone{position:absolute;top:0;bottom:0;left:47%;width:6%;background:var(--okc);opacity:.22}
-.tuner .tmeter::before{content:"";position:absolute;left:50%;top:4px;bottom:4px;width:2px;background:var(--mute)}
-.tuner .tneedle{position:absolute;top:2px;bottom:2px;width:6px;margin-left:-3px;border-radius:3px;background:var(--acc);left:50%}
-.tuner .tscale{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:3px}
-.tuner .tstrobe{height:20px;margin-top:8px;border-radius:8px;background:repeating-linear-gradient(90deg,var(--ink) 0 10px,transparent 10px 20px);opacity:.16}
-.tuner .tdir{font-weight:800;font-size:17px;margin-top:8px;min-height:26px}
-.tuner.ok .tnote,.tuner.ok .tdir{color:var(--okc)}.tuner.ok .tneedle{background:var(--okc)}
-.tuner.ok .tstrobe{background-image:repeating-linear-gradient(90deg,var(--okc) 0 10px,transparent 10px 20px);opacity:.5}
-.tuner.idle .tnote,.tuner.idle .tneedle,.tuner.idle .tdir{opacity:.35}
-.tunsheet .tstrings{display:flex;gap:6px;justify-content:center;margin:10px 0 4px;flex-wrap:wrap}
-.tunsheet .tstrings span{min-width:44px;padding:6px 8px;border-radius:10px;background:var(--fill2);font-weight:700;font-size:14px}
-.tunsheet .tstrings span.tgt{background:var(--acc);color:#fff}
-.tunsheet .tmic{margin-top:10px}
 /* Repères dans un audio */
 .rec .tr .tk{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--acc);border-radius:1px;opacity:.85;pointer-events:none}
 .rec .tr{position:relative}
@@ -1766,7 +1745,6 @@ body.recdragging,body.recdragging *{-webkit-user-select:none!important;user-sele
 .resume .rsx svg{width:16px;height:16px}
 .sheet .mkrow button{display:inline-flex;align-items:center;gap:4px;width:auto;height:auto;margin:0;min-height:36px;padding:4px 12px;border-radius:18px;font-size:14px}
 .sheet .rhtools button{display:inline-flex;align-items:center;width:auto;height:auto;margin:0;min-height:34px;padding:4px 12px;border-radius:17px;font-size:13.5px}
-.tunsheet .tmic{margin-top:12px}.tunsheet .rqh{display:block;margin-top:8px}
 .sheet .recapcard{height:auto}
 /* Ableton (MIDI) */
 .midish .mbody.off{opacity:.45;pointer-events:none}
@@ -2043,3 +2021,80 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .vth .recico{font-size:11px;color:#fff}
 .ib.recib{width:auto;padding:0 6px;font-size:15px;color:var(--ink)}
 .stnext #st-vid{width:auto;padding:0 9px;font-size:15px;color:#f5f5f5}
+/* ---------- Accordeur (cadran + tête de manche) ---------- */
+.tunsheet>div{background:#121419;color:#eef0f4;--tacc:#2f8cf0;--okc:#3ccf7d}
+.tunsheet .cancel{color:#9fb3c8;background:#1d2129}
+.tuntop{display:flex;align-items:center;gap:10px;justify-content:center;margin-bottom:6px}
+.tuntop .tinst{display:flex;align-items:center;gap:10px;background:var(--tacc);color:#fff;border-radius:30px;padding:8px 16px 8px 22px;text-align:left;max-width:78%}
+.tuntop .tinst span{display:flex;flex-direction:column;min-width:0}
+.tuntop .tinst b{font-size:19px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tuntop .tinst small{font-size:13px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tuntop .tinst i{font-style:normal;font-size:24px;opacity:.9}
+.tuntop .tauto{width:44px;height:44px;border-radius:50%;font-size:20px;background:#1d2129;filter:grayscale(1);opacity:.6}
+.tuntop .tauto.on{filter:none;opacity:1;background:#1a2a40}
+.tuner{text-align:center;padding:4px 0 0}
+.tuner .tnote{font:700 34px/1 system-ui,-apple-system,sans-serif;margin-top:6px}
+.tuner .tnote sub{font-size:.5em;vertical-align:-.15em;margin-left:1px}
+.tuner .ttgt{font-size:15px;color:#c9d1db;margin-top:4px;font-variant-numeric:tabular-nums}
+.tuner .tgauge{display:block;width:100%;max-width:380px;margin:0 auto -6px}
+.tgauge .tarc{fill:none;stroke:#2a2f38;stroke-width:12;stroke-linecap:round}
+.tgauge .tok{fill:none;stroke:var(--okc);stroke-width:12;opacity:.55}
+.tgauge .ttk{stroke:#5c6573;stroke-width:1.5}.tgauge .ttk.big{stroke:#8d97a5;stroke-width:2}
+.tgauge text{fill:#8d97a5;font-size:12px;text-anchor:middle;font-family:system-ui,sans-serif}
+.tgauge .twedge{fill:var(--tacc);opacity:.28}
+.tgauge .tneedle{stroke:#e9edf2;stroke-width:4;stroke-linecap:round;transition:transform .05s linear}
+.tgauge .thub{fill:#e9edf2}
+.tuner .thz{font:700 30px/1.2 system-ui,-apple-system,sans-serif;margin-top:8px;font-variant-numeric:tabular-nums}
+.tuner .tdir{font-size:17px;font-weight:600;min-height:24px;margin-top:2px;color:#dfe4ea}
+.tuner.ok .tneedle,.tuner.ok .thub{stroke:var(--okc);fill:var(--okc)}.tuner.ok .twedge{fill:var(--okc)}
+.tuner.ok .tdir,.tuner.ok .tnote{color:var(--okc)}
+.tuner.ok .tok{opacity:1}
+.tuner.idle .tneedle,.tuner.idle .thz{opacity:.35}.tuner.idle .twedge{opacity:0}
+.thead{margin-top:6px}
+.thwrap{position:relative;width:100%;max-width:380px;margin:0 auto;aspect-ratio:200/290;max-height:46vh}
+.thwrap .hsvg{position:absolute;inset:0;width:100%;height:100%}
+.hsvg .hbody{fill:#9c7560;stroke:#d9ab95;stroke-width:4;stroke-linejoin:round}
+.hsvg .hneck{fill:#7a5644}.hsvg .hnut{fill:#ececec}
+.hsvg .hpeg{fill:#5b5f66}.hsvg .hpeg.on{fill:var(--tacc)}
+.hsvg .hstr{stroke:#efe9e4;stroke-width:1.6}.hsvg .hstr.on{stroke:var(--tacc);stroke-width:2.4}
+.hsvg .hpost{fill:#dde6e8;stroke:rgba(255,255,255,.35);stroke-width:5}
+.thwrap .tsb{position:absolute;width:62px;height:62px;margin-top:-31px;border-radius:50%;border:1.5px solid #3a404a;background:transparent;color:#eef0f4;font:600 19px/1 system-ui,-apple-system,sans-serif}
+.thwrap .tsb sub{font-size:.6em;vertical-align:-.2em}
+.thwrap .tsb.l{left:0}.thwrap .tsb.r{right:0}
+.thwrap .tsb.on{background:var(--tacc);border-color:var(--tacc);color:#fff}
+.thwrap .tsb.lock{box-shadow:0 0 0 3px #121419,0 0 0 5px var(--tacc)}
+.tunsheet.chrom .thead{display:none}
+.tbtns{display:flex;gap:8px;margin-top:10px}
+.tbtns .tmic{flex:1;margin:0}.tbtns .tplay{width:56px;margin:0;background:#1d2129;color:#fff}
+.tpick{background:#1b1f27;border-radius:16px;padding:10px 12px 12px;margin-top:10px}
+.tpick small{display:block;color:#9fb3c8;margin:6px 2px 4px}
+.tpick .tpi{display:flex;flex-wrap:wrap;gap:6px}
+.tpick .tpi button{padding:8px 12px;border-radius:12px;background:#262b35;color:#eef0f4;font-size:14px;font-weight:600;text-align:left}
+.tpick .tpi button em{display:block;font-style:normal;font-weight:400;font-size:11px;opacity:.75}
+.tpick .tpi button.on{background:var(--tacc)}
+.tpick .tpref{display:flex;align-items:center;gap:12px}
+.tpick .tpref button{width:40px;height:36px;border-radius:10px;background:#262b35;color:#fff;font-size:18px}
+.tpick .tpok{margin-top:10px}
+.tunsheet svg.tgauge{width:100%;height:auto;stroke:none;fill:none}
+.tunsheet svg.hsvg{width:100%;height:100%;stroke:none}
+.tunsheet .hsvg rect,.tunsheet .hsvg circle{stroke:none}
+.tunsheet .hsvg .hpost{stroke:rgba(255,255,255,.3);stroke-width:5}
+.tunsheet .hsvg .hfret{stroke:#c9c2ba;stroke-width:1.5}
+.tunsheet .tuntop button{height:auto;margin:0;width:auto;display:flex}
+.tunsheet .tuntop .tauto{width:44px;height:44px;display:grid;place-items:center}
+.tunsheet .tuntop .tinst small{color:rgba(255,255,255,.9);margin:0;font-size:13px}
+.tunsheet .tuntop .tinst b{color:#fff;font-weight:700}
+.tunsheet .thwrap .tsb{display:block;width:62px;height:62px;margin:-31px 0 0;border-radius:50%;font-size:19px}
+.tunsheet .tpick button{width:auto;height:auto;margin:0;display:block}
+.tunsheet .tpick .tpref button{width:40px;height:36px}
+.tunsheet .tpick .tpok{width:100%;height:46px;margin-top:10px}
+.tunsheet .tbtns button{height:50px}
+.tunsheet>div{max-height:100vh;max-height:100dvh;padding-top:16px}
+.tunsheet .tuner .tgauge{max-width:min(330px,40vh)}
+.tunsheet .tuner .thz{font-size:26px;margin-top:4px}
+.tunsheet .tuner .tnote{margin-top:2px}
+.tunsheet .thwrap{max-width:min(360px,58vh);max-height:none}
+.tunsheet .thwrap .tsb{width:54px;height:54px;margin-top:-27px;font-size:17px}
+.tunsheet .tbtns{margin-top:6px}
+.tunsheet .tbtns button,.tunsheet .cancel{height:46px}
+.tunsheet .thwrap{max-width:400px;width:100%;aspect-ratio:auto;height:min(36vh,310px)}

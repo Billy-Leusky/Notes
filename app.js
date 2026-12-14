@@ -2339,7 +2339,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
-    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="stage"><b>Mode scène</b><small>Composer mon écran : paroles, tonalité, structure, boutons…</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="vids"><b>Mes vidéos</b><small>Toutes les vidéos gardées sur cet appareil</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
+    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="stage"><b>Mode scène</b><small>Composer mon écran : paroles, tonalité, structure, boutons…</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basses 4/5/6 cordes, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="vids"><b>Mes vidéos</b><small>Toutes les vidéos gardées sur cet appareil</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
   // Épuré : la notation et les rubriques d'abord ; icône, enregistrement, raccourci et micro dans « Plus de réglages »
   { const top = s.firstChild, nav = top.querySelector(':scope > .setnav'), nseg = top.querySelector('[data-n]').parentNode, nlab = nseg.previousElementSibling;
     const det = document.createElement('details'); det.className = 'setmore';
@@ -8502,6 +8502,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [171, 'Nouvel accordeur : cadran à aiguille, tête de manche avec les cordes de chaque côté, basse 6 cordes, accordages (Drop D, ½ ton, Drop A…), corde verrouillée en la touchant (avec sa note à écouter) et meilleure détection des cordes graves.'],
   [170, 'Le bouton [● REC] pour filmer est maintenant toujours à portée : en haut des pages chant (visible même en faisant défiler) et en bas du mode scène, à côté des flèches.'],
   [169, 'Nouvelle icône pour filmer : [● REC] sur les boutons Vidéo et en mode scène.'],
   [168, 'Mode scène à ta façon : Paramètres › Mode scène (ou touche le nom du set en scène) pour afficher ou masquer chaque élément — paroles, tonalité, structure, minuteur, boutons… Modèles « Tout », « Chant », « Essentiel ». Chacun compose son écran.'],
@@ -8698,7 +8699,7 @@ function helpSheet() {
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
       <li><b>Parties d'un set</b> : « + Partie » sous la liste des chants (Réception, Cérémonie…). Touche l'intitulé pour le renommer, le déplacer ou le retirer ; il reste à sa place quand tu réordonnes les chants.</li>
       <li><b>Rappels</b> : Réglages › Rappels. Une notification la veille à 19h et le jour même (2 h avant) pour les répétitions et les sets. Sur iPhone et iPad, ajoute d'abord l'app à l'écran d'accueil (Partager › Sur l'écran d'accueil).</li>
-      <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basse, ukulélé ou chromatique, La = 440 Hz réglable.</li>
+      <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basses 4, 5 et 6 cordes, ukulélé ou chromatique, plusieurs accordages (Drop D, ½ ton…), La = 440 Hz réglable. Touche une corde pour la verrouiller et entendre sa note.</li>
       <li><b>Répétition</b> : « ⇅ Ordre » pour déplacer les chants en glissant ; « 📝 Pense-bête » pour noter ce qu'il faut retravailler (proposé aussi en fin de répétition, retrouvé sur la page du set).</li>
       <li><b>Ableton Live</b> : sur le Mac des séquences, ouvre l'app dans Chrome, mode scène › « Ableton ». Changer de chant lance la scène dans Ableton, et un clip MIDI dans Ableton fait changer de chant ; touche « Diriger » pour que tous les musiciens suivent (il faut être responsable, ou autorisé dans Membres › fiche du membre). Le guide pas à pas est dans la fenêtre.</li>
       <li><b>Séquences</b> : sur la fiche d'un chant, « 🎛 Fiche séquence » note ce que joue Ableton (clic, pads, décompte, durée, consigne) ; c'est affiché en mode scène. Sur le Mac relié : boutons Lecture / Stop, repères envoyés à Ableton, et la partie en cours s'allume chez tous les musiciens.</li>
@@ -8995,7 +8996,14 @@ $('#rehb').onclick = () => { haptic(); rehSheet(); };
 // Détection de hauteur reprise de l'app « Musique » : méthode de McLeod (NSDF) sur un signal
 // sous-échantillonné, puis affinage sur la fondamentale isolée par un passe-bas. Plage élargie
 // (≈ 30 à 1 200 Hz) pour les basses, guitares, claviers et voix.
-const TUNINGS = [['Chromatique (voix, clavier, vents…)', null], ['Guitare (Mi La Ré Sol Si Mi)', [40, 45, 50, 55, 59, 64]], ['Basse 4 cordes (Mi La Ré Sol)', [28, 33, 38, 43]], ['Basse 5 cordes (Si Mi La Ré Sol)', [23, 28, 33, 38, 43]], ['Ukulélé (Sol Do Mi La)', [67, 60, 64, 69]]];
+// Instruments et accordages (notes MIDI, de la corde la plus grave à la plus aiguë ; ukulélé : ordre des cordes)
+const INSTR = [
+  { id: 'chrom', n: 'Chromatique', t: [] },
+  { id: 'gtr', n: 'Guitare 6 cordes', t: [['Standard', [40, 45, 50, 55, 59, 64]], ['Drop D', [38, 45, 50, 55, 59, 64]], ['½ ton plus bas', [39, 44, 49, 54, 58, 63]], ['Open G', [38, 43, 50, 55, 59, 62]], ['DADGAD', [38, 45, 50, 55, 57, 62]]] },
+  { id: 'b4', n: 'Basse 4 cordes', t: [['Standard', [28, 33, 38, 43]], ['Drop D', [26, 33, 38, 43]], ['½ ton plus bas', [27, 32, 37, 42]]] },
+  { id: 'b5', n: 'Basse 5 cordes', t: [['Standard', [23, 28, 33, 38, 43]], ['Aigu (Mi La Ré Sol Do)', [28, 33, 38, 43, 48]], ['½ ton plus bas', [22, 27, 32, 37, 42]]] },
+  { id: 'b6', n: 'Basse 6 cordes', t: [['Standard', [23, 28, 33, 38, 43, 48]], ['½ ton plus bas', [22, 27, 32, 37, 42, 47]], ['Drop A', [21, 28, 33, 38, 43, 48]]] },
+  { id: 'uke', n: 'Ukulélé', t: [['Standard', [67, 60, 64, 69]], ['Low G', [55, 60, 64, 69]]] }];
 const PCN = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const midiName = m => keyLabel(PCN[((m % 12) + 12) % 12]);
 function pitchDetect(b, sr) {
@@ -9021,43 +9029,78 @@ function pitchDetect(b, sr) {
   return { f: sr / (q[j][0] + (dd ? (A_ - B) / (2 * dd) : 0)), clarity: mx };
 }
 function tunerSheet() {
-  let ti = +pref('tunerMode', '0'); if (!TUNINGS[ti]) ti = 0;
+  // instrument (INSTR) + accordage ; ancien réglage « tunerMode » repris une fois
+  let ii = pref('tunInst', null);
+  if (ii == null) ii = ['chrom', 'gtr', 'b4', 'b5', 'uke'][+pref('tunerMode', '0')] || 'gtr';
+  let inst = INSTR.find(x => x.id === ii) || INSTR[1], tj = Math.min(+pref('tunTun:' + inst.id, '0') || 0, Math.max(0, inst.t.length - 1));
   let A4 = +pref('tunerA4', '440'); if (!(A4 >= 430 && A4 <= 450)) A4 = 440;
-  const sh = sheet(`<p>Accordeur</p><div class="row2 tunopts"><select class="fld tmode">${TUNINGS.map(([n], j) => `<option value="${j}">${esc(n)}</option>`).join('')}</select><select class="fld tref">${Array.from({ length: 21 }, (_, j) => `<option value="${430 + j}">La = ${430 + j} Hz</option>`).join('')}</select></div>
-    <div class="tuner idle"><div class="tstr"></div><div class="tnote">–</div><div class="thz">Touche « Activer le micro », puis joue une note</div>
-    <div class="tmeter"><div class="tzone"></div><div class="tneedle"></div></div><div class="tscale"><span>−50</span><span>−25</span><span>0</span><span>+25</span><span>+50</span></div>
-    <div class="tstrobe" aria-hidden="true"></div><div class="tdir" aria-live="polite"></div></div>
-    <div class="tstrings"></div><button type="button" class="ok tmic">🎤 Activer le micro</button><small class="rqh">Joue la note fort puis laisse-la sonner. Les bandes défilent vers la droite si c'est trop haut, vers la gauche si c'est trop bas, et s'arrêtent quand c'est juste.</small><button class="cancel">Fermer</button>`);
+  const sh = sheet(`<div class="tuntop"><button type="button" class="tinst"><span><b></b><small></small></span><i>›</i></button><button type="button" class="tauto" aria-label="Détection automatique de la corde" title="Détection automatique de la corde">⚡</button></div>
+    <div class="tuner idle"><div class="tnote"><b>–</b><sub></sub></div><div class="ttgt">&nbsp;</div>
+    <svg class="tgauge" viewBox="0 0 320 178" aria-hidden="true"><path class="tarc" d="${tArc(-90, 90, 140)}"/><path class="tok" d="${tArc(-5.4, 5.4, 140)}"/>${tTicks()}<path class="twedge" d=""/><line class="tneedle" x1="160" y1="160" x2="160" y2="28"/><circle class="thub" cx="160" cy="160" r="9"/></svg>
+    <div class="thz">–</div><div class="tdir" aria-live="polite">Touche « Activer le micro », puis joue une note</div></div>
+    <div class="thead"></div>
+    <div class="tbtns"><button type="button" class="ok tmic">🎤 Activer le micro</button><button type="button" class="alt tplay" aria-label="Écouter la note de la corde">🔊</button></div>
+    <div class="tpick hidden"></div><button class="cancel">Fermer</button>`);
   sh.classList.add('tunsheet');
   const $t = q => sh.querySelector(q), el = $t('.tuner');
-  $t('.tmode').value = ti; $t('.tref').value = A4;
   const fq = m => A4 * 2 ** ((m - 69) / 12), dec = v => v.toFixed(1).replace('.', ',');
-  const drawStrings = () => { const st = TUNINGS[ti][1]; html($t('.tstrings'), st ? st.map((m, j) => `<span data-j="${j}">${esc(midiName(m))}</span>`).join('') : ''); };
-  drawStrings();
-  const T = { on: false, ctx: null, an: null, buf: null, stream: null, hist: [], last: 0, hit: 0, prev: 0, note: null, cents: 0, shown: 0, phase: 0, raf: 0 };
-  const reset = msg => { T.hist = []; T.hit = 0; T.note = null; T.cents = T.shown = 0; el.classList.remove('ok'); el.classList.add('idle'); $t('.tnote').textContent = '–'; $t('.tstr').textContent = ''; $t('.tdir').textContent = ''; $t('.thz').textContent = msg; $t('.tneedle').style.left = '50%'; sh.querySelectorAll('.tstrings span').forEach(b => b.classList.remove('tgt')); };
-  $t('.tmode').onchange = e => { ti = +e.target.value; setPref('tunerMode', String(ti)); drawStrings(); reset(T.on ? 'Joue une note' : 'Touche « Activer le micro »'); };
-  $t('.tref').onchange = e => { A4 = +e.target.value; setPref('tunerA4', String(A4)); };
+  const T = { on: false, ctx: null, an: null, buf: null, stream: null, hist: [], last: 0, hit: 0, prev: 0, note: null, cents: 0, shown: 0, raf: 0, lock: null, cur: null, osc: null };
+  const strs = () => inst.t.length ? inst.t[tj][1] : null;
+  const drawTop = () => { $t('.tinst b').textContent = inst.n; $t('.tinst small').textContent = inst.t.length ? inst.t[tj][0] + ' · La ' + A4 + ' Hz' : 'Toutes les notes · La ' + A4 + ' Hz'; $t('.tauto').classList.toggle('on', T.lock == null); $t('.tauto').classList.toggle('hidden', !strs()); $t('.tplay').classList.toggle('hidden', !strs() && T.cur == null); };
+  const drawHead = () => { const st = strs(); html($t('.thead'), st ? headSVG(st, inst.id) : ''); sh.classList.toggle('chrom', !st); markStr(); };
+  const markStr = () => { sh.querySelectorAll('[data-s]').forEach(b => { const j = +b.dataset.s; b.classList.toggle('on', j === T.cur); b.classList.toggle('lock', j === T.lock); }); sh.querySelectorAll('[data-ps]').forEach(x => x.classList.toggle('on', +x.dataset.ps === T.cur)); };
+  const reset = msg => { T.hist = []; T.hit = 0; T.note = null; T.cents = T.shown = 0; if (T.lock == null) T.cur = null; el.classList.remove('ok', 'lo', 'hi'); el.classList.add('idle'); $t('.tnote b').textContent = T.cur != null ? midiName(strs()[T.cur]) : '–'; $t('.tnote sub').textContent = T.cur != null ? octOf(strs()[T.cur]) : ''; $t('.ttgt').innerHTML = T.cur != null ? dec(fq(strs()[T.cur])) : '&nbsp;'; $t('.thz').textContent = '–'; $t('.tdir').textContent = msg; needle(0); markStr(); drawTop(); };
+  const needle = c => { const a = Math.max(-90, Math.min(90, c * 1.8)); $t('.tneedle').setAttribute('transform', `rotate(${a.toFixed(2)} 160 160)`); $t('.twedge').setAttribute('d', Math.abs(a) < 0.5 ? '' : `M160 160 L${tPt(a < 0 ? a : 0, 140)} A140 140 0 0 1 ${tPt(a < 0 ? 0 : a, 140)} Z`); };
+  drawTop(); drawHead();
+  // choix de l'instrument et de l'accordage
+  const drawPick = () => html($t('.tpick'), `<small>Instrument</small><div class="tpi">${INSTR.map(x => `<button type="button" data-in="${x.id}" class="${x === inst ? 'on' : ''}">${esc(x.n)}</button>`).join('')}</div>`
+    + (inst.t.length > 1 ? `<small>Accordage</small><div class="tpi">${inst.t.map((x, j) => `<button type="button" data-tj="${j}" class="${j === tj ? 'on' : ''}">${esc(x[0])}<em>${x[1].map(midiName).join(' ')}</em></button>`).join('')}</div>` : '')
+    + `<small>Référence</small><div class="tpref"><button type="button" data-a4="-1">−</button><b>La = ${A4} Hz</b><button type="button" data-a4="1">+</button></div><button type="button" class="ok tpok">OK</button>`);
+  $t('.tinst').onclick = () => { const p = $t('.tpick'); p.classList.toggle('hidden'); if (!p.classList.contains('hidden')) { drawPick(); p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.in) { inst = INSTR.find(x => x.id === b.dataset.in); tj = Math.min(+pref('tunTun:' + inst.id, '0') || 0, Math.max(0, inst.t.length - 1)); setPref('tunInst', inst.id); T.lock = null; drawHead(); drawPick(); reset(T.on ? 'Joue une note' : 'Touche « Activer le micro »'); haptic(); }
+    else if (b.dataset.tj) { tj = +b.dataset.tj; setPref('tunTun:' + inst.id, String(tj)); T.lock = null; drawHead(); drawPick(); reset(T.on ? 'Joue une corde' : 'Touche « Activer le micro »'); haptic(); }
+    else if (b.dataset.a4) { A4 = Math.max(430, Math.min(450, A4 + +b.dataset.a4)); setPref('tunerA4', String(A4)); drawPick(); drawTop(); }
+    else if (b.classList.contains('tpok')) $t('.tpick').classList.add('hidden');
+    else if (b.dataset.s != null) { const j = +b.dataset.s; T.lock = T.lock === j ? null : j; T.cur = T.lock != null ? j : T.cur; reset(T.lock != null ? 'Corde verrouillée : joue-la (⚡ pour revenir en auto)' : 'Détection automatique'); if (T.lock != null) playRef(strs()[j]); haptic(); }
+    else if (b.classList.contains('tauto')) { T.lock = null; reset('Détection automatique'); haptic(); }
+    else if (b.classList.contains('tplay')) { const st = strs(), m = st && T.cur != null ? st[T.cur] : T.note; if (m != null) playRef(m); else toast('Choisis une corde (touche-la) ou joue une note d\'abord'); }
+  });
+  // note de référence (son doux, 1,8 s), coupée si le micro écoute
+  const playRef = m => {
+    if (T.on) return;
+    try { const AC = window.AudioContext || window.webkitAudioContext, c = T.rctx || (T.rctx = new AC()); if (c.state === 'suspended') c.resume();
+      const o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), t0 = c.currentTime, f = fq(m) * (m < 40 ? 2 : 1);
+      o.type = 'triangle'; o.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f / (m < 40 ? 2 : 1); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.25, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.8);
+      o.connect(g); o2.connect(g); g.connect(c.destination); o.start(t0); o2.start(t0); o.stop(t0 + 1.85); o2.stop(t0 + 1.85);
+    } catch (e) {}
+  };
   const loop = t => {
     if (!T.on) return; T.raf = requestAnimationFrame(loop);
     const dt = Math.min(0.1, (t - (T.prev || t)) / 1000); T.prev = t; const live = T.hit && t - T.hit < 1500;
-    if (live) { T.shown += (T.cents - T.shown) * Math.min(1, dt * 10); const c = Math.max(-50, Math.min(50, T.shown)); $t('.tneedle').style.left = (50 + c) + '%'; if (Math.abs(T.shown) > 1) T.phase += c * dt * 3; $t('.tstrobe').style.backgroundPosition = T.phase.toFixed(1) + 'px 0'; }
+    if (live) { T.shown += (T.cents - T.shown) * Math.min(1, dt * 9); needle(Math.max(-50, Math.min(50, T.shown))); }
     el.classList.toggle('idle', !live);
-    if (t - T.last < 50) return; T.last = t;
+    if (t - T.last < 45) return; T.last = t;
     T.an.getFloatTimeDomainData(T.buf); const r = pitchDetect(T.buf, T.ctx.sampleRate);
-    if (!r || r.f < 28 || r.f > 1200) { if (t - T.hit > 250) T.hist = []; return; }
-    const mf = 69 + 12 * Math.log2(r.f / A4);
+    if (!r || r.f < 27 || r.f > 1200) { if (t - T.hit > 250) T.hist = []; return; }
+    let mf = 69 + 12 * Math.log2(r.f / A4);
+    const st = strs();
+    // cordes graves : le micro du téléphone capte souvent l'octave (harmonique 2) → ramené sur la corde
+    if (st) { const near = x => Math.min(...st.map(m => Math.abs(m - x))); const ref = T.lock != null ? x => Math.abs(st[T.lock] - x) : near;
+      for (const k of [-12, 12, -24]) if (ref(mf) > 1.5 && ref(mf + k) < 1.2) { mf += k; break; } }
     if (T.hist.length && Math.abs(mf - T.hist[T.hist.length - 1]) > 0.7) T.hist = [];
     T.hist.push(mf); if (T.hist.length > 7) T.hist.shift(); if (T.hist.length < 2 && !T.hit) return;
     const md = [...T.hist].sort((a, b) => a - b)[T.hist.length >> 1];
-    const st = TUNINGS[ti][1]; let tgt, label, sub = '';
-    if (st) { let jb = 0; st.forEach((m, j) => { if (Math.abs(m - md) < Math.abs(st[jb] - md)) jb = j; }); tgt = st[jb]; label = midiName(tgt); sub = (st.length - jb) + (st.length - jb === 1 ? 're' : 'e') + ' corde'; sh.querySelectorAll('.tstrings span').forEach((b, j) => b.classList.toggle('tgt', j === jb)); }
-    else { if (T.note == null || Math.abs(md - T.note) > 0.6) T.note = Math.round(md); tgt = T.note; label = midiName(tgt); sub = 'Octave ' + (Math.floor(tgt / 12) - 1); }
+    let tgt;
+    if (st) { let jb = T.lock; if (jb == null) { jb = 0; st.forEach((m, j) => { if (Math.abs(m - md) < Math.abs(st[jb] - md)) jb = j; }); } tgt = st[jb]; if (T.cur !== jb) { T.cur = jb; markStr(); } }
+    else { if (T.note == null || Math.abs(md - T.note) > 0.6) T.note = Math.round(md); tgt = T.note; }
     const c = (md - tgt) * 100, ok = Math.abs(c) <= 3; if (!T.hit || Math.abs(c - T.cents) > 25) T.shown = c; T.cents = c; T.hit = t;
-    $t('.tnote').textContent = label; $t('.tstr').textContent = sub;
-    $t('.thz').textContent = Math.abs(c) > 50 ? `Tu joues ${midiName(Math.round(md))} (${dec(fq(md))} Hz) · cible ${label} ${dec(fq(tgt))} Hz` : `${dec(fq(md))} Hz · cible ${dec(fq(tgt))} Hz · ${c > 0 ? '+' : c < 0 ? '−' : ''}${Math.abs(Math.round(c))} cents`;
-    el.classList.toggle('ok', ok);
-    $t('.tdir').textContent = ok ? '✓ Juste' : st ? (c < 0 ? '↑ Serre la corde (trop bas)' : '↓ Desserre la corde (trop haut)') : (c < 0 ? '↑ Trop bas' : '↓ Trop haut');
+    $t('.tnote b').textContent = midiName(tgt); $t('.tnote sub').textContent = octOf(tgt); $t('.ttgt').textContent = dec(fq(tgt));
+    $t('.thz').textContent = dec(fq(md)) + ' Hz';
+    el.classList.toggle('ok', ok); el.classList.toggle('lo', !ok && c < 0); el.classList.toggle('hi', !ok && c > 0);
+    $t('.tdir').textContent = ok ? '✓ Juste' : Math.abs(c) > 50 ? (c < 0 ? 'Beaucoup trop bas : accorder plus aigu' : 'Beaucoup trop haut : accorder plus grave') : (c < 0 ? 'Accorder plus aigu' : 'Accorder plus grave') + ' · ' + (c > 0 ? '+' : '−') + Math.abs(Math.round(c)) + ' cents';
+    if (ok && !T.okAt) { T.okAt = t; haptic(); } else if (!ok) T.okAt = 0;
   };
   const stop = () => {
     if (!T.on) return; T.on = false; cancelAnimationFrame(T.raf);
@@ -9073,14 +9116,42 @@ function tunerSheet() {
       T.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); T.stream.__keep = 1;
       const AC = window.AudioContext || window.webkitAudioContext; T.ctx = new AC();
       const src = T.ctx.createMediaStreamSource(T.stream), hp = T.ctx.createBiquadFilter(), lp = T.ctx.createBiquadFilter();
-      hp.type = 'highpass'; hp.frequency.value = 24; lp.type = 'lowpass'; lp.frequency.value = 1500;
+      hp.type = 'highpass'; hp.frequency.value = 22; lp.type = 'lowpass'; lp.frequency.value = 1500;
       T.an = T.ctx.createAnalyser(); T.an.fftSize = 8192; src.connect(hp); hp.connect(lp); lp.connect(T.an);
-      T.buf = new Float32Array(T.an.fftSize); T.on = true; T.prev = 0; $t('.tmic').textContent = '■ Arrêter le micro'; keepAwake(true); reset('Joue une note');
+      T.buf = new Float32Array(T.an.fftSize); T.on = true; T.prev = 0; $t('.tmic').textContent = '■ Arrêter le micro'; keepAwake(true); reset(strs() ? 'Joue une corde' : 'Joue une note');
       T.raf = requestAnimationFrame(loop); haptic();
     } catch (e) { toast('Accès au micro refusé ou indisponible.'); stop(); }
   };
   // fermer la fenêtre coupe le micro
-  new MutationObserver((ms, ob) => { if (!sh.isConnected) { stop(); ob.disconnect(); } }).observe(document.body, { childList: true });
+  new MutationObserver((ms, ob) => { if (!sh.isConnected) { stop(); try { T.rctx && T.rctx.close(); } catch (e) {} ob.disconnect(); } }).observe(document.body, { childList: true });
+  return sh;
+}
+// Cadran : angle −90° (gauche, −50 cents) à +90° (droite, +50 cents), centre (160,160)
+function tPt(a, r) { const t = (a - 90) * Math.PI / 180; return (160 + r * Math.cos(t)).toFixed(1) + ' ' + (160 + r * Math.sin(t)).toFixed(1); }
+function tArc(a, b, r) { return `M${tPt(a, r)} A${r} ${r} 0 0 1 ${tPt(b, r)}`; }
+function tTicks() {
+  let s = '';
+  for (let c = -50; c <= 50; c += 5) { const a = c * 1.8, big = c % 10 === 0; s += `<path class="ttk${big ? ' big' : ''}" d="M${tPt(a, 132)} L${tPt(a, big ? 120 : 125)}"/>`; if (c % 20 === 10 || c === 0) continue; if (big && c % 20 === 0) s += `<text x="${tPt(a, 104).split(' ')[0]}" y="${+tPt(a, 104).split(' ')[1] + 4}">${c > 0 ? '+' + c : c < 0 ? '−' + -c : ''}</text>`; }
+  return s;
+}
+const octOf = m => String(Math.floor(m / 12) - 1);
+// Tête de manche : cordes graves à gauche (de bas en haut), aiguës à droite (de haut en bas)
+function headSVG(st, id) {
+  const n = st.length, L = Math.ceil(n / 2), R = n - L, top = 26, gap = Math.min(46, 138 / Math.max(L, R, 1)), H = top + 36 + (Math.max(L, R) - 1) * gap + 70;
+  const y = k => top + 36 + k * gap;
+  const peg = (side, k) => side < 0 ? { x: 82 - k * 3, y: y(k) } : { x: 118 + k * 3, y: y(k) };
+  let pegs = '', strings = '', btn = '';
+  const nutL = 86, nutR = 114, nx = j => n > 1 ? nutL + (nutR - nutL) * j / (n - 1) : 100;
+  const order = [...Array(L).keys()].reverse().map(j => ({ j, side: -1 })).concat([...Array(R).keys()].map(k => ({ j: L + k, side: 1 })));
+  order.forEach(({ j, side }, idx) => {
+    const k = side < 0 ? idx : idx - L, p = peg(side, k);
+    pegs += `<rect class="hpeg" data-ps="${j}" x="${side < 0 ? p.x - 52 : p.x + 22}" y="${p.y - 11}" width="30" height="22" rx="10"/>`;
+    strings += `<line class="hstr" data-ps="${j}" x1="${p.x}" y1="${p.y}" x2="${nx(j)}" y2="${H}"/><circle class="hpost" data-ps="${j}" cx="${p.x}" cy="${p.y}" r="7"/>`;
+    btn += `<button type="button" class="tsb ${side < 0 ? 'l' : 'r'}" data-s="${j}" style="top:${(p.y / (H + 30) * 100).toFixed(1)}%">${esc(midiName(st[j]))}<sub>${octOf(st[j])}</sub></button>`;
+  });
+  const hw = 46 + Math.max(L, R) * 3;
+  const body = `M${100 - 20} ${H} L${100 - hw + 8} ${top + 28 + (L - 1) * gap + 30} Q${100 - hw} ${top + 20} ${100 - hw + 14} ${top + 8} L${100 + hw - 10} ${top - 6} Q${100 + hw + 2} ${top + 10} ${100 + hw - 4} ${top + 40} L${100 + 20} ${H} Z`;
+  return `<div class="thwrap"><svg class="hsvg" viewBox="0 0 200 ${H + 30}" aria-hidden="true">${pegs}<path class="hbody" d="${body}"/><rect class="hneck" x="80" y="${H}" width="40" height="30"/><line class="hfret" x1="80" y1="${H + 22}" x2="120" y2="${H + 22}"/><rect class="hnut" x="80" y="${H - 3}" width="40" height="5"/>${strings}</svg>${btn}</div>`;
 }
 // Champs date et heure : affichage à la française (jj/mm/aaaa, 24 h) quel que soit le réglage de
 // langue du téléphone. Le champ d'origine reste dessous (calendrier et roue du téléphone), seul le
