@@ -1998,3 +1998,9 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .ypblk a{color:#fff;background:#c00;padding:9px 14px;border-radius:20px;text-decoration:none;font-weight:600}
 .ypblk small{color:#bbb;font-size:12px}
 .ypsh .ytframe.web{height:min(34vh,300px)}
+/* Barre du mode scène : de la place pour tous les boutons sur téléphone */
+.stbar .stset{min-width:0;flex:1 1 auto;overflow:hidden}
+.stbar .stset b,.stbar .stset span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stbar .stbtn{flex:none}
+#st-tune,#st-vid{padding:0 11px}
+@media (max-width:420px){.stbar{gap:6px}.stbar .stbtn{padding:0 10px}.stbar:has(#st-midi:not(.hidden)) .stq span{display:none}}

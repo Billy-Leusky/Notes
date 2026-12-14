@@ -6153,6 +6153,13 @@ $('#set-rep').onclick = () => { const s = curSet(); if (s) rehearsal(s); };
 // le dernier) et les enregistrements par partie (I, C1, R…). On peut boucler une partie,
 // un passage A-B, ralentir sans changer la tonalité, et enchaîner les chants.
 $('#st-tune').onclick = () => tunerSheet();
+// Filmer le chant affiché en mode scène : la vidéo est rangée avec ce chant du set (comme depuis sa fiche)
+$('#st-vid').onclick = () => {
+  const t = topNav(); if (!t || t.v !== 'stage') return;
+  const set = sets.get(t.id); if (!set) return;
+  const it = itemsOf(set.id)[t.i || 0]; if (!it) return;
+  vidStart(it.id, it.team, itemRecTitles({ set, it })[1] || 'Vidéo');
+};
 // ---------- Fiche « séquence » d'un chant (Ableton) ----------
 // Ce que joue la séquence : nom de la scène, clic, pads, décompte, durée, consigne. Visible en mode scène.
 const seqSummary = s => { const q = s && s.abseq; if (!q) return ''; return [clean(q.name || ''), q.click && 'clic', q.pads && 'pads', q.count && 'décompte', q.guide && 'voix guide', clean(q.dur || '')].filter(Boolean).join(' · '); };
@@ -6457,7 +6464,11 @@ async function midiSheet() {
   draw(); if ($m('.mon').checked) start();
 }
 $('#st-midi').onclick = () => midiSheet();
-$('#st-midi').classList.toggle('hidden', !midiOk()); // iPad, iPhone, Safari : pas de MIDI
+// Bouton Ableton du mode scène : seulement pour la personne qui gère Ableton (réglage de l'appareil ;
+// déjà activé si Ableton a été relié sur cet appareil). iPad, iPhone, Safari : pas de MIDI.
+const ablMe = () => midiOk() && pref('ablMe', pref('midiOn', '') === '1' ? '1' : '0') === '1';
+const drawAblBtn = () => $('#st-midi').classList.toggle('hidden', !ablMe());
+drawAblBtn();
 
 // ---------- Pense-bête de répétition (privé) ----------
 // Un par set : chants « à retravailler » avec une note, notes générales, enregistrements du jour.
@@ -8300,9 +8311,12 @@ function displaySheet() {
     <small>Verset du jour (onglet Sets)</small><div class="seg dvs"><button data-vs="1">Afficher</button><button data-vs="0">Masquer</button></div>
     <small>Taille du texte</small><div class="seg dts">${[[0.9, 'Petite'], [1, 'Normale'], [1.12, 'Grande'], [1.25, 'Très grande']].map(([v, l]) => `<button data-ts="${v}">${l}</button>`).join('')}</div>
     <small>Garder l'écran allumé</small><div class="seg daw"><button data-aw="stage">Mode scène</button><button data-aw="work">+ répétition et notes</button><button data-aw="always">Toujours</button></div><small class="rqh">L'écran ne se met pas en veille pendant que tu joues.</small>
+    ${midiOk() ? '<small>Ableton (mode scène)</small><div class="seg dab"><button data-ab="1">Je gère Ableton</button><button data-ab="0">Masquer le bouton</button></div><small class="rqh">Le bouton « Ableton » du mode scène n\'apparaît que pour la personne qui gère Ableton, sur cet appareil.</small>' : ''}
     <button type="button" class="alt dtp">🎷 Mon instrument : <b></b><small>Sax, trompette, clarinette : accords écrits pour ton instrument</small></button><button class="cancel">OK</button>`);
   const markT = () => { sh.querySelector('.dtp b').textContent = instTr() ? 'en ' + instTr()[0] : 'son réel (Ut)'; };
   markT(); sh.querySelector('.dtp').onclick = () => transpSheet(markT);
+  const markAb = () => sh.querySelectorAll('[data-ab]').forEach(b => b.classList.toggle('on', (b.dataset.ab === '1') === ablMe()));
+  markAb(); sh.querySelectorAll('[data-ab]').forEach(b => b.onclick = () => { setPref('ablMe', b.dataset.ab); drawAblBtn(); markAb(); haptic(); });
   const mark = () => { sh.querySelectorAll('[data-th]').forEach(b => b.classList.toggle('on', b.dataset.th === pref('theme', ''))); sh.querySelectorAll('[data-ts]').forEach(b => b.classList.toggle('on', +b.dataset.ts === +pref('textSize', '1'))); sh.querySelectorAll('[data-aw]').forEach(b => b.classList.toggle('on', b.dataset.aw === pref('awake', 'stage'))); };
   mark();
   const markX = () => sh.querySelectorAll('[data-xm]').forEach(b => b.classList.toggle('on', b.dataset.xm === pref('xmas', 'auto')));
@@ -8439,6 +8453,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [166, 'Mode scène : bouton 🎬 pour filmer le chant affiché (caméra, filmer dans l’app ou importer) ; la vidéo est rangée avec ce chant du set. Le bouton « Ableton » n’apparaît plus que pour la personne qui gère Ableton (Réglages › Affichage › « Je gère Ableton »).'],
   [165, 'Passages YouTube : le chrono est retiré. Retour aux deux lecteurs : YouTube (« ⏱ Prendre », boucle, vitesse ; pub possible) et « Lecteur sans pub (yout-ube) » (un toucher sur un passage y va directement). L’app retient ton dernier choix.'],
   [164, 'Chrono des passages : toucher la vidéo pour faire apparaître les boutons du lecteur ne met plus le chrono en pause. Il se met en pause quand tu touches ensuite le bouton pause de la vidéo.'],
   [163, 'Passages YouTube : chrono synchronisé avec le lecteur yout-ube. « ▶ Lancer depuis… » démarre la vidéo et le chrono ensemble ; « ⏱ Prendre » copie le minutage ; « ▶ Tester » relance au point réglé pour vérifier, puis ajuste avec − / +. Un toucher dans la vidéo (pause / lecture) met aussi le chrono en pause.'],
