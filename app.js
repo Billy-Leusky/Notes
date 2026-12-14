@@ -8502,6 +8502,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [172, 'Accordeur : nouveau dessin pour chaque instrument (guitare, basses 4, 5 et 6 cordes, ukulélé) — bois, mécaniques, cordes d’épaisseur réelle — et choix de l’instrument en vignettes.'],
   [171, 'Nouvel accordeur : cadran à aiguille, tête de manche avec les cordes de chaque côté, basse 6 cordes, accordages (Drop D, ½ ton, Drop A…), corde verrouillée en la touchant (avec sa note à écouter) et meilleure détection des cordes graves.'],
   [170, 'Le bouton [● REC] pour filmer est maintenant toujours à portée : en haut des pages chant (visible même en faisant défiler) et en bas du mode scène, à côté des flèches.'],
   [169, 'Nouvelle icône pour filmer : [● REC] sur les boutons Vidéo et en mode scène.'],
@@ -9053,7 +9054,7 @@ function tunerSheet() {
   const needle = c => { const a = Math.max(-90, Math.min(90, c * 1.8)); $t('.tneedle').setAttribute('transform', `rotate(${a.toFixed(2)} 160 160)`); $t('.twedge').setAttribute('d', Math.abs(a) < 0.5 ? '' : `M160 160 L${tPt(a < 0 ? a : 0, 140)} A140 140 0 0 1 ${tPt(a < 0 ? 0 : a, 140)} Z`); };
   drawTop(); drawHead();
   // choix de l'instrument et de l'accordage
-  const drawPick = () => html($t('.tpick'), `<small>Instrument</small><div class="tpi">${INSTR.map(x => `<button type="button" data-in="${x.id}" class="${x === inst ? 'on' : ''}">${esc(x.n)}</button>`).join('')}</div>`
+  const drawPick = () => html($t('.tpick'), `<small>Instrument</small><div class="tpi tpinst">${INSTR.map(x => `<button type="button" data-in="${x.id}" class="${x === inst ? 'on' : ''}"><span class="tpic">${x.t.length ? headSVG(x.t[0][1], x.id, 1) : chromIcon}</span><b>${esc(x.n.replace(/ \d cordes/, ''))}</b><em>${x.t.length ? x.t[0][1].length + ' cordes' : 'toutes les notes'}</em></button>`).join('')}</div>`
     + (inst.t.length > 1 ? `<small>Accordage</small><div class="tpi">${inst.t.map((x, j) => `<button type="button" data-tj="${j}" class="${j === tj ? 'on' : ''}">${esc(x[0])}<em>${x[1].map(midiName).join(' ')}</em></button>`).join('')}</div>` : '')
     + `<small>Référence</small><div class="tpref"><button type="button" data-a4="-1">−</button><b>La = ${A4} Hz</b><button type="button" data-a4="1">+</button></div><button type="button" class="ok tpok">OK</button>`);
   $t('.tinst').onclick = () => { const p = $t('.tpick'); p.classList.toggle('hidden'); if (!p.classList.contains('hidden')) { drawPick(); p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
@@ -9135,24 +9136,44 @@ function tTicks() {
   return s;
 }
 const octOf = m => String(Math.floor(m / 12) - 1);
-// Tête de manche : cordes graves à gauche (de bas en haut), aiguës à droite (de haut en bas)
-function headSVG(st, id) {
-  const n = st.length, L = Math.ceil(n / 2), R = n - L, top = 26, gap = Math.min(46, 138 / Math.max(L, R, 1)), H = top + 36 + (Math.max(L, R) - 1) * gap + 70;
-  const y = k => top + 36 + k * gap;
-  const peg = (side, k) => side < 0 ? { x: 82 - k * 3, y: y(k) } : { x: 118 + k * 3, y: y(k) };
-  let pegs = '', strings = '', btn = '';
-  const nutL = 86, nutR = 114, nx = j => n > 1 ? nutL + (nutR - nutL) * j / (n - 1) : 100;
+// Tête de manche dessinée selon l'instrument : cordes graves à gauche (de bas en haut),
+// aiguës à droite (de haut en bas). mini = vignette pour le choix de l'instrument.
+const HEADS = {
+  gtr: { wood: ['#d9a35f', '#a8692e'], edge: '#f1d2a4', face: '#2a1d16', wN: 40, hw: 44, asym: 0, crown: 'book', gap: 48 },
+  b4: { wood: ['#8a5a3c', '#5c3824'], edge: '#d7ab90', face: 0, wN: 40, hw: 40, asym: 1, crown: 'horn', gap: 54 },
+  b5: { wood: ['#9b6b4e', '#66402b'], edge: '#ddb39a', face: 0, wN: 44, hw: 46, asym: 1, crown: 'horn', gap: 50 },
+  b6: { wood: ['#a57a62', '#6f4a35'], edge: '#e0b49d', face: 0, wN: 48, hw: 50, asym: 1, crown: 'horn', gap: 50 },
+  uke: { wood: ['#e2b57a', '#b98245'], edge: '#f6dcb4', face: 0, wN: 34, hw: 36, asym: 0, crown: 'round', gap: 48 }
+};
+function headSVG(st, id, mini) {
+  const D = HEADS[id] || HEADS.gtr, n = st.length, L = Math.ceil(n / 2), R = n - L, rows = Math.max(L, R);
+  const top = 22, gap = D.gap, y0 = top + 40, H = y0 + (rows - 1) * gap + 62, W = 200, cx = 100, hw = D.hw, wN = D.wN;
+  const y = k => y0 + k * gap;
+  // bords de la tête : symétrique (guitare, ukulélé) ou décalée avec une corne en haut à droite (basses)
+  const lx = k => cx - hw + (D.asym ? k * 2 : 0), rx = k => cx + hw - (D.asym ? (rows - 1 - k) * 3 + 6 : 0);
+  const yb = y(rows - 1) + 20;
+  let body;
+  if (D.crown === 'horn') body = `M${cx - wN / 2} ${H} C${cx - wN / 2} ${H - 26} ${lx(rows - 1)} ${yb + 18} ${lx(rows - 1)} ${yb} L${lx(0)} ${top + 26} Q${lx(0)} ${top + 10} ${lx(0) + 16} ${top + 8} L${cx + hw - 6} ${top - 8} Q${cx + hw + 10} ${top - 10} ${cx + hw + 6} ${top + 16} L${rx(rows - 1)} ${yb} C${rx(rows - 1)} ${yb + 18} ${cx + wN / 2} ${H - 26} ${cx + wN / 2} ${H} Z`;
+  else if (D.crown === 'book') body = `M${cx - wN / 2} ${H} C${cx - wN / 2} ${H - 22} ${cx - hw} ${yb + 14} ${cx - hw} ${yb} L${cx - hw - 3} ${top + 18} Q${cx - hw - 3} ${top + 2} ${cx - hw + 14} ${top + 2} Q${cx - 18} ${top} ${cx} ${top + 12} Q${cx + 18} ${top} ${cx + hw - 14} ${top + 2} Q${cx + hw + 3} ${top + 2} ${cx + hw + 3} ${top + 18} L${cx + hw} ${yb} C${cx + hw} ${yb + 14} ${cx + wN / 2} ${H - 22} ${cx + wN / 2} ${H} Z`;
+  else body = `M${cx - wN / 2} ${H} C${cx - wN / 2} ${H - 18} ${cx - hw} ${yb + 12} ${cx - hw} ${yb} L${cx - hw} ${top + 22} C${cx - hw} ${top - 4} ${cx - 14} ${top - 4} ${cx} ${top + 8} C${cx + 14} ${top - 4} ${cx + hw} ${top - 4} ${cx + hw} ${top + 22} L${cx + hw} ${yb} C${cx + hw} ${yb + 12} ${cx + wN / 2} ${H - 18} ${cx + wN / 2} ${H} Z`;
+  const lo = Math.min(...st), hi = Math.max(...st), sw = m => (hi > lo ? 1.1 + 2.4 * (hi - m) / (hi - lo) : 1.6) * (id[0] === 'b' ? 1.15 : 1);
+  const nx = j => cx - wN / 2 + 6 + (wN - 12) * (n > 1 ? j / (n - 1) : .5);
+  const g = 'tw' + id; let pegs = '', strings = '', btn = '';
   const order = [...Array(L).keys()].reverse().map(j => ({ j, side: -1 })).concat([...Array(R).keys()].map(k => ({ j: L + k, side: 1 })));
   order.forEach(({ j, side }, idx) => {
-    const k = side < 0 ? idx : idx - L, p = peg(side, k);
-    pegs += `<rect class="hpeg" data-ps="${j}" x="${side < 0 ? p.x - 52 : p.x + 22}" y="${p.y - 11}" width="30" height="22" rx="10"/>`;
-    strings += `<line class="hstr" data-ps="${j}" x1="${p.x}" y1="${p.y}" x2="${nx(j)}" y2="${H}"/><circle class="hpost" data-ps="${j}" cx="${p.x}" cy="${p.y}" r="7"/>`;
-    btn += `<button type="button" class="tsb ${side < 0 ? 'l' : 'r'}" data-s="${j}" style="top:${(p.y / (H + 30) * 100).toFixed(1)}%">${esc(midiName(st[j]))}<sub>${octOf(st[j])}</sub></button>`;
+    const k = side < 0 ? idx : idx - L, py = y(k), ex = side < 0 ? lx(k) : rx(k), px = side < 0 ? ex + 22 : ex - 22, wx = ex + side * 30;
+    pegs += `<g class="hpeg" data-ps="${j}"><rect x="${Math.min(ex, ex + side * 14)}" y="${py - 3}" width="14" height="6" rx="2" class="hshaft"/><path d="M${wx - side * 14} ${py} C${wx - side * 8} ${py - 15} ${wx + side * 14} ${py - 17} ${wx + side * 17} ${py} C${wx + side * 14} ${py + 17} ${wx - side * 8} ${py + 15} ${wx - side * 14} ${py} Z"/><circle cx="${ex + side * 2}" cy="${py}" r="5" class="hbush"/></g>`;
+    strings += `<line class="hstr" data-ps="${j}" x1="${px}" y1="${py}" x2="${nx(j)}" y2="${H}" stroke-width="${sw(st[j]).toFixed(2)}"/><circle class="hpost" data-ps="${j}" cx="${px}" cy="${py}" r="6.5"/>`;
+    if (!mini) btn += `<button type="button" class="tsb ${side < 0 ? 'l' : 'r'}" data-s="${j}" style="top:${(py / (H + 34) * 100).toFixed(1)}%">${esc(midiName(st[j]))}<sub>${octOf(st[j])}</sub></button>`;
   });
-  const hw = 46 + Math.max(L, R) * 3;
-  const body = `M${100 - 20} ${H} L${100 - hw + 8} ${top + 28 + (L - 1) * gap + 30} Q${100 - hw} ${top + 20} ${100 - hw + 14} ${top + 8} L${100 + hw - 10} ${top - 6} Q${100 + hw + 2} ${top + 10} ${100 + hw - 4} ${top + 40} L${100 + 20} ${H} Z`;
-  return `<div class="thwrap"><svg class="hsvg" viewBox="0 0 200 ${H + 30}" aria-hidden="true">${pegs}<path class="hbody" d="${body}"/><rect class="hneck" x="80" y="${H}" width="40" height="30"/><line class="hfret" x1="80" y1="${H + 22}" x2="120" y2="${H + 22}"/><rect class="hnut" x="80" y="${H - 3}" width="40" height="5"/>${strings}</svg>${btn}</div>`;
+  const frets = [10, 30].map(d => `<rect class="hfret" x="${cx - wN / 2 - 1}" y="${H + d}" width="${wN + 2}" height="2.2"/>`).join('');
+  const svg = `<svg class="hsvg" viewBox="0 0 ${W} ${H + 34}" aria-hidden="true"><defs><linearGradient id="${g}" x1="0" x2="1" y1="0" y2=".25"><stop offset="0" stop-color="${D.wood[0]}"/><stop offset=".55" stop-color="${D.wood[1]}"/><stop offset="1" stop-color="${D.wood[0]}"/></linearGradient><linearGradient id="${g}s" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+    ${pegs}<path class="hbody" d="${body}" fill="url(#${g})" stroke="${D.edge}"/>${D.face ? `<path d="${body}" fill="${D.face}" opacity=".55" transform="translate(${cx} ${H}) scale(.9) translate(${-cx} ${-H})"/>` : ''}<path d="${body}" fill="url(#${g}s)"/>
+    ${id === 'uke' ? '' : `<path class="htruss" d="M${cx - 7} ${H - 22} Q${cx} ${H - 32} ${cx + 7} ${H - 22} L${cx + 9} ${H - 8} L${cx - 9} ${H - 8} Z"/>`}
+    <rect class="hneck" x="${cx - wN / 2}" y="${H}" width="${wN}" height="34"/>${frets}<circle class="hdot" cx="${cx}" cy="${H + 20}" r="2.6"/><rect class="hnut" x="${cx - wN / 2 - 1}" y="${H - 4}" width="${wN + 2}" height="6" rx="1.5"/>${strings}</svg>`;
+  return mini ? svg : `<div class="thwrap" style="height:min(36vh,${Math.round((H + 34) * 1.05)}px)">${svg}${btn}</div>`;
 }
+const chromIcon = '<svg class="hsvg" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="78" fill="#1f2a3a" stroke="#2f8cf0" stroke-width="6"/><path d="M118 52v76a22 18 0 1 1-10-15V64l-34 8v66a22 18 0 1 1-10-15V60z" fill="#eef0f4"/></svg>';
 // Champs date et heure : affichage à la française (jj/mm/aaaa, 24 h) quel que soit le réglage de
 // langue du téléphone. Le champ d'origine reste dessous (calendrier et roue du téléphone), seul le
 // texte affiché est remplacé ; pendant la saisie au clavier (ordinateur), le champ normal réapparaît.

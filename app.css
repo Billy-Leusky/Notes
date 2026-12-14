@@ -2053,11 +2053,6 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .thead{margin-top:6px}
 .thwrap{position:relative;width:100%;max-width:380px;margin:0 auto;aspect-ratio:200/290;max-height:46vh}
 .thwrap .hsvg{position:absolute;inset:0;width:100%;height:100%}
-.hsvg .hbody{fill:#9c7560;stroke:#d9ab95;stroke-width:4;stroke-linejoin:round}
-.hsvg .hneck{fill:#7a5644}.hsvg .hnut{fill:#ececec}
-.hsvg .hpeg{fill:#5b5f66}.hsvg .hpeg.on{fill:var(--tacc)}
-.hsvg .hstr{stroke:#efe9e4;stroke-width:1.6}.hsvg .hstr.on{stroke:var(--tacc);stroke-width:2.4}
-.hsvg .hpost{fill:#dde6e8;stroke:rgba(255,255,255,.35);stroke-width:5}
 .thwrap .tsb{position:absolute;width:62px;height:62px;margin-top:-31px;border-radius:50%;border:1.5px solid #3a404a;background:transparent;color:#eef0f4;font:600 19px/1 system-ui,-apple-system,sans-serif}
 .thwrap .tsb sub{font-size:.6em;vertical-align:-.2em}
 .thwrap .tsb.l{left:0}.thwrap .tsb.r{right:0}
@@ -2076,10 +2071,6 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .tpick .tpref button{width:40px;height:36px;border-radius:10px;background:#262b35;color:#fff;font-size:18px}
 .tpick .tpok{margin-top:10px}
 .tunsheet svg.tgauge{width:100%;height:auto;stroke:none;fill:none}
-.tunsheet svg.hsvg{width:100%;height:100%;stroke:none}
-.tunsheet .hsvg rect,.tunsheet .hsvg circle{stroke:none}
-.tunsheet .hsvg .hpost{stroke:rgba(255,255,255,.3);stroke-width:5}
-.tunsheet .hsvg .hfret{stroke:#c9c2ba;stroke-width:1.5}
 .tunsheet .tuntop button{height:auto;margin:0;width:auto;display:flex}
 .tunsheet .tuntop .tauto{width:44px;height:44px;display:grid;place-items:center}
 .tunsheet .tuntop .tinst small{color:rgba(255,255,255,.9);margin:0;font-size:13px}
@@ -2098,3 +2089,20 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .tunsheet .tbtns{margin-top:6px}
 .tunsheet .tbtns button,.tunsheet .cancel{height:46px}
 .tunsheet .thwrap{max-width:400px;width:100%;aspect-ratio:auto;height:min(36vh,310px)}
+.tunsheet svg.hsvg{width:100%;height:100%;stroke:none;fill:none;stroke-linecap:round}
+.hsvg .hbody{stroke-width:3.5;stroke-linejoin:round}
+.hsvg .hpeg path{fill:#585d66;stroke:#6f757f;stroke-width:1}
+.hsvg .hpeg .hshaft{fill:#8a9099}.hsvg .hpeg .hbush{fill:#c4c9cf}
+.hsvg .hpeg.on path{fill:#2f8cf0;stroke:#5aa6f5}.hsvg .hpeg.on .hshaft{fill:#5aa6f5}
+.hsvg .hstr{stroke:#ece7e1}.hsvg .hstr.on{stroke:#2f8cf0;filter:drop-shadow(0 0 3px rgba(47,140,240,.7))}
+.hsvg .hpost{fill:#e3e8ea;stroke:rgba(255,255,255,.28);stroke-width:5}.hsvg .hpost.on{fill:#2f8cf0}
+.hsvg .htruss{fill:#1d1d1f;opacity:.85}
+.hsvg .hneck{fill:#3b2a22}.hsvg .hfret{fill:#cfd3d6}.hsvg .hdot{fill:#e9e3d8}
+.hsvg .hnut{fill:#f3efe6}
+.tpick .tpinst{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tunsheet .tpick .tpinst button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px 8px;border-radius:14px;text-align:center;border:1.5px solid transparent}
+.tunsheet .tpick .tpinst button.on{background:#1a2a40;border-color:#2f8cf0}
+.tpinst .tpic{display:block;width:54px;height:64px}
+.tpinst .tpic svg{width:100%;height:100%}
+.tpinst b{font-size:14px}.tpinst em{font-style:normal;font-size:11.5px;opacity:.7}
+.tunsheet .thwrap .tsb{width:50px;height:50px;margin-top:-25px;font-size:16px}.tunsheet .thwrap{height:min(40vh,330px)}
