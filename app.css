@@ -2002,7 +2002,7 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .stbar .stset{min-width:0;flex:1 1 auto;overflow:hidden}
 .stbar .stset b,.stbar .stset span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stbar .stbtn{flex:none}
-#st-tune,#st-vid{padding:0 11px}
+#st-tune{padding:0 11px}
 @media (max-width:420px){.stbar{gap:6px}.stbar .stbtn{padding:0 10px}.stbar:has(#st-midi:not(.hidden)) .stq span{display:none}}
 /* Réglages : « Plus de réglages » replié */
 .setmore{margin:6px 0 4px;border-radius:12px;background:var(--fill2);padding:0 14px}
@@ -2039,5 +2039,7 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .recico::before{left:0;border-right:0}
 .recico::after{right:0;border-left:0}
 .recico i{width:.78em;height:.78em;border-radius:50%;background:#e3261c;flex:none}
-#st-vid .recico{font-size:12px}
+
 .vth .recico{font-size:11px;color:#fff}
+.ib.recib{width:auto;padding:0 6px;font-size:15px;color:var(--ink)}
+.stnext #st-vid{width:auto;padding:0 9px;font-size:15px;color:#f5f5f5}

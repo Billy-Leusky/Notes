@@ -6484,10 +6484,10 @@ drawAblBtn();
 // un élément masqué se réaffiche d'un geste). « cp » (paroles/accords) et « abl » (Ableton)
 // réutilisent leurs réglages existants ; les autres sont dans la liste stHide.
 const STAGE_EL = [
-  ['Barre du haut', [['set', 'Nom du set et n° du chant', '.stset>*'], ['prog', 'Barre de progression', '#st-prog'], ['timer', 'Minuteur', '#st-timer'], ['cpbtn', 'Bouton « Accords »', '#st-cpbtn'], ['metro', 'Bouton métronome', '#st-metro'], ['tune', 'Accordeur 🎚', '#st-tune'], ['vid', 'Filmer une vidéo (REC)', '#st-vid'], ['abl', 'Ableton (je gère les séquences)'], ['team', 'Diriger / Suivre (équipe)', '#st-lead,#st-follow,#st-leader']]],
+  ['Barre du haut', [['set', 'Nom du set et n° du chant', '.stset>*'], ['prog', 'Barre de progression', '#st-prog'], ['timer', 'Minuteur', '#st-timer'], ['cpbtn', 'Bouton « Accords »', '#st-cpbtn'], ['metro', 'Bouton métronome', '#st-metro'], ['tune', 'Accordeur 🎚', '#st-tune'], ['abl', 'Ableton (je gère les séquences)'], ['team', 'Diriger / Suivre (équipe)', '#st-lead,#st-follow,#st-leader']]],
   ['Le chant', [['title', 'Titre', '#st-title'], ['key', 'Tonalité', '#st-key'], ['orig', 'Version, ton d\'origine, mon instrument', '#st-orig'], ['meta', 'Tempo, mesure, style, séquence', '#st-meta'], ['beat', 'Pulsation du métronome', '#st-beat'], ['pills', 'Structure (C1, R…)', '#st-pills'], ['degs', 'Grilles en degrés', '#st-degs'], ['my', 'Ma ligne d\'arrangement', '#st-arr .stmy'], ['curve', 'Courbe d\'intensité', '#st-arr .stcurve'], ['lead', 'Lead (qui chante)', '#st-lead-name'], ['note', 'Note du set', '#st-note'], ['pnote', 'Mes notes perso', '#st-pnote']]],
   ['Paroles et accords', [['cp', 'Afficher les paroles / accords'], ['cptools', 'Outils (mode, taille, défilement)', '#st-cptools']]],
-  ['Bas de l\'écran', [['cues', 'Repères du leader', '#st-cues'], ['next', 'Chant suivant (les flèches restent)', '#st-next']]]];
+  ['Bas de l\'écran', [['vid', 'Filmer une vidéo (REC)', '#st-vid'], ['cues', 'Repères du leader', '#st-cues'], ['next', 'Chant suivant (les flèches restent)', '#st-next']]]];
 const STAGE_PRESETS = { all: [], singer: ['degs', 'beat', 'metro', 'tune', 'curve', 'meta', 'orig'], min: ['prog', 'timer', 'metro', 'tune', 'vid', 'orig', 'meta', 'beat', 'degs', 'my', 'curve', 'lead', 'cptools'] };
 function stHide() { try { return new Set(JSON.parse(pref('stHide', '[]'))); } catch (e) { return new Set(); } }
 (() => { const st = document.createElement('style'); st.textContent = STAGE_EL.flatMap(g => g[1]).filter(e => e[2]).map(([k, , sel]) => sel.split(',').map(s => `#stage.h-${k} ${s}`).join(',') + '{display:none!important}').join('\n'); document.head.append(st); })();
@@ -8502,6 +8502,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [170, 'Le bouton [● REC] pour filmer est maintenant toujours à portée : en haut des pages chant (visible même en faisant défiler) et en bas du mode scène, à côté des flèches.'],
   [169, 'Nouvelle icône pour filmer : [● REC] sur les boutons Vidéo et en mode scène.'],
   [168, 'Mode scène à ta façon : Paramètres › Mode scène (ou touche le nom du set en scène) pour afficher ou masquer chaque élément — paroles, tonalité, structure, minuteur, boutons… Modèles « Tout », « Chant », « Essentiel ». Chacun compose son écran.'],
   [167, 'App épurée : les actions rares sont rangées derrière « ⋯ » (paroles, enregistrements), « Plus de réglages » regroupe icône, son, raccourci et micro, la fiche séquence n’apparaît que pour qui gère Ableton, et les sets sont plus lisibles. Aucune fonction retirée.'],
