@@ -6926,7 +6926,7 @@ function ytPassSheet(song, vid, pid, onDone) {
   const chPause = () => { if (ch.state === 'run') { ch.acc += (performance.now() - ch.at) / 1000; } ch.state = 'pause'; };
   function launch(t) {
     t = Math.max(0, Math.floor(t || 0));
-    Object.assign(ch, { base: t, acc: 0, state: 'armed' }); clearTimeout(armT);
+    Object.assign(ch, { base: t, acc: 0, state: 'armed' }); lastTap = 0; clearTimeout(armT);
     box.innerHTML = `<iframe src="${ytView(vid)}${t ? '&t=' + t + 's' : ''}" title="Vidéo (yout-ube)" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>`;
     const fr = box.querySelector('iframe');
     // yout-ube charge sa page puis le lecteur : le chrono part après le dernier chargement
@@ -6941,11 +6941,20 @@ function ytPassSheet(song, vid, pid, onDone) {
     const fr = box.querySelector('iframe'); if (!sh.isConnected || !fr || document.activeElement !== fr) return;
     // vidéo pas encore partie (iPhone, ou chargement lent) : ce toucher est ▶, le chrono part maintenant
     if (ch.state === 'armed') { clearTimeout(armT); ch.acc = 0; ch.state = 'pause'; chRun(); toast('Chrono parti avec la vidéo'); }
-    else if (ch.state === 'run') { chPause(); toast('Chrono en pause (comme la vidéo)'); }
-    else if (ch.state === 'pause') { chRun(); toast('Chrono reparti'); }
-    draw();
-    try { sh.querySelector('.ychp').focus({ preventScroll: true }); } catch (e) {} // prêt pour le prochain toucher
+    else if (ch.state === 'run') {
+      // Écran tactile : le 1er toucher sur la vidéo fait seulement apparaître les boutons du lecteur ;
+      // c'est le toucher suivant, tant qu'ils sont affichés (≈ 3 s), qui touche le bouton pause.
+      // (deux touchers très rapprochés = double-toucher du lecteur pour avancer / reculer : ignoré)
+      const t = performance.now(), gap = t - lastTap;
+      if (touch && !(gap > 350 && gap < 3500)) { lastTap = t; return refocus(); }
+      lastTap = 0; chPause(); toast('Chrono en pause (comme la vidéo)');
+    }
+    else if (ch.state === 'pause') { lastTap = 0; chRun(); toast('Chrono reparti'); }
+    draw(); refocus();
   }, 0);
+  // la page reprend le focus : le prochain toucher sur la vidéo sera aussi signalé
+  function refocus() { try { sh.querySelector('.ychp').focus({ preventScroll: true }); } catch (e) {} }
+  const touch = matchMedia('(pointer: coarse)').matches; let lastTap = 0;
   addEventListener('blur', onBlur);
   function drawList() {
     const ps = parts();
@@ -8391,6 +8400,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [164, 'Chrono des passages : toucher la vidéo pour faire apparaître les boutons du lecteur ne met plus le chrono en pause. Il se met en pause quand tu touches ensuite le bouton pause de la vidéo.'],
   [163, 'Passages YouTube : chrono synchronisé avec le lecteur yout-ube. « ▶ Lancer depuis… » démarre la vidéo et le chrono ensemble ; « ⏱ Prendre » copie le minutage ; « ▶ Tester » relance au point réglé pour vérifier, puis ajuste avec − / +. Un toucher dans la vidéo (pause / lecture) met aussi le chrono en pause.'],
   [162, 'Passages YouTube : retour au lecteur yout-ube habituel. Un toucher sur un passage lance la vidéo au bon moment ; minutage à coller depuis un lien ou à taper en chiffres.'],
   [161, 'Passages YouTube : le lecteur sans pub (yout-ube) permet maintenant de tout faire. « ⏱ Prendre » copie le minutage, la boucle, −5 / +5 s et la vitesse fonctionnent, sans passer par le lecteur YouTube officiel.'],
