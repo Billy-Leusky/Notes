@@ -2004,3 +2004,25 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .stbar .stbtn{flex:none}
 #st-tune,#st-vid{padding:0 11px}
 @media (max-width:420px){.stbar{gap:6px}.stbar .stbtn{padding:0 10px}.stbar:has(#st-midi:not(.hidden)) .stq span{display:none}}
+/* Réglages : « Plus de réglages » replié */
+.setmore{margin:6px 0 4px;border-radius:12px;background:var(--fill2);padding:0 14px}
+.setmore>summary{list-style:none;cursor:pointer;padding:10px 0;display:grid;grid-template-columns:1fr auto;column-gap:8px}
+.setmore>summary::-webkit-details-marker{display:none}
+.setmore>summary b{font-size:15px}
+.setmore>summary small{grid-column:1;font-size:12px;color:var(--mute)}
+.setmore>summary::after{content:"›";grid-row:1/3;grid-column:2;align-self:center;color:var(--mute);font-size:18px;transition:transform .2s}
+.setmore[open]>summary::after{transform:rotate(90deg)}
+.setmore[open]{padding-bottom:10px}
+/* Options rares repliées derrière « ⋯ » */
+.recrow:not(.open) .recbtn.imp,.cpact:not(.open) .cpx{display:none}
+.recrow .recbtn.more,.cpact .cpm{min-width:44px;padding:0 10px;font-size:18px;letter-spacing:1px;color:var(--mute)}
+.recrow.open .recbtn.more,.cpact.open .cpm{color:var(--acc)}
+.recrow:not(:has(.recbtn.imp:not(.hidden):not(.edit-only))) .recbtn.more{display:none}
+/* Set plus lisible : passages délicats discrets, flèches d'ordre en retrait */
+.trn{width:auto;margin:-4px 0 4px 34px;padding:2px 10px;background:none;font-size:12px;font-weight:600;gap:10px;justify-content:flex-start;opacity:.85}
+.trn em{opacity:.7;font-weight:500}
+.itc .mv{opacity:.45}
+.itc:hover .mv,.itc .mv:focus-within{opacity:1}
+/* Liste des chants : structure sur une seule ligne (le détail reste dans la fiche) */
+.songc .pills{flex-wrap:nowrap;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
+.songc .pills>*{flex:none}

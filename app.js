@@ -1045,6 +1045,8 @@ async function bulkShare(chips, title) {
 // bouton visible dans une note dès qu'elle contient au moins 2 enregistrements
 new MutationObserver(() => $('#n-bulk').classList.toggle('hidden', body.querySelectorAll('.rec').length < 2)).observe(body, { childList: true, subtree: true });
 $('#n-bulk').onclick = () => bulkShare([...body.querySelectorAll('.rec')], 'Envoyer les enregistrements de la note');
+// « ⋯ » : options rares (importer, envoyer plusieurs ; coller, photo, exporter) dépliées à la demande
+document.addEventListener('click', e => { const m = e.target.closest('.recrow .more, .cpact .cpm'); if (!m) return; const box = m.parentNode; box.classList.toggle('open'); m.setAttribute('aria-expanded', box.classList.contains('open')); });
 $('#s-bulk').onclick = () => bulkShare([...$('#s-recs').querySelectorAll('.rec')], 'Envoyer les enregistrements du chant');
 $('#it-bulk').onclick = () => bulkShare([...$('#it-recs').querySelectorAll('.rec')], 'Envoyer les enregistrements');
 function resetChip(c) {
@@ -2338,6 +2340,12 @@ function cloudSheet() {
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
     + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basse, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="vids"><b>Mes vidéos</b><small>Toutes les vidéos gardées sur cet appareil</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
+  // Épuré : la notation et les rubriques d'abord ; icône, enregistrement, raccourci et micro dans « Plus de réglages »
+  { const top = s.firstChild, nav = top.querySelector(':scope > .setnav'), nseg = top.querySelector('[data-n]').parentNode, nlab = nseg.previousElementSibling;
+    const det = document.createElement('details'); det.className = 'setmore';
+    det.innerHTML = '<summary><b>Plus de réglages</b><small>Icône de l\'app, son des enregistrements, raccourci, micro</small></summary>';
+    for (const el of [...top.children]) { if (el === nav) break; if (el.tagName === 'P' || el === nseg || el === nlab) continue; det.append(el); }
+    nav.after(det); }
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
   if (user && isAdmin && s.querySelector('.adminbtn')) { const ab = s.querySelector('.adminbtn'); ab.classList.remove('hidden'); ab.onclick = () => { s.remove(); adminSheet(); }; }
@@ -3226,7 +3234,8 @@ function renderTab() {
   $('#q').placeholder = { sets: 'Rechercher un set ou un chant', songs: 'Titre, auteur, thème ou paroles…', notes: 'Rechercher', members: 'Rechercher un membre' }[tab];
   $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note', members: 'Inviter' }[tab]);
   $('#new').classList.toggle('hidden', tab === 'members' || (tab !== 'notes' && !canEdit(space || null)));
-  $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null));
+  // grand bouton d'import : seulement tant que la bibliothèque est petite ; ensuite « ⇪ Importer » dans la barre de tri
+  $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null) || [...songs.values()].filter(x => !x.deleted).length >= 8);
   if (tab !== 'songs' && tab !== 'notes') $('#tagbar').classList.add('hidden');
   $('#grid').classList.toggle('rows', tab !== 'notes');
   setTimeout(drawOtherHits);
@@ -3622,7 +3631,7 @@ $('.tabs').addEventListener('click', e => {
   tab = b.dataset.tab; setPref('tab', tab); $('#q').value = ''; renderTab(); $('#grid').scrollTop = 0;
 });
 $('#space').onclick = spaceSheet;
-$('#tagbar').addEventListener('click', e => { if (e.target.closest('[data-sort]')) { sortSheet(); return; } if (e.target.closest('[data-selm]')) { selMode(true); return; } const nfb = e.target.closest('[data-nf]'); if (nfb) { setPref('noteFilter', nfb.dataset.nf); haptic(); renderTab(); $('#grid').scrollTop = 0; return; } const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
+$('#tagbar').addEventListener('click', e => { if (e.target.closest('[data-sort]')) { sortSheet(); return; } if (e.target.closest('[data-bimp]')) { $('#cp-batch').click(); return; } if (e.target.closest('[data-selm]')) { selMode(true); return; } const nfb = e.target.closest('[data-nf]'); if (nfb) { setPref('noteFilter', nfb.dataset.nf); haptic(); renderTab(); $('#grid').scrollTop = 0; return; } const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
 // Import en lot de fichiers ChordPro : une fiche par chant (ou complète un chant du même nom sans accords)
 $('#cp-batch').onclick = () => $('#cp-batchfile').click();
 // Partitions NoteWorthy Composer (.nwc, .nwctxt) : le convertisseur (nwc.js) n'est chargé qu'au besoin
@@ -3966,7 +3975,7 @@ function renderSongs() {
   let tf = pref('tagFilter', ''); if (tf && tf !== '★' && !used.has(tf)) tf = ''; if (tf === '★' && !nfav) tf = '';
   const sort = pref('songSort', 'az');
   // barre : tri, sélection, favoris, thèmes
-  html($('#tagbar'), (mine.length > 1 ? `<button data-sort="1" class="sortb">↕ ${SORTS[sort] || SORTS.az}</button><button data-selm="1" class="selb">☑ Sélectionner</button>` : '')
+  html($('#tagbar'), (mine.length > 1 ? `<button data-sort="1" class="sortb">↕ ${SORTS[sort] || SORTS.az}</button><button data-selm="1" class="selb">☑ Sélectionner</button>` : '') + (mine.length >= 8 && canEdit(space || null) ? '<button data-bimp="1" class="selb" title="Importer des fichiers ChordPro, NWC (ou .zip)">⇪ Importer</button>' : '')
     + (used.size || nfav ? `<button data-tf="" class="${tf ? '' : 'on'}">Tous</button>` : '') + (nfav ? `<button data-tf="★" class="${tf === '★' ? 'on' : ''}">★ Favoris <i>${nfav}</i></button>` : '')
     + [...used].sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([g, n]) => `<button data-tf="${esc(g)}" class="${g === tf ? 'on' : ''}">${esc(g)} <i>${n}</i></button>`).join(''));
   $('#tagbar').classList.toggle('hidden', mine.length < 2 && !used.size);
@@ -4291,6 +4300,7 @@ function renderSong(t) {
   drawCpInfo(s);
   $('#s-seq').textContent = seqSummary(s) ? '🎛 Séquence : ' + seqSummary(s) : '🎛 + Fiche séquence (Ableton)';
   $('#s-seq').classList.toggle('has', !!s.abseq);
+  $('#s-seq').classList.toggle('hidden', !s.abseq && !ablMe()); // fiche séquence : pour qui gère Ableton (ou déjà remplie)
   drawVideos(s);
   drawPnote('#s-mine', '#s-pnote', s);
   drawSongStats(s); drawVersions(s); songArr.draw(); songFolds(s);
@@ -4381,7 +4391,7 @@ function drawItems(s) {
     const n = recsOf(it.id).length;
     const meta = [song && song.bpm && song.bpm + ' BPM', song && song.style, it.lead && 'Lead : ' + it.lead, n && '🎙 ' + n].filter(Boolean).join(' · ');
     const prev = i && !clean(it.sec || '') && pref('trnShow', '1') === '1' ? itemsOf(s.id)[i - 1] : null, tr = prev && trans(itemKey(prev), k);
-    return (tr && tr.lvl === 2 ? `<button type="button" class="trn"><span>↪ ${esc(keyLabel(itemKey(prev)))} → ${esc(keyLabel(k))} · passage délicat</span><em>${esc(tr.pivot)} avant</em></button>` : '') + (clean(it.sec || '') ? `<div class="itsec" data-sec="${esc(it.id)}"><span>${esc(it.sec)}</span>${secDur(it)}${ed ? '<i>Modifier</i>' : ''}</div>` : '') + `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
+    return (tr && tr.lvl === 2 ? `<button type="button" class="trn" title="Passage délicat : touche pour les conseils"><span>↪ ${esc(keyLabel(itemKey(prev)))} → ${esc(keyLabel(k))}</span><em>${esc(tr.pivot)} avant</em></button>` : '') + (clean(it.sec || '') ? `<div class="itsec" data-sec="${esc(it.id)}"><span>${esc(it.sec)}</span>${secDur(it)}${ed ? '<i>Modifier</i>' : ''}</div>` : '') + `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
   }).join('') || '<p class="empty-st">Aucun chant pour l\'instant.</p>');
 }
 // ---------- Enchaînements entre chants ----------
@@ -6193,7 +6203,7 @@ $('#s-seq').onclick = () => { const s = curSong(); if (s) seqSheet(s); };
 //  • Ableton → app : un clip MIDI au début de chaque scène renvoie la note ; le mode scène passe au bon chant
 //    (et, si ce Mac « dirige », tous les musiciens suivent sur leurs appareils).
 const MIDI = { acc: null, from: false, clk: [], bpm: 0 };
-const midiOk = () => !!navigator.requestMIDIAccess;
+function midiOk() { return !!navigator.requestMIDIAccess; }
 const midiCh = () => Math.max(1, Math.min(16, +pref('midiCh', '16') || 16));
 const midiBase = () => Math.max(0, Math.min(120, +pref('midiBase', '36') || 36));
 const midiNoteName = n => ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][n % 12] + (Math.floor(n / 12) - 2); // noms d'Ableton (36 = C1)
@@ -6466,7 +6476,7 @@ async function midiSheet() {
 $('#st-midi').onclick = () => midiSheet();
 // Bouton Ableton du mode scène : seulement pour la personne qui gère Ableton (réglage de l'appareil ;
 // déjà activé si Ableton a été relié sur cet appareil). iPad, iPhone, Safari : pas de MIDI.
-const ablMe = () => midiOk() && pref('ablMe', pref('midiOn', '') === '1' ? '1' : '0') === '1';
+function ablMe() { return midiOk() && pref('ablMe', pref('midiOn', '') === '1' ? '1' : '0') === '1'; }
 const drawAblBtn = () => $('#st-midi').classList.toggle('hidden', !ablMe());
 drawAblBtn();
 
@@ -8453,6 +8463,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [167, 'App épurée : les actions rares sont rangées derrière « ⋯ » (paroles, enregistrements), « Plus de réglages » regroupe icône, son, raccourci et micro, la fiche séquence n’apparaît que pour qui gère Ableton, et les sets sont plus lisibles. Aucune fonction retirée.'],
   [166, 'Mode scène : bouton 🎬 pour filmer le chant affiché (caméra, filmer dans l’app ou importer) ; la vidéo est rangée avec ce chant du set. Le bouton « Ableton » n’apparaît plus que pour la personne qui gère Ableton (Réglages › Affichage › « Je gère Ableton »).'],
   [165, 'Passages YouTube : le chrono est retiré. Retour aux deux lecteurs : YouTube (« ⏱ Prendre », boucle, vitesse ; pub possible) et « Lecteur sans pub (yout-ube) » (un toucher sur un passage y va directement). L’app retient ton dernier choix.'],
   [164, 'Chrono des passages : toucher la vidéo pour faire apparaître les boutons du lecteur ne met plus le chrono en pause. Il se met en pause quand tu touches ensuite le bouton pause de la vidéo.'],
