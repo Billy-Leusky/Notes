@@ -4915,7 +4915,7 @@ async function vidSheet(id) {
   }
   if (!vidUrls[id]) vidUrls[id] = URL.createObjectURL(v.blob);
   const sh = sheet(`<p>🎬 ${esc(r.title || 'Vidéo')}</p><video class="vplay" src="${vidUrls[id]}" controls playsinline preload="metadata"></video><small class="calsum">${fmt(r.d)} · ${mo(v.blob.size)} · gardée sur cet appareil seulement</small>
-    <button class="ok vshare">Partager (WhatsApp, AirDrop…) ou enregistrer dans Photos</button>${user && myTeamsL().length ? '<button class="alt vsend">Envoyer à des membres de l\'équipe…</button>' : ''}<small class="calsum vtrk"></small><button class="alt vren">Renommer</button>${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
+    <button class="ok vshare">📤 Envoyer · WhatsApp, Messages, AirDrop…</button><button class="alt vsave">Enregistrer dans Photos / Fichiers</button>${/webm/.test(v.blob.type) ? '<small class="calsum">Format WebM : WhatsApp peut le refuser. Pour une vidéo compatible partout, filme avec « Caméra du téléphone ».</small>' : ''}${user && myTeamsL().length ? '<button class="alt vsend">Envoyer à des membres de l\'équipe…</button>' : ''}<small class="calsum vtrk"></small><button class="alt vren">Renommer</button>${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
   sh.classList.add('vidsh');
   const vid = sh.querySelector('video');
   // Si l'appareil refuse de lire le fichier : on réessaie avec une copie en mémoire puis un autre type,
@@ -4937,11 +4937,8 @@ async function vidSheet(id) {
   });
   vid.addEventListener('loadedmetadata', () => { const b = sh.querySelector('.vfail'); if (b) b.remove(); });
   new MutationObserver((_, ob) => { if (!sh.isConnected) { vid.pause(); ob.disconnect(); } }).observe(document.body, { childList: true });
-  sh.querySelector('.vshare').onclick = async () => {
-    const f = vidFile(r.title, v.blob);
-    try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: r.title || 'Vidéo' }); return; } } catch (x) { if (x && x.name === 'AbortError') return; }
-    const a = document.createElement('a'); a.href = vidUrls[id]; a.download = f.name; document.body.append(a); a.click(); a.remove();
-  };
+  sh.querySelector('.vshare').onclick = () => vidShareFiles([vidFile(r.title, v.blob)]);
+  sh.querySelector('.vsave').onclick = () => { const f = vidFile(r.title, v.blob), u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast(/iPhone|iPad|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document ? 'Pour la mettre dans Photos : « Envoyer » › « Enregistrer la vidéo ».' : 'Vidéo enregistrée dans Téléchargements'); };
   const vs = sh.querySelector('.vsend'); if (vs) vs.onclick = () => { sh.remove(); vtSheet(id); };
   if (r.from) sh.querySelector('.vtrk').textContent = 'Reçue de ' + (r.fromName || memberName(r.team, r.from)) + ' le ' + dShort(new Date(r.at).toISOString().slice(0, 10));
   else vtTrack(id, sh.querySelector('.vtrk')).catch(() => {});
@@ -4965,7 +4962,7 @@ async function saveVideo(blob, parentId, team, title, d0, how) {
   await put('video', { id: o.id, blob, thumb: t.thumb || '', at: Date.now(), how: how || '', ok: t.thumb || t.d ? 1 : 0 });
   if (!t.thumb && !t.d) setTimeout(() => toast('⚠️ Vidéo gardée, mais cet appareil n\'arrive pas à la relire. Ouvre-la pour voir le détail.'), 1800);
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
-  refreshUI(true); haptic(); toast('🎬 Vidéo gardée sur cet appareil (' + mo(blob.size) + ')');
+  refreshUI(true); haptic(); actionToast('🎬 Vidéo gardée (' + mo(blob.size) + ')', '📤 Envoyer', () => vidShareFiles([vidFile(title, blob)]));
   return o;
 }
 async function freeSpaceTxt() { try { const e = await navigator.storage.estimate(); return e && e.quota ? Math.max(0, e.quota - e.usage) : 0; } catch (e) { return 0; } }
@@ -5087,7 +5084,22 @@ function vtBar(txt, onTap) {
   b.textContent = txt; b.onclick = onTap || null; b.classList.toggle('tap', !!onTap);
 }
 // ---------- Page « Mes vidéos » : toutes les vidéos gardées sur cet appareil ----------
-const vidFile = (title, blob) => new File([blob], (clean(title || 'video').replace(/[\\/:*?"<>|]/g, '-') || 'video') + '.' + (/mp4/.test(blob.type) ? 'mp4' : /quicktime/.test(blob.type) ? 'mov' : 'webm'), { type: blob.type || 'video/mp4' });
+const vidFile = (title, blob) => { const ty = (blob.type || 'video/mp4').split(';')[0].trim(), ext = /mp4/.test(ty) ? 'mp4' : /quicktime/.test(ty) ? 'mov' : /webm/.test(ty) ? 'webm' : 'mp4'; return new File([blob], (clean(title || 'video').replace(/[\\/:*?"<>|]/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '-').replace(/-{2,}/g, '-').replace(/[.\s-]+$/, '') || 'video') + '.' + ext, { type: ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4' }); };
+// Partage direct (WhatsApp, Messages, AirDrop, e-mail…) : fichiers seuls (avec un titre ou un texte,
+// WhatsApp n'envoie parfois que le texte). Sinon : enregistrement dans les Téléchargements.
+async function vidShareFiles(files) {
+  try { if (navigator.share && (!navigator.canShare || navigator.canShare({ files }))) { await navigator.share({ files }); return true; } }
+  catch (x) { if (x && x.name === 'AbortError') return false; if (x && x.name === 'NotAllowedError') { toast('Touche encore « Envoyer » pour ouvrir le partage.'); return false; } }
+  for (const f of files) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); await new Promise(r => setTimeout(r, 400)); }
+  toast(navigator.share ? 'Ce navigateur ne peut pas partager ce fichier : enregistré dans Téléchargements, envoie-le depuis WhatsApp (📎 › Document ou Galerie).' : 'Vidéo enregistrée dans Téléchargements : envoie-la depuis WhatsApp (📎).');
+  return false;
+}
+// Petit message avec un bouton (ex. « Envoyer » juste après avoir filmé)
+function actionToast(m, label, fn, ms = 7000) {
+  const t = document.createElement('div'); t.className = 'toast tact'; t.append(m);
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { t.remove(); fn(); }; t.append(b);
+  document.body.append(t); setTimeout(() => t.remove(), ms);
+}
 async function vidWhere(r) {
   const pid = r && r.parentId; if (!pid) return { txt: 'Rangée nulle part', open: null };
   const sg = songs.get(pid); if (sg) return { txt: '🎵 ' + (clean(sg.title || '') || 'Chant'), open: () => { nav = []; go('song', { id: sg.id }); } };
@@ -5102,7 +5114,7 @@ async function myVidsSheet() {
   const sh = sheet(`<p>Mes vidéos</p><small class="calsum mvsum">Calcul…</small>
     <div class="mvbar"><div class="chips mvsort"><button type="button" class="chip on" data-s="date">Récentes</button><button type="button" class="chip" data-s="size">Taille</button><button type="button" class="chip" data-s="rx">Reçues</button></div><button type="button" class="mvsel">Sélectionner</button></div>
     <div class="mvlist"></div>
-    <div class="mvacts hidden"><span class="mvn"></span><button type="button" class="mvsend">Envoyer</button><button type="button" class="mvsave">Photos</button><button type="button" class="mvdel">Supprimer</button></div>
+    <div class="mvacts hidden"><span class="mvn"></span><button type="button" class="mvsave">📤 Envoyer</button><button type="button" class="mvsend">À l\x27équipe</button><button type="button" class="mvdel">Supprimer</button></div>
     <small class="rqh">Ces vidéos sont seulement sur cet appareil : elles ne sont pas dans le cloud. Pour garder une vidéo importante, enregistre-la dans Photos.</small><button class="cancel">Fermer</button>`);
   sh.classList.add('mvsh');
   let sort = 'date', sel = null, rows = [];
@@ -5148,9 +5160,7 @@ async function myVidsSheet() {
     const s = sel ? rows.filter(x => sel.has(x.id)) : [];
     if (e.target.closest('.mvsend') && s.length) { const first = s.find(x => x.r); if (!first) return; sh.remove(); vtSheet(first.id, s.filter(x => x.r).map(x => x.id)); return; }
     if (e.target.closest('.mvsave') && s.length) {
-      const files = s.map(x => vidFile(x.title, x.v.blob));
-      try { if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files, title: files.length > 1 ? files.length + ' vidéos' : s[0].title }); return; } } catch (x) { if (x && x.name === 'AbortError') return; }
-      for (const f of files) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); await vtWait(400); }
+      await vidShareFiles(s.map(x => vidFile(x.title, x.v.blob)));
       return;
     }
     if (e.target.closest('.mvdel') && s.length) {
@@ -8502,6 +8512,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [173, 'Vidéos : envoi direct par WhatsApp, Messages, AirDrop… (bouton « 📤 Envoyer » juste après avoir filmé, dans la vidéo et dans Mes vidéos). Fichier au bon format et nom simple pour que WhatsApp l’accepte.'],
   [172, 'Accordeur : nouveau dessin pour chaque instrument (guitare, basses 4, 5 et 6 cordes, ukulélé) — bois, mécaniques, cordes d’épaisseur réelle — et choix de l’instrument en vignettes.'],
   [171, 'Nouvel accordeur : cadran à aiguille, tête de manche avec les cordes de chaque côté, basse 6 cordes, accordages (Drop D, ½ ton, Drop A…), corde verrouillée en la touchant (avec sa note à écouter) et meilleure détection des cordes graves.'],
   [170, 'Le bouton [● REC] pour filmer est maintenant toujours à portée : en haut des pages chant (visible même en faisant défiler) et en bas du mode scène, à côté des flèches.'],
