@@ -124,6 +124,7 @@ let touched = false, notes = [], cur = null, dirty = false, saveT, range = null,
 // ---------- Liste ----------
 const renderList = () => renderTab();
 const NOTE_FILTERS = [['', 'Toutes'], ['pin', '📌 Épinglées'], ['rec', '🎙 Avec audio'], ['week', 'Cette semaine']];
+const nowSyncing = () => { try { return !!(user && syncing); } catch (e) { return false; } };
 async function renderNotes() {
   // épinglées d'abord, puis les plus récentes
   let fresh;
@@ -140,7 +141,7 @@ async function renderNotes() {
   $('#count').textContent = notes.length + (notes.length > 1 ? ' notes' : ' note');
   const nin = inboxRecs().length;
   html($('#grid'), (nin ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
-    : emptyHTML(q || nf ? 'search' : 'notes', q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : 'Aucune note.<br>Touchez + pour commencer.')));
+    : (!q && !nf && !notes.length && nowSyncing() ? '<p class="empty-st nsync">☁️ Récupération de tes notes depuis le cloud…</p>' : emptyHTML(q || nf ? 'search' : 'notes', q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : 'Aucune note.<br>Touchez + pour commencer.'))));
 }
 // recherche : on attend une courte pause dans la frappe quand la liste est longue
 let qT = 0; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(renderList, songs.size > 300 ? 140 : 0); });
@@ -2093,16 +2094,28 @@ async function uploadAudio(kind, o) {
 // ---------- Réception (rattrapage) ----------
 // Au démarrage, au retour dans l'app et toutes les 60 s : on récupère seulement ce qui a changé
 // depuis la dernière fois. Le reste du temps, le temps réel apporte les modifications.
-async function pull(full) {
-  const key = 'pull:' + user.id;
-  let since = full ? 0 : +pref(key, 0);
+// Récupération complète (à l'ouverture) : d'abord les notes, sets, enregistrements… (quelques centaines),
+// ENSUITE le répertoire de chants (plusieurs milliers). Sinon, sur un appareil dont le stockage a été
+// vidé, les notes n'arrivaient qu'après tous les chants — et jamais si l'app était fermée avant.
+async function pullPages(since, filter, onPage) {
+  let last = 0;
   for (let guard = 0; guard < 50; guard++) {
-    const { data, error } = await sb.from('docs').select('id,kind,team_id,user_id,data,updated,deleted').gte('updated', since).order('updated').limit(500);
+    const { data, error } = await filter(sb.from('docs').select('id,kind,team_id,user_id,data,updated,deleted').gte('updated', since)).order('updated').limit(500);
     if (error) throw error;
     for (const row of data) await applyRow(row);
-    if (data.length) { since = data[data.length - 1].updated; setPref(key, since); }
+    if (data.length) { since = last = data[data.length - 1].updated; if (onPage) onPage(since); }
     if (data.length < 500) break;
   }
+  return last;
+}
+async function pull(full) {
+  const key = 'pull:' + user.id;
+  if (!full) { await pullPages(+pref(key, 0), q => q, t => setPref(key, t)); return; }
+  const a = await pullPages(0, q => q.neq('kind', 'song'));
+  changedKinds.add('note'); refreshUI(); // les notes s'affichent sans attendre les chants
+  const b = await pullPages(0, q => q.eq('kind', 'song'));
+  const m = a && b ? Math.min(a, b) : a || b; // la suite reprendra à partir de là
+  if (m) setPref(key, m);
 }
 // Audios introuvables dans le cloud : prochains essais espacés (1 min, 2, 4… jusqu'à 6 h), gardés
 // d'un lancement de l'app à l'autre pour ne pas redemander le même fichier en boucle.
@@ -2254,7 +2267,7 @@ function sync(full) {
   audioErr = '';
   syncing = (async () => { await push(); await pull(full); await push(); await uploadPendingAudio(); await fetchMissingAudio(); await autoOffline().catch(() => {}); vtRun().catch(() => {}); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
     .catch(e => { syncErr = errText(e); console.warn('sync', e); })
-    .finally(() => { syncing = null; syncUI(); });
+    .finally(() => { syncing = null; syncUI(); if (!notes.length && tab === 'notes' && $('#grid .nsync')) renderNotes(); });
   syncUI();
   return syncing;
 }
@@ -8549,6 +8562,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [176, 'Notes : sur un appareil qui doit tout récupérer depuis le cloud, tes notes, sets et enregistrements arrivent en premier, avant le répertoire de chants.'],
   [175, 'Audios : un téléphone n’insiste plus pour récupérer un enregistrement que l’appareil qui l’a fait n’a pas encore envoyé ; la corbeille se vide de façon plus fiable.'],
   [174, 'Correction : les notes ne se chargeaient plus quand le téléphone fermait le stockage de l’app (place, mise en veille). L’app se reconnecte maintenant toute seule.'],
   [173, 'Vidéos : envoi direct par WhatsApp, Messages, AirDrop… (bouton « 📤 Envoyer » juste après avoir filmé, dans la vidéo et dans Mes vidéos). Fichier au bon format et nom simple pour que WhatsApp l’accepte.'],
