@@ -135,18 +135,83 @@ async function renderNotes() {
   let nf = pref('noteFilter', ''); if (!NOTE_FILTERS.some(f => f[0] === nf)) nf = '';
   const week = Date.now() - 7 * 864e5;
   const ok = n => nf === 'pin' ? n.pinned : nf === 'rec' ? n.recs > 0 : nf === 'week' ? (n.edited || 0) >= week : true;
-  html($('#tagbar'), NOTE_FILTERS.map(([k, l]) => `<button data-nf="${k}" class="${k === nf ? 'on' : ''}">${l}${k ? ` <i>${notes.filter(n => k === 'pin' ? n.pinned : k === 'rec' ? n.recs > 0 : (n.edited || 0) >= week).length}</i>` : ''}</button>`).join(''));
-  $('#tagbar').classList.toggle('hidden', notes.length < 2);
-  const list = notes.filter(n => ok(n) && (!q || ((n.title || '') + ' ' + (n.text || '')).toLowerCase().includes(q)));
+  // Dossiers : celui choisi limite la liste (la recherche, elle, cherche dans tous les dossiers)
+  const fds = noteFolders(), fd = curFolder(fds);
+  const inFd = n => q || !fd ? true : fd === NOFOLDER ? !n.folder : n.folder === fd;
+  const scope = notes.filter(inFd);
+  html($('#tagbar'), NOTE_FILTERS.map(([k, l]) => `<button data-nf="${k}" class="${k === nf ? 'on' : ''}">${l}${k ? ` <i>${scope.filter(n => k === 'pin' ? n.pinned : k === 'rec' ? n.recs > 0 : (n.edited || 0) >= week).length}</i>` : ''}</button>`).join(''));
+  $('#tagbar').classList.toggle('hidden', scope.length < 2);
+  const unfiled = notes.filter(n => !n.folder).length;
+  const fchip = (k, label, n) => `<button type="button" data-fd="${esc(k)}" class="${k === fd ? 'on' : ''}">${label} <i>${n}</i></button>${k && k === fd ? `<button type="button" class="fdm" data-fdm aria-label="Gérer le dossier" title="Gérer le dossier">⋯</button>` : ''}`;
+  const fbar = notes.length || fds.length ? `${fchip('', '🗂 Tout', notes.length)}${fds.map(f => fchip(f, '📁 ' + esc(f), notes.filter(n => n.folder === f).length)).join('')}${fds.length && unfiled ? fchip(NOFOLDER, 'Sans dossier', unfiled) : ''}<button type="button" class="fdnew" data-fdnew aria-label="Nouveau dossier">＋ Dossier</button>` : '';
+  html($('#nfold'), fbar); $('#nfold').classList.toggle('hidden', !fbar);
+  const list = notes.filter(n => inFd(n) && ok(n) && (!q || ((n.title || '') + ' ' + (n.text || '')).toLowerCase().includes(q)));
   $('#count').textContent = notes.length + (notes.length > 1 ? ' notes' : ' note');
   const nin = inboxRecs().length;
-  html($('#grid'), (nin ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
-    : (!q && !nf && !notes.length && nowSyncing() ? '<p class="empty-st nsync">☁️ Récupération de tes notes depuis le cloud…</p>' : emptyHTML(q || nf ? 'search' : 'notes', q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : 'Aucune note.<br>Touchez + pour commencer.'))));
+  html($('#grid'), (nin && !(fd && !q) ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.folder && (!fd || q) ? `<em class="nfl">📁 ${esc(n.folder)}</em> · ` : ''}${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
+    : (!q && !nf && !notes.length && nowSyncing() ? '<p class="empty-st nsync">☁️ Récupération de tes notes depuis le cloud…</p>' : emptyHTML(q || nf ? 'search' : 'notes', q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : fd && fd !== NOFOLDER ? 'Ce dossier est vide.<br>Touchez + pour y écrire une note, ou ⋯ pour y ranger des notes.' : 'Aucune note.<br>Touchez + pour commencer.'))));
 }
 // recherche : on attend une courte pause dans la frappe quand la liste est longue
 let qT = 0; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(renderList, songs.size > 300 ? 140 : 0); });
-$('#grid').addEventListener('click', e => { if (e.target.closest('.inboxc')) { inboxSheet(); return; } const c = e.target.closest('.card'); if (c) openNote(notes.find(n => n.id === c.dataset.id)); });
-const newNote = () => openNote({ id: uid(), title: '', html: '', text: '', recs: 0, edited: Date.now(), team: null, _ts: {}, ver: 0, seq: 0 });
+$('#nfold').addEventListener('click', e => {
+  const fb = e.target.closest('[data-fd]'); if (fb) { setPref('noteFolder', fb.dataset.fd); haptic(); renderNotes(); return; }
+  if (e.target.closest('[data-fdnew]')) { folderNameSheet('Nouveau dossier', '', name => { addFolder(name); setPref('noteFolder', name); renderNotes(); toast('Dossier « ' + name + ' » créé'); }); return; }
+  if (e.target.closest('[data-fdm]')) { folderManage(curFolder(noteFolders())); return; }
+});
+$('#grid').addEventListener('click', e => {
+  if (e.target.closest('.inboxc')) { inboxSheet(); return; } const c = e.target.closest('.card'); if (c) openNote(notes.find(n => n.id === c.dataset.id)); });
+const newNote = () => { const f = curFolder(noteFolders()), folder = f && f !== NOFOLDER ? f : ''; openNote({ id: uid(), title: '', html: '', text: '', recs: 0, edited: Date.now(), team: null, _ts: folder ? { folder: now() } : {}, ver: 0, seq: 0, ...(folder ? { folder } : {}) }); };
+
+// ---------- Dossiers de notes ----------
+// Le dossier est un simple champ de la note (synchronisé avec elle). Un dossier encore vide est
+// gardé sur cet appareil jusqu'à ce qu'on y range une note.
+const NOFOLDER = '~sans';
+const fdExtra = () => { try { return JSON.parse(pref('noteFolders', '[]')).filter(x => typeof x === 'string' && x); } catch (e) { return []; } };
+const fdSort = a => [...new Set(a)].sort((x, y) => x.localeCompare(y, 'fr', { sensitivity: 'base', numeric: true }));
+function noteFolders() { return fdSort([...notes.map(n => n.folder).filter(Boolean), ...fdExtra()]); }
+function curFolder(fds) { const f = pref('noteFolder', ''); return f === NOFOLDER && fds.length ? f : fds.includes(f) ? f : ''; }
+function addFolder(name) { setPref('noteFolders', JSON.stringify(fdSort([...fdExtra(), name]))); }
+function dropFolder(name) { setPref('noteFolders', JSON.stringify(fdExtra().filter(x => x !== name))); }
+const fdClean = v => { const x = String(v || '').replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40); return x === NOFOLDER ? '' : x; };
+function folderNameSheet(title, value, done) {
+  const sh = sheet(`<p>${esc(title)}</p><input class="fdin" type="text" maxlength="40" placeholder="Nom du dossier (ex. Répétitions, Idées…)" value="${esc(value)}" enterkeyhint="done"><button type="button" class="ok fdgo">${value ? 'Renommer' : 'Créer'}</button><button type="button" class="cancel">Annuler</button>`);
+  const inp = sh.querySelector('.fdin'); setTimeout(() => { inp.focus(); inp.select(); }, 60);
+  const go = () => {
+    const name = fdClean(inp.value); if (!name) { inp.focus(); return; }
+    if (name !== value && noteFolders().some(f => f.toLowerCase() === name.toLowerCase())) { toast('Un dossier porte déjà ce nom'); inp.focus(); return; }
+    sh.remove(); if (name !== value) done(name);
+  };
+  sh.querySelector('.fdgo').onclick = go; inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+}
+function setFolder(n, folder) { if ((n.folder || '') === folder) return; edit('note', n, { folder }); }
+function folderManage(fd) {
+  if (!fd || fd === NOFOLDER) return;
+  const inside = notes.filter(n => n.folder === fd).length;
+  const sh = sheet(`<p>📁 ${esc(fd)}<small>${inside} note${inside > 1 ? 's' : ''}</small></p><button type="button" class="alt fdadd">Ranger des notes dans ce dossier</button><button type="button" class="alt fdren">Renommer</button><button type="button" class="alt danger fddel">Supprimer le dossier</button><button type="button" class="cancel">Fermer</button>`);
+  sh.querySelector('.fdadd').onclick = () => { sh.remove(); folderFill(fd); };
+  sh.querySelector('.fdren').onclick = () => { sh.remove(); folderNameSheet('Renommer le dossier', fd, name => { for (const n of notes) if (n.folder === fd) setFolder(n, name); dropFolder(fd); if (!inside) addFolder(name); setPref('noteFolder', name); flush().then(renderNotes); toast('Dossier renommé'); }); };
+  sh.querySelector('.fddel').onclick = () => { sh.remove(); ask(`Supprimer le dossier « ${fd} » ?` + (inside > 1 ? ` Ses ${inside} notes ne sont pas supprimées : elles retournent dans « Sans dossier ».` : inside ? ' Sa note n’est pas supprimée : elle retourne dans « Sans dossier ».' : ''), () => { for (const n of notes) if (n.folder === fd) setFolder(n, ''); dropFolder(fd); setPref('noteFolder', ''); flush().then(renderNotes); toast('Dossier supprimé'); }, 'Supprimer le dossier'); };
+}
+// Cocher les notes à ranger dans un dossier
+function folderFill(fd) {
+  const list = notes.slice().sort((a, b) => (a.folder === fd ? 0 : 1) - (b.folder === fd ? 0 : 1) || (b.edited || 0) - (a.edited || 0));
+  const sh = sheet(`<p>Ranger dans « ${esc(fd)} »</p><div class="fdlist">${list.map(n => `<label class="fdrow"><input type="checkbox" value="${esc(n.id)}"${n.folder === fd ? ' checked' : ''}><span><b>${esc(clean(n.title || '') || 'Sans titre')}</b><small>${n.folder && n.folder !== fd ? '📁 ' + esc(n.folder) : n.folder ? '' : 'Sans dossier'}</small></span></label>`).join('') || '<em>Aucune note.</em>'}</div><button type="button" class="ok fdok">Valider</button><button type="button" class="cancel">Annuler</button>`);
+  sh.querySelector('.fdok').onclick = () => {
+    let k = 0;
+    for (const c of sh.querySelectorAll('.fdrow input')) { const n = notes.find(x => x.id === c.value); if (!n) continue; if (c.checked && n.folder !== fd) { setFolder(n, fd); k++; } else if (!c.checked && n.folder === fd) { setFolder(n, ''); k++; } }
+    sh.remove(); flush().then(renderNotes); if (k) toast(k + ' note' + (k > 1 ? 's' : '') + ' rangée' + (k > 1 ? 's' : ''));
+  };
+}
+// Choisir le dossier d'une note (depuis la note ouverte)
+function folderPick(n, after) {
+  const fds = noteFolders();
+  const sh = sheet(`<p>Dossier de la note</p>${fds.map(f => `<button type="button" class="alt${n.folder === f ? ' on' : ''}" data-pick="${esc(f)}">📁 ${esc(f)}${n.folder === f ? ' ✓' : ''}</button>`).join('')}<button type="button" class="alt${!n.folder ? ' on' : ''}" data-pick="">Sans dossier${!n.folder ? ' ✓' : ''}</button><button type="button" class="alt fdnw">＋ Nouveau dossier</button><button type="button" class="cancel">Annuler</button>`);
+  const apply = f => { setFolder(n, f); if (after) after(); toast(f ? 'Note rangée dans « ' + f + ' »' : 'Note retirée du dossier'); haptic(); };
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('[data-pick]'); if (b) { sh.remove(); apply(b.dataset.pick); return; }
+    if (e.target.closest('.fdnw')) { sh.remove(); folderNameSheet('Nouveau dossier', '', name => { addFolder(name); apply(name); }); }
+  });
+}
 
 // ---------- Éditeur ----------
 async function openNote(n) {
@@ -437,9 +502,10 @@ function noteBarSync() { $('#n-play').classList.toggle('hidden', noteRecs().leng
 $('#n-more').onclick = () => {
   if (!cur) return;
   captureNote();
-  const sh = sheet(`<p>Note</p><button class="alt npin">${cur.pinned ? 'Désépingler' : '📌 Épingler en haut de la liste'}</button><button class="alt nset">Transformer en set</button>${noteRecs().length ? '<button class="alt nplay">▶ Écouter tous les enregistrements</button>' : ''}<button class="cancel">Fermer</button>`);
+  const sh = sheet(`<p>Note</p><button class="alt npin">${cur.pinned ? 'Désépingler' : '📌 Épingler en haut de la liste'}</button><button class="alt nfd">📁 Dossier : ${cur.folder ? esc(cur.folder) : 'aucun'}</button><button class="alt nset">Transformer en set</button>${noteRecs().length ? '<button class="alt nplay">▶ Écouter tous les enregistrements</button>' : ''}<button class="cancel">Fermer</button>`);
   sh.querySelector('.npin').onclick = () => { edit('note', cur, { pinned: !cur.pinned }); sh.remove(); toast(cur.pinned ? 'Note épinglée' : 'Note désépinglée'); haptic(); };
   sh.querySelector('.nset').onclick = () => { sh.remove(); noteToSet(); };
+  sh.querySelector('.nfd').onclick = () => { sh.remove(); const n = cur; folderPick(n, () => { if (n.folder) setPref('noteFolder', n.folder); }); };
   if (sh.querySelector('.nplay')) sh.querySelector('.nplay').onclick = () => { sh.remove(); playAll(); };
 };
 $('#n-play').onclick = () => playAll();
@@ -3289,6 +3355,7 @@ function renderTab() {
   if (tab !== 'songs' && tab !== 'notes') $('#tagbar').classList.add('hidden');
   $('#grid').classList.toggle('rows', tab !== 'notes');
   setTimeout(drawOtherHits);
+  if (tab !== 'notes') $('#nfold').classList.add('hidden');
   return tab === 'notes' ? renderNotes() : tab === 'songs' ? renderSongs() : tab === 'members' ? renderMembers() : renderSets();
 }
 // ---------- Onglet Membres (espace partagé) ----------
@@ -8562,6 +8629,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [177, 'Notes : range tes notes dans des dossiers (rangée de dossiers en haut de la liste, « 📁 Dossier » dans le menu ⋯ d’une note).'],
   [176, 'Notes : sur un appareil qui doit tout récupérer depuis le cloud, tes notes, sets et enregistrements arrivent en premier, avant le répertoire de chants.'],
   [175, 'Audios : un téléphone n’insiste plus pour récupérer un enregistrement que l’appareil qui l’a fait n’a pas encore envoyé ; la corbeille se vide de façon plus fiable.'],
   [174, 'Correction : les notes ne se chargeaient plus quand le téléphone fermait le stockage de l’app (place, mise en veille). L’app se reconnecte maintenant toute seule.'],
