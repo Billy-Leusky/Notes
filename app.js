@@ -65,17 +65,43 @@ function ask(msg, ok, label = 'Supprimer') {
 }
 
 // ---------- Stockage (IndexedDB : notes + fichiers audio) ----------
-let db;
-try {
-  db = await new Promise((res, rej) => {
+// La connexion peut être fermée par le navigateur (Android : manque de place, appli longtemps en
+// arrière-plan, données effacées…) : on la rouvre alors toute seule et on refait l'opération, au lieu
+// de rester bloqué (notes qui ne se chargent plus).
+let db = null, dbOpening = null;
+function openDb() {
+  if (dbOpening) return dbOpening;
+  dbOpening = new Promise((res, rej) => {
     const r = indexedDB.open('notes-app', 5);
     r.onupgradeneeded = () => { const d = r.result; for (const n of ['notes', 'audio', 'songs', 'sets', 'items', 'recs', 'pnotes', 'rsvps', 'video']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); };
-    // une autre fenêtre ouvre une version plus récente de l'app : on libère la base pour qu'elle se mette à jour
-    r.onsuccess = () => { const d = r.result; d.onversionchange = () => { try { d.close(); } catch (e) {} }; res(d); }; r.onerror = () => rej(r.error);
-  });
-  navigator.storage?.persist?.();
-} catch (e) { toast('Stockage indisponible sur ce navigateur'); return; }
-const tx = (st, mode, fn) => new Promise((res, rej) => { const t = db.transaction(st, mode), r = fn(t.objectStore(st)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); });
+    r.onsuccess = () => {
+      const d = r.result;
+      // une autre fenêtre ouvre une version plus récente de l'app : on libère la base pour qu'elle se mette à jour
+      d.onversionchange = () => { try { d.close(); } catch (e) {} if (db === d) db = null; };
+      d.onclose = () => { if (db === d) db = null; }; // fermée par le navigateur
+      db = d; res(d);
+    };
+    r.onerror = () => rej(r.error);
+    r.onblocked = () => {};
+  }).finally(() => { dbOpening = null; });
+  return dbOpening;
+}
+try { await openDb(); navigator.storage?.persist?.(); } catch (e) { toast('Stockage indisponible sur ce navigateur'); return; }
+const dbGone = e => e && (e.name === 'InvalidStateError' || e.name === 'TransactionInactiveError' || /clos(ing|ed)|connection/i.test(e.message || ''));
+const tx1 = (st, mode, fn) => new Promise((res, rej) => {
+  const t = db.transaction(st, mode), r = fn(t.objectStore(st));
+  t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new DOMException('Transaction interrompue', 'AbortError'));
+});
+async function tx(st, mode, fn) {
+  for (let k = 0; ; k++) {
+    try { if (!db) await openDb(); return await tx1(st, mode, fn); }
+    catch (e) {
+      if (k < 2 && (dbGone(e) || !db || (e && e.name === 'AbortError' && k === 0))) { try { db && db.close(); } catch (x) {} db = null; await new Promise(r => setTimeout(r, 120 * (k + 1))); continue; }
+      if (e && e.name === 'VersionError') { location.reload(); }
+      throw e;
+    }
+  }
+}
 const allNotes = () => tx('notes', 'readonly', s => s.getAll());
 const putNote = n => tx('notes', 'readwrite', s => s.put(n));
 const delNote = id => tx('notes', 'readwrite', s => s.delete(id));
@@ -100,7 +126,10 @@ const renderList = () => renderTab();
 const NOTE_FILTERS = [['', 'Toutes'], ['pin', '📌 Épinglées'], ['rec', '🎙 Avec audio'], ['week', 'Cette semaine']];
 async function renderNotes() {
   // épinglées d'abord, puis les plus récentes
-  notes = (await allNotes()).filter(n => !n.deleted).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.edited || 0) - (a.edited || 0));
+  let fresh;
+  try { fresh = await allNotes(); }
+  catch (e) { console.warn('notes', e); html($('#grid'), `<div class="nerr"><b>Les notes n'ont pas pu être lues sur cet appareil.</b><small>Le téléphone a fermé le stockage de l'app (place, mise en veille…). Tes notes synchronisées sont en sécurité dans le cloud.</small><button type="button" class="ok" data-nretry>Réessayer</button></div>`); return; }
+  notes = fresh.filter(n => !n.deleted).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.edited || 0) - (a.edited || 0));
   const q = $('#q').value.trim().toLowerCase();
   let nf = pref('noteFilter', ''); if (!NOTE_FILTERS.some(f => f[0] === nf)) nf = '';
   const week = Date.now() - 7 * 864e5;
@@ -8512,6 +8541,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [174, 'Correction : les notes ne se chargeaient plus quand le téléphone fermait le stockage de l’app (place, mise en veille). L’app se reconnecte maintenant toute seule.'],
   [173, 'Vidéos : envoi direct par WhatsApp, Messages, AirDrop… (bouton « 📤 Envoyer » juste après avoir filmé, dans la vidéo et dans Mes vidéos). Fichier au bon format et nom simple pour que WhatsApp l’accepte.'],
   [172, 'Accordeur : nouveau dessin pour chaque instrument (guitare, basses 4, 5 et 6 cordes, ukulélé) — bois, mécaniques, cordes d’épaisseur réelle — et choix de l’instrument en vignettes.'],
   [171, 'Nouvel accordeur : cadran à aiguille, tête de manche avec les cordes de chaque côté, basse 6 cordes, accordages (Drop D, ½ ton, Drop A…), corde verrouillée en la touchant (avec sa note à écouter) et meilleure détection des cordes graves.'],
@@ -9237,5 +9267,6 @@ if (sb) {
   addEventListener('online', () => syncSoon(100)); addEventListener('offline', syncUI);
   setInterval(() => { if (!document.hidden) sync(); }, 60000);
 } else checkPendingJoin();
+document.addEventListener('click', e => { if (e.target.closest('[data-nretry]')) { haptic(); renderTab(); } });
 syncUI();
 })();
