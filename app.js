@@ -4493,7 +4493,7 @@ function renderSet(t) {
   $('#set-mod').textContent = modLine(s);
   drawItems(s); drawRecapCard(s);
   if (t.focus) { t.focus = false; setTimeout(() => $('#set-name').focus(), 60); }
-  drawOfflineBtn(sets.get(t.id));
+  drawOfflineBtn(sets.get(t.id)); drawProgRow(s);
 }
 const ARROW = d => `<svg viewBox="0 0 24 24"><path d="${d ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'}"/></svg>`;
 function drawItems(s) {
@@ -4762,6 +4762,7 @@ async function autoOffline() {
   if (!sb || !user || !navigator.onLine || autoOffBusy || pref('autoOff', '1') !== '1') return 0;
   autoOffBusy = true; let n = 0;
   try {
+    for (const set of soonSets()) await progPrefetch(set);
     for (const set of soonSets()) for (const r of setAudioList(set)) {
       if (r.deleted || await getAudio(r.id)) continue;
       const fl = audioFail.get(r.id); if (fl && Date.now() - fl.t < 10 * 60000) continue;
@@ -5536,11 +5537,13 @@ function closeStage() {
   stageArmed = false; stageScroll(false);
   if (M.src === 'stage') metroStop();
   keepAwake(false); stageLeave();
+  if (stDocV) stDocV.clear();
   try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {}
 }
 function renderStage(t) {
   const set = sets.get(t.id), its = itemsOf(set.id);
   $('#st-set').textContent = clean(set.name || '') || 'Set';
+  drawStageDoc(set);
   if (!its.length) {
     $('#st-pos').textContent = ''; $('#st-title').textContent = 'Aucun chant dans ce set'; html($('#st-prog'), '');
     for (const id of ['#st-key', '#st-orig', '#st-meta', '#st-lead-name', '#st-note', '#st-pnote', '#st-next']) $(id).textContent = '';
@@ -5654,7 +5657,7 @@ $('#st-prog').addEventListener('click', e => { const b = e.target.closest('[data
 $('#st-nextb').onclick = () => stageGo(1);
 {
   let sx = null, sy = 0;
-  $('#stage').addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  $('#stage').addEventListener('touchstart', e => { if (e.target.closest('#st-doc, .stdiv')) { sx = null; return; } sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
   $('#stage').addEventListener('touchend', e => {
     if (sx == null) return;
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
@@ -6611,7 +6614,7 @@ drawAblBtn();
 // un élément masqué se réaffiche d'un geste). « cp » (paroles/accords) et « abl » (Ableton)
 // réutilisent leurs réglages existants ; les autres sont dans la liste stHide.
 const STAGE_EL = [
-  ['Barre du haut', [['set', 'Nom du set et n° du chant', '.stset>*'], ['prog', 'Barre de progression', '#st-prog'], ['timer', 'Minuteur', '#st-timer'], ['cpbtn', 'Bouton « Accords »', '#st-cpbtn'], ['metro', 'Bouton métronome', '#st-metro'], ['tune', 'Accordeur 🎚', '#st-tune'], ['abl', 'Ableton (je gère les séquences)'], ['team', 'Diriger / Suivre (équipe)', '#st-lead,#st-follow,#st-leader']]],
+  ['Barre du haut', [['set', 'Nom du set et n° du chant', '.stset>*'], ['prog', 'Barre de progression', '#st-prog'], ['timer', 'Minuteur', '#st-timer'], ['cpbtn', 'Bouton « Accords »', '#st-cpbtn'], ['metro', 'Bouton métronome', '#st-metro'], ['tune', 'Accordeur 🎚', '#st-tune'], ['doc', 'Bouton 📄 Programme (écran partagé)', '#st-docb'], ['abl', 'Ableton (je gère les séquences)'], ['team', 'Diriger / Suivre (équipe)', '#st-lead,#st-follow,#st-leader']]],
   ['Le chant', [['title', 'Titre', '#st-title'], ['key', 'Tonalité', '#st-key'], ['orig', 'Version, ton d\'origine, mon instrument', '#st-orig'], ['meta', 'Tempo, mesure, style, séquence', '#st-meta'], ['beat', 'Pulsation du métronome', '#st-beat'], ['pills', 'Structure (C1, R…)', '#st-pills'], ['degs', 'Grilles en degrés', '#st-degs'], ['my', 'Ma ligne d\'arrangement', '#st-arr .stmy'], ['curve', 'Courbe d\'intensité', '#st-arr .stcurve'], ['lead', 'Lead (qui chante)', '#st-lead-name'], ['note', 'Note du set', '#st-note'], ['pnote', 'Mes notes perso', '#st-pnote']]],
   ['Paroles et accords', [['cp', 'Afficher les paroles / accords'], ['cptools', 'Outils (mode, taille, défilement)', '#st-cptools']]],
   ['Bas de l\'écran', [['vid', 'Filmer une vidéo (REC)', '#st-vid'], ['cues', 'Repères du leader', '#st-cues'], ['next', 'Chant suivant (les flèches restent)', '#st-next']]]];
@@ -6643,6 +6646,229 @@ function stageLayoutSheet() {
   return sh;
 }
 $('#stage .stset').addEventListener('click', () => stageLayoutSheet());
+
+// ---------- Programme de l'évènement (PDF ou image joint au set) ----------
+// Un document par set, ajouté par un responsable : envoyé dans le cloud (Cloudflare R2, même
+// chemin que les enregistrements : <auteur>/<id du set>) pour que toute l'équipe le voie, et
+// gardé sur l'appareil pour le hors-ligne. En mode scène, le bouton 📄 partage l'écran en deux :
+// le chant d'un côté, le programme de l'autre (côte à côte en paysage, l'un sous l'autre en portrait).
+const PROG_MAX = 30 * 1048576, PDFV = '3.11.174';
+const progOf = set => set && !set.template && set.prog && set.prog.n ? set.prog : null;
+const progKey = id => 'pg-' + id;
+const progIsPdf = p => /pdf/i.test(p.t || '') || /\.pdf$/i.test(p.n || '');
+const moTxt = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(b / 1024)) + ' Ko';
+let pdfLibP = null;
+function pdfLib() {
+  if (!pdfLibP) pdfLibP = new Promise((res, rej) => {
+    if (window.pdfjsLib) { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=' + PDFV; res(window.pdfjsLib); return; }
+    const sc = document.createElement('script'); sc.src = 'vendor/pdf.min.js?v=' + PDFV;
+    sc.onload = () => { const L = window.pdfjsLib; if (!L) { pdfLibP = null; rej(new Error('Lecteur PDF indisponible')); return; } L.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=' + PDFV; res(L); };
+    sc.onerror = () => { pdfLibP = null; sc.remove(); rej(new Error('Lecteur PDF pas encore téléchargé : ouvre le programme une fois avec Internet.')); };
+    document.head.append(sc);
+  });
+  return pdfLibP;
+}
+// Photo très lourde : réduite (2400 px, JPEG) pour s'afficher vite et prendre peu de place
+async function progShrink(file) {
+  if (!/^image\/(jpeg|png|webp)/.test(file.type) || file.size < 1.5e6 || !window.createImageBitmap) return file;
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .86));
+    return b && b.size < file.size ? b : file;
+  } catch (e) { return file; }
+}
+let progBusy = '';
+function progPick(set) {
+  if (!canEdit(set.team)) return;
+  const inp = $('#prog-file'); inp.value = '';
+  inp.onchange = () => { const f = inp.files && inp.files[0]; if (f) progUpload(set, f); };
+  inp.click();
+}
+async function progUpload(set, file) {
+  if (!canEdit(set.team) || progBusy) return;
+  const pdf = /pdf/i.test(file.type) || /\.pdf$/i.test(file.name || '');
+  if (!pdf && !/^image\//.test(file.type)) { toast('Choisis un PDF ou une image (photo, capture d\'écran…)'); return; }
+  if (/hei[cf]/i.test(file.type)) { toast('Format HEIC non lisible ici : envoie une capture d\'écran ou un PDF.'); return; }
+  if (file.size > PROG_MAX) { toast('Fichier trop lourd (' + moTxt(file.size) + ') : 30 Mo maximum'); return; }
+  progBusy = set.id; drawProgRow(set);
+  try {
+    const blob = pdf ? file : await progShrink(file), type = pdf ? 'application/pdf' : (blob.type || file.type);
+    const v = Date.now(), o = { n: (file.name || (pdf ? 'Programme.pdf' : 'Programme')).slice(0, 80), t: type, s: blob.size, v, o: '', f: set.id };
+    if (sb && user) {
+      if (!navigator.onLine) throw new Error('pas de connexion Internet');
+      if (await r2On()) {
+        const { url } = await r2Call({ op: 'put', id: set.id });
+        const r = await fetch(url, { method: 'PUT', body: blob, headers: { 'Content-Type': type } });
+        if (!r.ok) throw new Error('Cloudflare : erreur ' + r.status);
+      } else {
+        const { error } = await sb.storage.from('audio').upload(user.id + '/' + set.id, blob, { upsert: true, contentType: type });
+        if (error) throw error;
+      }
+      o.o = user.id;
+    } else if (set.team) throw new Error('connecte-toi pour le partager avec l\'équipe');
+    await putAudio({ id: progKey(set.id), blob, prog: 1, v, up: true });
+    progMem.set(set.id, { v, blob });
+    edit('set', set, { prog: o });
+    toast('📄 Programme ajouté' + (set.team ? ' : l\'équipe le verra en mode scène' : '') + ' ✓');
+  } catch (e) { toast('Programme non envoyé : ' + errText(e)); }
+  finally { progBusy = ''; drawProgRow(set); if (curView() === 'stage') render(); }
+}
+function progRemove(set) {
+  const p = progOf(set); if (!p || !canEdit(set.team)) return;
+  edit('set', set, { prog: null });
+  progMem.delete(set.id);
+  // le fichier est effacé un peu plus tard (le temps de pouvoir annuler)
+  setTimeout(() => {
+    const s = sets.get(set.id); if (s && s.prog && s.prog.v === p.v) return;
+    delAudio(progKey(set.id)).catch(() => {});
+    if (sb && user && p.o === user.id && p.f) { r2Call({ op: 'delete', id: p.f }).catch(() => {}); sb.storage.from('audio').remove([p.o + '/' + p.f]).catch(() => {}); }
+  }, 30000);
+  toast('Programme retiré');
+}
+// Le fichier : mémoire, puis appareil, puis cloud (et on le garde sur l'appareil)
+const progMem = new Map(), progLoading = new Map();
+function progBlob(set) {
+  const p = progOf(set); if (!p) return Promise.resolve(null);
+  const m = progMem.get(set.id); if (m && m.v === p.v) return Promise.resolve(m.blob);
+  const k = set.id + ':' + p.v; if (progLoading.has(k)) return progLoading.get(k);
+  const pr = (async () => {
+    const a = await getAudio(progKey(set.id)).catch(() => null);
+    if (a && a.blob && a.v === p.v) { progMem.set(set.id, { v: p.v, blob: a.blob }); return a.blob; }
+    if (!p.o) throw new Error('Ce programme est seulement sur l\'appareil qui l\'a ajouté.');
+    if (!sb || !user) throw new Error('Connecte-toi pour récupérer le programme.');
+    if (!navigator.onLine) throw new Error('Programme pas encore téléchargé sur cet appareil : ouvre-le une fois avec Internet.');
+    let data = null;
+    if (await r2On()) { try { const { url } = await r2Call({ op: 'get', id: p.f || set.id, owner: p.o }); const r = await fetch(url); if (r.ok) data = await r.blob(); } catch (e) {} }
+    if (!data) { const res = await sb.storage.from('audio').download(p.o + '/' + (p.f || set.id)); if (res.error || !res.data) throw new Error('Programme introuvable dans le cloud : demande à ' + (set.team ? 'la personne qui l\'a ajouté' : 'l\'appareil qui l\'a ajouté') + ' de le renvoyer.'); data = res.data; }
+    const blob = new Blob([await data.arrayBuffer()], { type: p.t || data.type });
+    await putAudio({ id: progKey(set.id), blob, prog: 1, v: p.v, up: true }).catch(() => {});
+    progMem.set(set.id, { v: p.v, blob });
+    return blob;
+  })().finally(() => progLoading.delete(k));
+  progLoading.set(k, pr);
+  return pr;
+}
+// Téléchargé à l'avance (set ouvert, sets à venir) pour l'avoir en mode scène même sans réseau
+async function progPrefetch(set) {
+  const p = progOf(set); if (!p) return;
+  try { await progBlob(set); } catch (e) { return; }
+  if (progIsPdf(p)) { pdfLib().catch(() => {}); fetch('vendor/pdf.worker.min.js?v=' + PDFV).catch(() => {}); }
+}
+// Afficheur (PDF page par page, ou image), avec zoom ; utilisé en mode scène et en plein écran
+function docView(root) {
+  const pane = root.querySelector('.stdpages'), st = { key: '', set: null, pdf: null, tok: 0, url: '', w: 0, zoom: Math.min(3, Math.max(1, +pref('stDocZ', '1') || 1)) };
+  let paintT = 0;
+  const msg = (t, retry) => { pane.innerHTML = `<p class="stdmsg">${esc(t)}</p>${retry ? '<button type="button" class="stdretry" data-dretry>Réessayer</button>' : ''}`; };
+  function clear() { st.key = ''; st.set = null; st.tok++; if (st.pdf) { try { st.pdf.destroy(); } catch (e) {} st.pdf = null; } if (st.url) { URL.revokeObjectURL(st.url); st.url = ''; } pane.innerHTML = ''; }
+  async function paint() {
+    if (!st.pdf) return;
+    const tok = ++st.tok, w = pane.clientWidth - 16; if (w < 40) return;
+    const keep = pane.scrollHeight > pane.clientHeight ? pane.scrollTop / pane.scrollHeight : 0;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), cssW = Math.round(w * st.zoom);
+    for (const c of pane.querySelectorAll('canvas.stdpg')) {
+      const pg = await st.pdf.getPage(+c.dataset.pg); if (tok !== st.tok) return;
+      const v1 = pg.getViewport({ scale: 1 }); let scale = cssW / v1.width * dpr;
+      const px = v1.width * v1.height * scale * scale; if (px > 9e6) scale *= Math.sqrt(9e6 / px); // mémoire du téléphone
+      const vp = pg.getViewport({ scale }), tmp = document.createElement('canvas');
+      tmp.width = Math.floor(vp.width); tmp.height = Math.floor(vp.height);
+      await pg.render({ canvasContext: tmp.getContext('2d'), viewport: vp }).promise; if (tok !== st.tok) return;
+      c.width = tmp.width; c.height = tmp.height; c.getContext('2d').drawImage(tmp, 0, 0);
+      c.style.width = cssW + 'px'; c.style.height = Math.round(cssW * v1.height / v1.width) + 'px';
+      if (keep && c.dataset.pg === '1') pane.scrollTop = keep * pane.scrollHeight;
+    }
+    if (keep) pane.scrollTop = keep * pane.scrollHeight;
+  }
+  const repaint = () => { clearTimeout(paintT); paintT = setTimeout(paint, 180); };
+  function applyZoom() { const im = pane.querySelector('img.stdimg'); if (im) im.style.width = st.zoom * 100 + '%'; else repaint(); root.querySelector('[data-dz="-1"]').disabled = st.zoom <= 1; root.querySelector('[data-dz="1"]').disabled = st.zoom >= 3; }
+  async function show(set) {
+    const p = progOf(set); if (!p) { clear(); return; }
+    const key = set.id + ':' + p.v; if (st.key === key) return;
+    clear(); st.key = key; st.set = set; const tok = st.tok;
+    root.querySelector('.stdn').textContent = '📄 ' + p.n;
+    msg('Chargement du programme…');
+    try {
+      const blob = await progBlob(set); if (st.key !== key || tok !== st.tok) return;
+      if (progIsPdf(p)) {
+        const L = await pdfLib();
+        const doc = await L.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
+        if (st.key !== key || tok !== st.tok) { doc.destroy(); return; }
+        st.pdf = doc; pane.innerHTML = '';
+        for (let i = 1; i <= doc.numPages; i++) { const c = document.createElement('canvas'); c.className = 'stdpg'; c.dataset.pg = i; c.setAttribute('aria-label', 'Page ' + i); pane.append(c); }
+        st.w = pane.clientWidth; await paint();
+      } else {
+        st.url = URL.createObjectURL(blob); pane.innerHTML = '';
+        const im = new Image(); im.className = 'stdimg'; im.alt = p.n; im.src = st.url; pane.append(im);
+      }
+      applyZoom(); pane.scrollTop = 0;
+    } catch (e) { if (st.key === key) { msg(errText(e), true); st.key = 'err:' + key; } }
+  }
+  root.addEventListener('click', e => {
+    const z = e.target.closest('[data-dz]'); if (z) { st.zoom = Math.min(3, Math.max(1, st.zoom + +z.dataset.dz * .25)); setPref('stDocZ', String(st.zoom)); applyZoom(); haptic(); return; }
+    if (e.target.closest('[data-dretry]') && st.set) { const s = st.set; st.key = ''; show(s); }
+  });
+  if (window.ResizeObserver) new ResizeObserver(() => { const w = pane.clientWidth; if (w && Math.abs(w - st.w) > 24) { st.w = w; repaint(); } }).observe(pane);
+  return { show, clear };
+}
+let stDocV = null;
+const stDocView = () => stDocV || (stDocV = docView($('#st-doc')));
+function drawStageDoc(set) {
+  const p = progOf(set), b = $('#st-docb'), on = !!p && pref('stDoc', '0') === '1';
+  b.classList.toggle('hidden', !p && !canEdit(set.team));
+  b.classList.toggle('on', on); b.classList.toggle('add', !p);
+  b.title = p ? (on ? 'Masquer le programme' : 'Afficher le programme (écran partagé)') : 'Ajouter le programme de l\'évènement (PDF, image)';
+  $('#stage').classList.toggle('withdoc', on);
+  if (on) stDocView().show(set);
+}
+$('#st-docb').onclick = () => {
+  const t = topNav(), set = t && sets.get(t.id); if (!set) return;
+  if (!progOf(set)) { progPick(set); setPref('stDoc', '1'); return; }
+  setPref('stDoc', pref('stDoc', '0') === '1' ? '0' : '1'); haptic(); drawStageDoc(set);
+};
+$('#st-doc [data-dx]').onclick = () => { setPref('stDoc', '0'); const t = topNav(), set = t && sets.get(t.id); if (set) drawStageDoc(set); };
+// Séparation : glisser pour changer la part du programme (25 % à 75 %), double-toucher = moitié-moitié
+{
+  const sp = $('#stage .stsplit'), dv = $('#stage .stdiv');
+  const setR = r => sp.style.setProperty('--stdr', String(Math.round(Math.max(.25, Math.min(.75, r)) * 1000) / 1000));
+  setR(+pref('stDocR', '.5') || .5);
+  dv.addEventListener('pointerdown', e => {
+    e.preventDefault(); try { dv.setPointerCapture(e.pointerId); } catch (er) {}
+    const r = sp.getBoundingClientRect(), row = getComputedStyle(sp).flexDirection === 'row';
+    const mv = ev => setR(row ? (r.right - ev.clientX) / r.width : (r.bottom - ev.clientY) / r.height);
+    const up = () => { dv.removeEventListener('pointermove', mv); dv.removeEventListener('pointerup', up); dv.removeEventListener('pointercancel', up); setPref('stDocR', sp.style.getPropertyValue('--stdr')); };
+    dv.addEventListener('pointermove', mv); dv.addEventListener('pointerup', up); dv.addEventListener('pointercancel', up);
+  });
+  dv.addEventListener('dblclick', () => { setR(.5); setPref('stDocR', '.5'); });
+}
+// Page du set : ligne « Programme »
+function drawProgRow(set) {
+  const b = $('#set-progb'); if (!b || !set) return;
+  const p = progOf(set), ed = canEdit(set.team);
+  b.classList.toggle('hidden', !!set.template || (!p && !ed));
+  b.classList.toggle('add', !p);
+  b.querySelector('span').textContent = progBusy === set.id ? 'Envoi du programme…' : p ? 'Programme : ' + p.n : '+ Programme de l\'évènement (PDF, image)';
+  b.querySelector('em').textContent = p ? 'Voir' : '';
+  if (p) setTimeout(() => progPrefetch(set), 400);
+}
+$('#set-progb').onclick = () => { const s = curSet(); if (!s || progBusy) return; if (!progOf(s)) progPick(s); else progSheet(s); };
+function progSheet(set) {
+  const p = progOf(set), ed = canEdit(set.team); if (!p) return;
+  const sh = sheet(`<p>Programme de l'évènement</p><small>${esc(p.n)} · ${moTxt(p.s || 0)}${set.team ? ' · visible par toute l\'équipe' : ''}</small><button type="button" class="ok pvw">Voir en plein écran</button><button type="button" class="alt pst">Mode scène avec le programme</button>${ed ? '<button type="button" class="alt prp">Remplacer par un autre fichier</button><button type="button" class="alt danger prm">Retirer le programme</button>' : ''}<button type="button" class="cancel">Fermer</button>`);
+  sh.querySelector('.pvw').onclick = () => { sh.remove(); progViewer(set); };
+  sh.querySelector('.pst').onclick = () => { sh.remove(); setPref('stDoc', '1'); openStage(set, 0); };
+  if (ed) {
+    sh.querySelector('.prp').onclick = () => { sh.remove(); progPick(set); };
+    sh.querySelector('.prm').onclick = () => { sh.remove(); ask('Retirer le programme de ce set ?' + (set.team ? ' L\'équipe ne le verra plus.' : ''), () => { progRemove(set); drawProgRow(set); }, 'Retirer'); };
+  }
+}
+function progViewer(set) {
+  const ov = document.createElement('div'); ov.className = 'progview';
+  ov.innerHTML = '<div class="stdoc"><div class="stdbar"><b class="stdn"></b><button type="button" data-dz="-1" aria-label="Dézoomer">−</button><button type="button" data-dz="1" aria-label="Zoomer">+</button><button type="button" class="pvx" aria-label="Fermer">✕</button></div><div class="stdpages"></div></div>';
+  document.body.append(ov);
+  const v = docView(ov.querySelector('.stdoc')); v.show(set);
+  ov.querySelector('.pvx').onclick = () => { v.clear(); ov.remove(); };
+}
 
 
 // ---------- Pense-bête de répétition (privé) ----------
@@ -8629,6 +8855,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [178, 'Mode scène : écran partagé avec le programme de l’évènement (PDF ou image). Ajoute-le sur la page du set, puis touche 📄 en mode scène.'],
   [177, 'Notes : range tes notes dans des dossiers (rangée de dossiers en haut de la liste, « 📁 Dossier » dans le menu ⋯ d’une note).'],
   [176, 'Notes : sur un appareil qui doit tout récupérer depuis le cloud, tes notes, sets et enregistrements arrivent en premier, avant le répertoire de chants.'],
   [175, 'Audios : un téléphone n’insiste plus pour récupérer un enregistrement que l’appareil qui l’a fait n’a pas encore envoyé ; la corbeille se vide de façon plus fiable.'],
