@@ -39,8 +39,10 @@ Deno.serve(async (req) => {
   // (Déclenché de temps en temps par l'app ; ne touche qu'aux éléments expirés.)
   if (op === "purge") {
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const { data, error } = await admin.rpc("purge_trash_service");
-    if (error) return json({ error: error.message }, 500);
+    // un échec passager (connexion à la base) est réessayé une fois ; le détail est gardé dans les journaux
+    let { data, error } = await admin.rpc("purge_trash_service");
+    if (error) { console.error("purge (1er essai)", error.code, error.message, error.details, error.hint); await new Promise((r) => setTimeout(r, 1500)); ({ data, error } = await admin.rpc("purge_trash_service")); }
+    if (error) { console.error("purge", error.code, error.message, error.details, error.hint); return json({ error: error.message, code: error.code }, 500); }
     const files: string[] = [];
     for (const d of (data || []) as { id: string; kind: string; owner: string; html?: string }[]) {
       if (!/^[0-9a-f-]{36}$/.test(d.owner || "")) continue;

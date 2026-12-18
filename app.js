@@ -2084,7 +2084,7 @@ async function uploadAudio(kind, o) {
         const { error } = await sb.storage.from('audio').upload(user.id + '/' + id, a.blob, { upsert: true, contentType: baseType(a.blob.type) });
         if (error) throw error;
       }
-      await putAudio({ ...a, up: true });
+      await putAudio({ ...a, up: true }); markCloud(id);
     } catch (e) { audioErr = errText(e); console.warn('audio', id, e); }
     finally { if (upProg.n) { upProg.done++; if (upProg.done >= upProg.n) upProg.n = upProg.done = 0; syncUI(); } }
   }
@@ -2104,7 +2104,13 @@ async function pull(full) {
     if (data.length < 500) break;
   }
 }
-const audioFail = new Map(); let audioT;
+// Audios introuvables dans le cloud : prochains essais espacés (1 min, 2, 4… jusqu'à 6 h), gardés
+// d'un lancement de l'app à l'autre pour ne pas redemander le même fichier en boucle.
+const audioFail = (() => { try { return new Map(Object.entries(JSON.parse(pref('audioFail', '{}')))); } catch (e) { return new Map(); } })(); let audioT;
+const audioFailSave = () => { const o = {}; for (const [k, v] of audioFail) if (Date.now() - v.t < 7 * 864e5) o[k] = v; setPref('audioFail', JSON.stringify(o)); };
+const audioWait = n => Math.min(6 * 3600000, 60000 * 2 ** (n - 1));
+// L'appareil qui a enregistré signale que l'audio est dans le cloud (les autres le téléchargent alors)
+function markCloud(id) { const r = recDocs.get(id); if (r && !r.cloud && !r.deleted && (!r.owner || (user && r.owner === user.id))) sysEdit('rec', r, { cloud: 1 }); audioFail.delete(id); }
 // Un enregistrement reçu en temps réel : on télécharge son audio aussitôt
 function audioSoon() { if (!sb || !user) return; clearTimeout(audioT); audioT = setTimeout(() => fetchMissingAudio().catch(() => {}), 300); }
 // Télécharge un enregistrement sur cet appareil (Cloudflare d'abord, sinon l'ancien stockage Supabase)
@@ -2182,7 +2188,7 @@ async function uploadPendingAudio() {
           const { error } = await sb.storage.from('audio').upload(user.id + '/' + a.id, a.blob, { upsert: true, contentType: baseType(a.blob.type) });
           if (error) throw error;
         }
-        await putAudio({ ...a, up: true }); n++;
+        await putAudio({ ...a, up: true }); markCloud(a.id); n++;
       } catch (e) { audioErr = errText(e); console.warn('audio (renvoi)', a.id, e); }
     }
   } finally { upPendingBusy = false; }
@@ -2216,7 +2222,9 @@ async function fetchMissingAudio1() {
   for (const [id, owner] of want) {
     if (ev.has(id) || have.has(id)) continue; // effacé pour la place : revient seulement si on l'écoute
     // absent du cloud : nouvel essai après 1 min, puis 2, 4, 8… (au plus 30 min)
-    const fl = audioFail.get(id); if (fl && Date.now() - fl.t < Math.min(30 * 60000, 60000 * 2 ** (fl.n - 1))) continue;
+    const fl = audioFail.get(id); if (fl && Date.now() - fl.t < audioWait(fl.n)) continue;
+    // enregistrement fait ailleurs et pas encore envoyé par cet appareil : on attend son signal
+    const rd = recDocs.get(id); if (rd && rd.dev && rd.dev !== myDev && !rd.cloud) continue;
     try {
       if (await getAudio(id)) continue;
       let data = null;
@@ -2230,10 +2238,10 @@ async function fetchMissingAudio1() {
       }
       if (data) {
         await putAudio({ id, blob: new Blob([await data.arrayBuffer()], { type: baseType(data.type) }), d: 0, up: true });
-        audioFail.delete(id);
+        if (audioFail.delete(id)) audioFailSave();
         if (document.querySelector(`.rec[data-id="${CSS.escape(id)}"]`)) loadAudio(id);
       }
-    } catch (e) { const fl = audioFail.get(id); audioFail.set(id, { t: Date.now(), n: Math.min(6, ((fl && fl.n) || 0) + 1) }); audioErr = errText(e); console.warn('audio', id, e); }
+    } catch (e) { const fl = audioFail.get(id); audioFail.set(id, { t: Date.now(), n: Math.min(10, ((fl && fl.n) || 0) + 1) }); audioFailSave(); audioErr = errText(e); console.warn('audio', id, e); }
   }
 }
 function syncSoon(ms = 300) { if (!sb || !user) return; clearTimeout(syncT); syncT = setTimeout(() => sync(), ms); }
@@ -4148,7 +4156,7 @@ function recOp(c, op, title) {
 }
 function newRec(parentId, team, title, part, voice) {
   return (id, d, t) => {
-    const r = { id, parentId, title: t, d, owner: user ? user.id : null, at: now() };
+    const r = { id, parentId, title: t, d, owner: user ? user.id : null, at: now(), dev: myDev };
     if (part) r.part = part; // partie de la structure (I, C1, R…) ; absente = chant complet
     if (voice) r.voice = voice; // voix guide (Soprano, Alto…)
     const o = { ...r, team: team || null, _ts: {}, ver: 0, dirty: true, seq: 1 };
@@ -8541,6 +8549,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [175, 'Audios : un téléphone n’insiste plus pour récupérer un enregistrement que l’appareil qui l’a fait n’a pas encore envoyé ; la corbeille se vide de façon plus fiable.'],
   [174, 'Correction : les notes ne se chargeaient plus quand le téléphone fermait le stockage de l’app (place, mise en veille). L’app se reconnecte maintenant toute seule.'],
   [173, 'Vidéos : envoi direct par WhatsApp, Messages, AirDrop… (bouton « 📤 Envoyer » juste après avoir filmé, dans la vidéo et dans Mes vidéos). Fichier au bon format et nom simple pour que WhatsApp l’accepte.'],
   [172, 'Accordeur : nouveau dessin pour chaque instrument (guitare, basses 4, 5 et 6 cordes, ukulélé) — bois, mécaniques, cordes d’épaisseur réelle — et choix de l’instrument en vignettes.'],
