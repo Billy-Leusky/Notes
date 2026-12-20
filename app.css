@@ -2178,3 +2178,10 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .sheet .dlist .dlb{flex:none;width:40px;height:44px;padding:0;margin:0;border-radius:11px;background:var(--fill2);color:var(--ink);font-size:17px}
 .sheet .dlist .dlb.del{color:var(--rec)}
 .sheet .dlist .dlb:disabled{opacity:.3}
+/* Titre provisoire (chant du set sans fiche) */
+.tmpb{font-style:normal;font-size:11px;font-weight:600;margin-left:6px;padding:1px 6px;border-radius:8px;border:1px dashed var(--mute);color:var(--mute);vertical-align:middle;white-space:nowrap}
+.tmpbox{margin:10px 0 4px;padding:10px 12px;border:1px dashed var(--line,#8886);border-radius:12px}
+.tmpbox p{margin:0 0 8px;font-size:14px}
+.tmpbtns{display:flex;flex-wrap:wrap;gap:6px}
+.tmpbtns button{flex:1 1 auto;margin:0}
+.sheet .pick .tmpadd small{display:block;font-size:12px;color:var(--mute);font-weight:400;margin-top:2px}

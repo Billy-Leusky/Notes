@@ -4508,7 +4508,7 @@ function drawItems(s) {
     const n = recsOf(it.id).length;
     const meta = [song && song.bpm && song.bpm + ' BPM', song && song.style, it.lead && 'Lead : ' + it.lead, n && '🎙 ' + n].filter(Boolean).join(' · ');
     const prev = i && !clean(it.sec || '') && pref('trnShow', '1') === '1' ? itemsOf(s.id)[i - 1] : null, tr = prev && trans(itemKey(prev), k);
-    return (tr && tr.lvl === 2 ? `<button type="button" class="trn" title="Passage délicat : touche pour les conseils"><span>↪ ${esc(keyLabel(itemKey(prev)))} → ${esc(keyLabel(k))}</span><em>${esc(tr.pivot)} avant</em></button>` : '') + (clean(it.sec || '') ? `<div class="itsec" data-sec="${esc(it.id)}"><span>${esc(it.sec)}</span>${secDur(it)}${ed ? '<i>Modifier</i>' : ''}</div>` : '') + `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
+    return (tr && tr.lvl === 2 ? `<button type="button" class="trn" title="Passage délicat : touche pour les conseils"><span>↪ ${esc(keyLabel(itemKey(prev)))} → ${esc(keyLabel(k))}</span><em>${esc(tr.pivot)} avant</em></button>` : '') + (clean(it.sec || '') ? `<div class="itsec" data-sec="${esc(it.id)}"><span>${esc(it.sec)}</span>${secDur(it)}${ed ? '<i>Modifier</i>' : ''}</div>` : '') + `<div class="itc" data-it="${esc(it.id)}"><span class="num">${i + 1}</span><button class="main" type="button"><span class="l1"><b>${esc(itemTitle(it))}</b>${it.songId ? '' : '<em class="tmpb" title="Titre provisoire : pas de fiche dans la bibliothèque">provisoire</em>'}${k ? `<span class="key${keyTone(k)}${ed ? ' ikey' : ''}" data-ikey="1">${esc(keyLabel(k))}${changed ? `<s>orig. ${esc(keyLabel(song.key))}</s>` : ''}</span>` : ed ? '<span class="key ikey addk" data-ikey="1">+ Ton</span>' : ''}</span>${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${pillsHTML(itemSt(it), true)}${it.note ? `<span class="note">↳ ${esc(it.note)}</span>` : ''}</button>${ed ? `<span class="mv"><button type="button" data-mv="-1" aria-label="Monter">${ARROW(0)}</button><button type="button" data-mv="1" aria-label="Descendre">${ARROW(1)}</button></span>` : ''}</div>`;
   }).join('') || '<p class="empty-st">Aucun chant pour l\'instant.</p>');
 }
 // ---------- Enchaînements entre chants ----------
@@ -4652,6 +4652,7 @@ function songPicker(set) {
     const list = [...songs.values()].filter(s => (s.team || '') === (set.team || '') && clean(s.title || '') && (!v || songMatch(s, fold(v)) !== null)).sort(cmpTitle);
     if (v) { const fv = fold(v), rk = new Map(list.map(s => [s.id, searchRank(s, fv, songMatch(s, fv))])); list.sort((a, b) => rk.get(a.id) - rk.get(b.id)); }
     box.innerHTML = (v && !list.some(s => clean(s.title).toLowerCase() === v) ? `<button class="create">+ Créer le chant « ${esc(clean(q.value))} »</button>` : '')
+      + (v ? `<button class="tmpadd">＋ Ajouter « ${esc(clean(q.value))} » sans fiche<small>Titre provisoire : rien n'est ajouté à ta bibliothèque. Tu pourras le relier plus tard.</small></button>` : '')
       // au plus 80 lignes : une grande bibliothèque (2 000 chants) reste fluide à chaque lettre tapée
       + list.slice(0, 80).map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${inSet.has(s.id) ? '<em class="in">déjà dans le set</em>' : ''}${s.key ? `<span class="key${keyTone(s.key)}">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('')
       + (list.length > 80 ? `<p class="empty-st pmore">+ ${list.length - 80} autres chants : tape quelques lettres du titre pour les trouver.</p>` : '')
@@ -4662,6 +4663,9 @@ function songPicker(set) {
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     let song;
+    if (b.classList.contains('tmpadd')) { const t = clean(q.value); if (!t) return; const list = itemsOf(set.id);
+      create('item', { setId: set.id, songId: null, title: t, key: null, struct: null, lead: '', note: '', pos: list.length ? list[list.length - 1].pos + 1 : 0 }, set.team);
+      drawItems(set); toast('« ' + t + ' » ajouté (titre provisoire)'); q.value = ''; draw(); return; }
     if (b.classList.contains('create')) song = create('song', { title: clean(q.value), artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '' }, set.team);
     else song = songs.get(b.dataset.pick);
     if (!song) return;
@@ -4848,7 +4852,8 @@ function renderItem() {
   $('#it-num').textContent = itemsOf(set.id).indexOf(it) + 1;
   $('#it-title').textContent = itemTitle(it);
   $('#it-open').classList.toggle('hidden', !song);
-  $('#it-info').textContent = song ? [song.key && 'Tonalité d\'origine : ' + keyLabel(song.key), song.bpm && song.bpm + ' BPM', song.sig, song.style].filter(Boolean).join(' · ') : 'Ce chant a été supprimé de la bibliothèque.';
+  $('#it-info').textContent = song ? [song.key && 'Tonalité d\'origine : ' + keyLabel(song.key), song.bpm && song.bpm + ' BPM', song.sig, song.style].filter(Boolean).join(' · ') : it.songId ? 'Ce chant a été supprimé de la bibliothèque.' : '';
+  drawTmp(c);
   $('#it-mod').textContent = modLine(it);
   drawItemKey(c); drawMetroBtns();
   $('#it-cp').classList.toggle('hidden', !(song && clean(cpText(song, it))));
@@ -4868,6 +4873,49 @@ function renderItem() {
   drawItemListen(c);
   drawPnote('#it-mine', '#it-pnote', it);
 }
+// ---------- Titre provisoire : un chant du set sans fiche dans la bibliothèque ----------
+// (titre pas sûr, chant entendu pendant le culte…) : on le corrige, on le relie à une fiche
+// existante, ou on crée la fiche quand on est sûr.
+function drawTmp({ it }) {
+  const box = $('#it-tmp'), on = !it.songId, ed = canEdit(it.team);
+  box.classList.toggle('hidden', !on); if (!on) return;
+  html(box, `<p><b>Titre provisoire</b> : ce chant n'a pas de fiche dans la bibliothèque.</p>${ed ? '<div class="tmpbtns"><button type="button" class="alt" data-tmp="name">✎ Corriger le titre</button><button type="button" class="alt" data-tmp="link">🔗 Relier à un chant</button><button type="button" class="alt" data-tmp="make">＋ Créer la fiche</button></div>' : ''}`);
+}
+function tmpLink(it, after) {
+  const sh = sheet(`<p>Relier « ${esc(itemTitle(it))} » à un chant de la bibliothèque</p><input class="fld pq" placeholder="Rechercher un chant…" autocomplete="off"><div class="pick"></div><button class="cancel">Fermer</button>`);
+  const q = sh.querySelector('.pq'), box = sh.querySelector('.pick');
+  q.value = itemTitle(it);
+  const draw = () => {
+    const fv = fold(clean(q.value)), all = [...songs.values()].filter(s => (s.team || '') === (it.team || '') && clean(s.title || ''));
+    // d'abord par le titre, puis mot par mot : un titre approximatif retrouve quand même le chant
+    let list = all.filter(s => !fv || songMatch(s, fv) !== null);
+    if (fv && !list.length) { const ws = fv.split(' ').filter(w => w.length > 2); list = all.filter(s => ws.some(w => fold(s.title).includes(w))); }
+    if (fv) { const rk = new Map(list.map(s => [s.id, searchRank(s, fv, songMatch(s, fv))])); list.sort((a, b) => (rk.get(a.id) ?? 9) - (rk.get(b.id) ?? 9)); } else list.sort(cmpTitle);
+    box.innerHTML = list.slice(0, 60).map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${s.artist ? `<small>${esc(s.artist)}</small>` : ''}${s.key ? `<span class="key${keyTone(s.key)}">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('') || '<p class="empty-st">Aucun chant trouvé : essaie un autre mot du titre ou des paroles.</p>';
+  };
+  q.addEventListener('input', draw); draw();
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-pick]'); if (!b) return; const song = songs.get(b.dataset.pick); if (!song) return;
+    edit('item', it, { songId: song.id, title: clean(song.title) }); sh.remove(); haptic();
+    toast('Relié à « ' + clean(song.title) + ' »'); if (after) after();
+  });
+}
+$('#it-tmp').addEventListener('click', e => {
+  const b = e.target.closest('[data-tmp]'), c = curItem(); if (!b || !c || !canEdit(c.it.team)) return;
+  const { it } = c, a = b.dataset.tmp;
+  if (a === 'name') { const sh = sheet(`<p>Titre du chant</p><input class="fld tn" value="${esc(itemTitle(it))}"><button class="ok">Enregistrer</button><button class="cancel">Annuler</button>`);
+    const f = sh.querySelector('.tn'); f.focus(); f.select();
+    const ok = () => { const t = clean(f.value); if (!t) return; edit('item', it, { title: t }); sh.remove(); renderItem(); };
+    sh.querySelector('.ok').onclick = ok; f.addEventListener('keydown', ev => { if (ev.key === 'Enter') ok(); }); return; }
+  if (a === 'link') { tmpLink(it, renderItem); return; }
+  if (a === 'make') {
+    const t = itemTitle(it), same = [...songs.values()].find(s => (s.team || '') === (it.team || '') && fold(clean(s.title || '')) === fold(t));
+    const mk = () => { const song = create('song', { title: t, artist: '', key: it.key || '', bpm: '', sig: '', dur: 0, style: '', struct: it.struct || [], links: '', notes: '' }, it.team);
+      edit('item', it, { songId: song.id, title: t, key: null, struct: null }); renderItem(); toast('Fiche « ' + t + ' » créée dans la bibliothèque'); };
+    if (same) ask('« ' + clean(same.title) + ' » existe déjà dans la bibliothèque. Relier ce chant à cette fiche ?', () => { edit('item', it, { songId: same.id, title: clean(same.title) }); renderItem(); toast('Relié à « ' + clean(same.title) + ' »'); }, 'Relier');
+    else mk();
+  }
+});
 function drawItemKey({ it, song }) {
   const base = (itemVer(it) || {}).key || (song && song.key) || '';
   $('#it-key').textContent = it.key ? keyLabel(it.key) + (base && base !== it.key ? ' (orig. ' + keyLabel(base) + ')' : '') : base ? keyLabel(base) : '—';
@@ -8849,7 +8897,7 @@ async function importBackup(f) {
     try {
     for (const s of d.songs) { if (s.deleted) continue; const h = have.get(key(s)); if (h) { map[s.id] = h.id; continue; } const c = create('song', strip(s), null); map[s.id] = c.id; ns++; }
     for (const st of d.sets || []) { if (st.deleted) continue; const c = create('set', strip(st), null); map[st.id] = c.id; nset++; }
-    for (const it of d.items || []) { if (it.deleted || !map[it.setId] || !map[it.songId]) continue; create('item', { ...strip(it), setId: map[it.setId], songId: map[it.songId] }, null); }
+    for (const it of d.items || []) { if (it.deleted || !map[it.setId] || (it.songId && !map[it.songId])) continue; create('item', { ...strip(it), setId: map[it.setId], songId: it.songId ? map[it.songId] : null }, null); }
     } finally { undoing = false; }
     for (const n of d.notes || []) { const id = uid(); await put('notes', { ...strip(n), id, team: null, _ts: {}, ver: 0, dirty: true, seq: 1, edited: n.edited || Date.now() }); nn++; }
     await flush(); refreshUI(true); pushSoon(300);
@@ -8904,6 +8952,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [180, 'Sets : ajoute un chant avec un titre provisoire, sans créer de fiche dans la bibliothèque. Plus tard, corrige le titre, relie-le à un chant existant ou crée sa fiche.'],
   [179, 'Mode scène : plusieurs documents par set (programme, textes, plan…). Passe de l’un à l’autre avec ‹ › ou en touchant le nom du document.'],
   [178, 'Mode scène : écran partagé avec le programme de l’évènement (PDF ou image). Ajoute-le sur la page du set, puis touche 📄 en mode scène.'],
   [177, 'Notes : range tes notes dans des dossiers (rangée de dossiers en haut de la liste, « 📁 Dossier » dans le menu ⋯ d’une note).'],
