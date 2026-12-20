@@ -5139,14 +5139,20 @@ async function saveVideo(blob, parentId, team, title, d0, how) {
 }
 async function freeSpaceTxt() { try { const e = await navigator.storage.estimate(); return e && e.quota ? Math.max(0, e.quota - e.usage) : 0; } catch (e) { return 0; } }
 // Choix : caméra du téléphone, filmer dans l'app (léger), importer
-async function vidStart(parentId, team, title) {
+async function vidStart(parentId, team, title, ctx) {
   if (rec || vrec) { toast('Un enregistrement est déjà en cours.'); return; }
+  ctx = ctx || {};
   const free = await freeSpaceTxt();
   const sh = sheet(`<p><span class="recico" aria-hidden="true"><i></i>REC</span> Vidéo</p><small class="calsum">Gardée sur cet appareil seulement (pas dans le cloud).${free ? ' Place libre pour l\'app : ≈ ' + mo(free) + '.' : ''}</small>
     <button class="ok vcam">📷 Caméra ${/iPad/.test(devName()) ? 'de l\'iPad' : 'du téléphone'}<small>meilleure qualité · ≈ 60 à 100 Mo par minute</small></button>
     <button class="alt vapp"><span class="recico" aria-hidden="true"><i></i>REC</span> Filmer dans l'app<small>léger (720p) · ≈ 9 Mo par minute · 20 min ≈ 180 Mo</small></button>
+    <button class="alt vrm">📡 Mode caméra télécommandée<small>cet appareil filme · tu lances et arrêtes depuis ton autre appareil</small></button>
+    <button class="alt vctl">🎮 Piloter la caméra d'un autre appareil<small>voir l'image, lancer et arrêter la vidéo à distance</small></button>
     <button class="alt vimp">Importer une vidéo déjà filmée</button><button class="cancel">Annuler</button>`);
   sh.classList.add('vstartsh');
+  const needAcc = () => { if (user && sb) return true; toast('Connecte-toi (☁️) avec le même compte sur les deux appareils pour la télécommande.'); return false; };
+  sh.querySelector('.vrm').onclick = () => { if (!needAcc()) return; sh.remove(); vrecOpen(parentId, team, title + ' – ' + dShort(todayISO()), { remote: true, set: ctx.set || null, base: title }); };
+  sh.querySelector('.vctl').onclick = () => { if (!needAcc()) return; sh.remove(); camRemote({ set: ctx.set || null, item: ctx.item || null }); };
   const pick = capture => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'video/*'; if (capture) i.setAttribute('capture', 'environment');
     i.style.cssText = 'position:fixed;left:-9999px;opacity:0'; document.body.append(i); // iPhone : un champ détaché peut perdre la vidéo choisie
     i.onchange = async () => { const f = i.files && i.files[0]; setTimeout(() => i.remove(), 1000); if (!f) return; sh.remove(); toast('Vidéo en cours d\'enregistrement sur l\'appareil…'); try { await saveVideo(f, parentId, team, title + ' – ' + dShort(todayISO()), 0, 'fichier ' + (f.type || f.name.split('.').pop())); } catch (e) { toast(e && e.name === 'QuotaExceededError' ? 'Vidéo trop lourde pour la place disponible sur l\'appareil.' : 'Vidéo non gardée : ' + ((e && (e.name + ' ' + (e.message || ''))) || 'erreur')); } };
@@ -5159,11 +5165,15 @@ async function vidStart(parentId, team, title) {
 // 720p, ~1,1 Mbit/s : chaque morceau (2 s) est rangé tout de suite dans l'appareil (rien ne reste en
 // mémoire, et rien n'est perdu si l'app est fermée : la vidéo est récupérée au lancement suivant).
 let vrec = null;
-async function vrecOpen(parentId, team, title) {
+async function vrecOpen(parentId, team, title, opts) {
+  opts = opts || {};
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast('Filmer dans l\'app n\'est pas possible ici : choisis « Caméra ».'); return; }
   const ov = document.createElement('div'); ov.className = 'vrec';
   ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vtop"><b class="vtitle"></b><span class="vtime">0:00</span></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
   ov.querySelector('.vtitle').textContent = title; document.body.append(ov);
+  // Mode télécommandé : l'autre appareil (même compte) voit l'image, lance et arrête la vidéo
+  let cam = null;
+  const setTarget = (p, t, ti) => { parentId = p; team = t; title = ti; ov.querySelector('.vtitle').textContent = title; if (cam) cam.state(); };
   let facing = 'environment', stream = null;
   const open = async () => {
     if (stream) stream.getTracks().forEach(t => t.stop());
@@ -5171,10 +5181,12 @@ async function vrecOpen(parentId, team, title) {
     catch (e) { toast(e && e.name === 'NotAllowedError' ? 'Accès à la caméra refusé (Réglages de l\'appareil).' : 'Caméra indisponible.'); close(); return false; }
     stream.__keep = 1; try { ov.querySelector('.vprev').srcObject = stream; } catch (e) {} ov.querySelector('.vprev').classList.toggle('mirror', facing === 'user'); return true;
   };
-  const close = () => { if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
+  const close = () => { if (cam) { cam.end(); cam = null; } if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
+  // après une prise en mode télécommandé, la caméra reste prête pour la suivante
+  const ready = () => { ov.classList.remove('on'); ov.querySelector('.vtime').textContent = '0:00'; if (cam) cam.state(); };
   audioSess('play-and-record');
   if (!(await open())) return;
-  ov.querySelector('.vx').onclick = () => { if (vrec) vrecStop(); else close(); };
+  ov.querySelector('.vx').onclick = () => { if (vrec && !cam) vrecStop(); else if (vrec) { vrecStop(); setTimeout(close, 300); } else close(); };
   ov.querySelector('.vflip').onclick = () => { if (vrec) return; facing = facing === 'environment' ? 'user' : 'environment'; open(); };
   ov.querySelector('.vgo').onclick = () => {
     if (vrec) { vrecStop(); return; }
@@ -5182,18 +5194,25 @@ async function vrecOpen(parentId, team, title) {
     const ro = { videoBitsPerSecond: 1100000, audioBitsPerSecond: 128000 }; if (type) ro.mimeType = type;
     let mr; try { mr = new MediaRecorder(stream, ro); } catch (e) { mr = new MediaRecorder(stream); }
     const key = uid(); let n = 0, pend = Promise.resolve(); const mem = [];
-    vrec = { mr, key, mem, start: Date.now(), parentId, team, title, ov, close, type: mr.mimeType || type || 'video/mp4' };
+    vrec = { mr, key, mem, start: Date.now(), parentId, team, title, ov, close: cam ? ready : close, type: mr.mimeType || type || 'video/mp4', cam: !!cam };
     setPref('vrecPending', JSON.stringify({ key, parentId, team, title, type: vrec.type }));
     mr.ondataavailable = ev => { if (!ev.data || !ev.data.size) return; const k = n++; mem.push(ev.data); pend = pend.then(() => put('video', { id: key + '~' + String(k).padStart(5, '0'), part: key, blob: ev.data })).catch(() => { toast('Plus de place sur l\'appareil : vidéo arrêtée.'); vrecStop(); }); vrec && (vrec.pend = pend); };
     stream.getVideoTracks()[0].addEventListener('ended', () => { if (vrec && vrec.mr === mr) vrecStop(); });
     mr.start(2000); keepAwake(true); ov.classList.add('on');
     vrec.iv = setInterval(() => { ov.querySelector('.vtime').textContent = fmt((Date.now() - vrec.start) / 1000); }, 500);
+    if (cam) cam.state();
   };
+  if (opts.remote) {
+    cam = camHost({ ov, item0: parentId, stream: () => stream, facing: () => facing, set: opts.set, base: opts.base || title, setTarget,
+      start: () => { if (!vrec) ov.querySelector('.vgo').click(); }, stop: () => { if (vrec && vrec.ov === ov) vrecStop(); },
+      flip: () => { if (!vrec) ov.querySelector('.vflip').click(); } });
+    ov.classList.add('rmt'); keepAwake(true); ov.querySelector('.vx').textContent = 'Quitter';
+  }
 }
 function vrecStop() {
   const v = vrec; if (!v) return; vrec = null; clearInterval(v.iv);
   const d = (Date.now() - v.start) / 1000;
-  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d, v.mem); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } };
+  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { const o = await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d, v.mem); if (v.cam) camSay('saved', { title: v.title, d, ok: !!o }); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } };
   try { v.mr.stop(); } catch (e) { v.mr.onstop(); }
 }
 // iPhone / iPad : une vidéo faite de morceaux relus depuis la base de l'appareil peut devenir illisible
@@ -5214,8 +5233,125 @@ async function vidAssemble(key, parentId, team, title, type, d, mem) {
   let blob; try { blob = await solidBlob(src, t); } catch (e) { blob = new Blob(src, { type: t }); }
   const o = await saveVideo(blob, parentId, team, title, d, 'app ' + type + ' · ' + src.length + ' morceaux' + (src === mem ? ' (mémoire)' : ''));
   if (!(await vidCheck(o.id, blob.size))) { remove('rec', o); await del('video', o.id).catch(() => {}); refreshUI(true); toast('⚠️ La vidéo n\'a pas pu être rangée correctement : les morceaux sont gardés, elle sera reconstruite au prochain lancement.'); return; }
-  try { localStorage.removeItem('vrecPending'); } catch (e) {}
+  try { const p = JSON.parse(localStorage.getItem('vrecPending') || 'null'); if (!p || p.key === key) localStorage.removeItem('vrecPending'); } catch (e) {}
   for (const x of parts) await del('video', x.id);
+  return o;
+}
+// ---------- Caméra télécommandée (deux appareils du même compte) ----------
+// Un appareil passe en « mode caméra » (image ouverte, prêt à filmer) ; un autre appareil connecté au
+// même compte voit son image (≈ 1 image/s), lance et arrête la vidéo. Canal temps réel PRIVÉ
+// « cam-<compte> » (règles d'accès côté serveur : seul ce compte peut l'écouter ou y écrire).
+// La vidéo reste sur l'appareil qui filme, comme d'habitude.
+let camCh = null, camUsers = 0, camReady = null;
+const camOn = new Map(); // évènement → Set de fonctions
+function camJoin() {
+  if (!sb || !user) return Promise.reject(new Error('compte'));
+  camUsers++;
+  if (camReady) return camReady;
+  camReady = new Promise((res, rej) => {
+    try {
+      camCh = sb.channel('cam-' + user.id, { config: { private: true, broadcast: { self: false } } });
+      for (const ev of ['st', 'img', 'hello', 'cmd', 'saved', 'bye']) camCh.on('broadcast', { event: ev }, ({ payload }) => { for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
+      let done = false;
+      camCh.subscribe(st => {
+        if (st === 'SUBSCRIBED' && !done) { done = true; res(camCh); }
+        else if ((st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') && !done) { done = true; rej(new Error(st)); }
+      });
+    } catch (e) { rej(e); }
+  });
+  camReady.catch(() => { camReady = null; if (camCh) { try { sb.removeChannel(camCh); } catch (e) {} camCh = null; } });
+  return camReady;
+}
+function camLeave() { camUsers = Math.max(0, camUsers - 1); if (camUsers || !camCh) return; try { sb.removeChannel(camCh); } catch (e) {} camCh = null; camReady = null; }
+function camListen(ev, f) { if (!camOn.has(ev)) camOn.set(ev, new Set()); camOn.get(ev).add(f); return () => camOn.get(ev).delete(f); }
+function camSay(ev, payload) { if (!camCh) return; try { const r = camCh.send({ type: 'broadcast', event: ev, payload: { from: myDev, ...payload } }); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+// Côté caméra
+function camHost(c) {
+  let seen = 0, frT = 0, stT = 0, gone = false, item = c.set ? c.item0 || null : null;
+  const its = () => c.set ? itemsOf(c.set.id).map(it => ({ id: it.id, t: itemTitle(it) })) : null;
+  const state = () => camSay('st', { name: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
+  const frame = () => {
+    if (gone || Date.now() - seen > 12000) return; // personne ne regarde : on n'envoie pas d'images
+    const v = c.ov.querySelector('.vprev'); if (!v || !v.videoWidth) return;
+    const w = 240, h = Math.round(w * v.videoHeight / v.videoWidth), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); if (c.facing() === 'user') { g.translate(w, 0); g.scale(-1, 1); } g.drawImage(v, 0, 0, w, h);
+    camSay('img', { img: cv.toDataURL('image/jpeg', .55) });
+  };
+  const offs = [
+    camListen('hello', () => { const first = Date.now() - seen > 12000; seen = Date.now(); if (first) { state(); frame(); } }),
+    camListen('cmd', p => {
+      if (p.to !== myDev) return; seen = Date.now();
+      if (p.c === 'start') {
+        if (c.set && p.item) { const it = items.get(p.item); if (it && !it.deleted) { item = it.id; c.setTarget(it.id, it.team, (itemRecTitles({ set: c.set, it })[1] || itemTitle(it)) + ' – ' + dShort(todayISO())); } }
+        else if (c.set && !p.item && !item) { const first = itemsOf(c.set.id)[0]; if (first) { item = first.id; c.setTarget(first.id, first.team, (itemRecTitles({ set: c.set, it: first })[1] || itemTitle(first)) + ' – ' + dShort(todayISO())); } }
+        c.start();
+      } else if (p.c === 'stop') c.stop();
+      else if (p.c === 'flip') c.flip();
+      setTimeout(state, 250);
+    })
+  ];
+  camJoin().then(() => { state(); toast('📡 Mode caméra : pilote-le depuis ton autre appareil (même compte).'); }).catch(() => toast('Télécommande indisponible (connexion) : tu peux quand même filmer ici.'));
+  frT = setInterval(frame, 1000); stT = setInterval(state, 3000);
+  // badge sur l'image : indique que l'appareil est pilotable
+  const bd = document.createElement('span'); bd.className = 'vrmb'; bd.textContent = '📡 Télécommande'; c.ov.querySelector('.vtop').append(bd);
+  return { state, end() { gone = true; clearInterval(frT); clearInterval(stT); offs.forEach(f => f()); camSay('bye', {}); setTimeout(camLeave, 300); } };
+}
+// Côté télécommande
+function camRemote(ctx) {
+  ctx = ctx || {};
+  const cams = new Map(); // devId → { st, img, at }
+  const sh = sheet('<p>🎮 Télécommande caméra</p><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><button class="cancel">Fermer</button>');
+  sh.classList.add('camsh');
+  const list = sh.querySelector('.camlist');
+  const pick = {}; // devId → chant choisi (sets)
+  const stageItem = setId => { const t = topNav(); if (t && t.v === 'stage' && t.id === setId) { const it = itemsOf(setId)[t.i || 0]; return it && it.id; } return null; };
+  const draw = () => {
+    for (const [k, c] of cams) if (Date.now() - c.at > 9000) cams.delete(k);
+    if (!cams.size) { if (!list.querySelector('.camwait')) list.innerHTML = '<p class="empty-st camwait">Aucune caméra pour l\'instant.<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p>'; return; }
+    list.querySelector('.camwait') && list.querySelector('.camwait').remove();
+    for (const el of list.querySelectorAll('.camc')) if (!cams.has(el.dataset.dev)) el.remove();
+    for (const [dev, c] of cams) {
+      let el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`);
+      if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><img alt=""><span class="camtm"></span></div><b class="camn"></b><small class="camt"></small><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el); }
+      const st = c.st || {};
+      if (c.img) el.querySelector('img').src = c.img;
+      el.classList.toggle('rec', !!st.rec);
+      el.querySelector('.camn').textContent = (st.name || 'Appareil') + (st.rec ? ' · ● en train de filmer' : ' · prêt');
+      el.querySelector('.camt').textContent = st.title || '';
+      el.querySelector('.camtm').textContent = st.rec && st.t0 ? fmt((Date.now() - st.t0 - (c.skew || 0)) / 1000) : '';
+      const sel = el.querySelector('.camit'), set = st.set;
+      sel.classList.toggle('hidden', !set || !set.its || !set.its.length || !!st.rec);
+      if (set && set.its) {
+        const want = pick[dev] || stageItem(set.id) || set.item || (set.its[0] || {}).id;
+        const sig = set.its.map(x => x.id + x.t).join('|');
+        if (sel.__sig !== sig) { sel.__sig = sig; html(sel, set.its.map((x, i) => `<option value="${esc(x.id)}">${i + 1}. ${esc(x.t)}</option>`).join('')); }
+        if (document.activeElement !== sel) sel.value = want;
+      }
+      const go = el.querySelector('.camgo'); go.textContent = st.rec ? '■ Arrêter' : '● Filmer'; go.className = (st.rec ? 'danger' : 'ok') + ' camgo';
+      el.querySelector('.camflip').classList.toggle('hidden', !!st.rec);
+    }
+  };
+  const offs = [
+    camListen('st', p => { const c = cams.get(p.from) || {}; c.st = p; c.at = Date.now(); c.skew = p.now ? Date.now() - p.now : 0; cams.set(p.from, c); draw(); }),
+    camListen('img', p => { const c = cams.get(p.from); if (!c) { camSay('hello', {}); return; } c.img = p.img; c.at = Date.now(); draw(); }),
+    camListen('bye', p => { cams.delete(p.from); draw(); }),
+    camListen('saved', p => { const c = cams.get(p.from); toast(p.ok ? '🎬 Vidéo gardée sur ' + ((c && c.st && c.st.name) || 'l\'autre appareil') + ' : ' + (p.title || '') + ' (' + fmt(p.d || 0) + ')' : '⚠️ La vidéo n\'a pas pu être rangée sur l\'autre appareil.'); })
+  ];
+  list.addEventListener('change', e => { const sel = e.target.closest('.camit'); if (sel) pick[sel.closest('.camc').dataset.dev] = sel.value; });
+  list.addEventListener('click', e => {
+    const el = e.target.closest('.camc'); if (!el) return; const dev = el.dataset.dev, c = cams.get(dev); if (!c) return;
+    if (e.target.closest('.camgo')) {
+      const rec = c.st && c.st.rec, sel = el.querySelector('.camit');
+      camSay('cmd', { to: dev, c: rec ? 'stop' : 'start', item: !rec && sel && !sel.classList.contains('hidden') ? sel.value : null }); haptic();
+      // retour immédiat en attendant la confirmation de la caméra
+      c.st = { ...c.st, rec: !rec, t0: rec ? 0 : Date.now() - (c.skew || 0) }; draw();
+    } else if (e.target.closest('.camflip')) camSay('cmd', { to: dev, c: 'flip' });
+  });
+  const hi = () => camSay('hello', {});
+  let hiT = 0, tick = 0;
+  camJoin().then(() => { hi(); hiT = setInterval(hi, 4000); }).catch(() => { list.innerHTML = '<p class="empty-st">Télécommande indisponible : vérifie la connexion Internet et que tu es connecté (☁️).</p>'; });
+  tick = setInterval(draw, 500);
+  new MutationObserver((_, ob) => { if (sh.isConnected) return; ob.disconnect(); clearInterval(hiT); clearInterval(tick); offs.forEach(f => f()); camLeave(); }).observe(document.body, { childList: true });
 }
 // Lancement : une vidéo interrompue (app fermée pendant le tournage) est récupérée
 async function vidRecover() {
@@ -5237,7 +5373,7 @@ async function vidClean(days) {
 }
 $('#s-vid').onclick = () => { const s = curSong(); if (s) vidStart(s.id, s.team, clean(s.title || '') || 'Vidéo'); };
 $('#n-vid').onclick = () => { if (!cur) return; save(); const line = range && lineAt(range); vidStart(cur.id, null, lineTitle(line) || clean(cur.title || '') || 'Vidéo'); };
-$('#it-vid').onclick = () => { const c = curItem(); if (c) vidStart(c.it.id, c.it.team, itemRecTitles(c)[0] || 'Vidéo'); };
+$('#it-vid').onclick = () => { const c = curItem(); if (c) vidStart(c.it.id, c.it.team, itemRecTitles(c)[0] || 'Vidéo', { set: c.set, item: c.it.id }); };
 // ---------- Envoi de vidéos à des membres de l'équipe ----------
 // La vidéo passe par le cloud (Cloudflare R2) seulement le temps du transfert : morceaux de 8 Mo,
 // reprise là où on en était, effacée dès que tout le monde l'a reçue (au plus tard après 7 jours).
@@ -6352,8 +6488,9 @@ $('#st-vid').onclick = () => {
   const t = topNav(); if (!t || t.v !== 'stage') return;
   const set = sets.get(t.id); if (!set) return;
   const it = itemsOf(set.id)[t.i || 0]; if (!it) return;
-  vidStart(it.id, it.team, itemRecTitles({ set, it })[1] || 'Vidéo');
+  vidStart(it.id, it.team, itemRecTitles({ set, it })[1] || 'Vidéo', { set, item: it.id });
 };
+$('#set-cam').onclick = () => { const s = curSet(); if (!s) return; const it = itemsOf(s.id)[0]; if (!it) { toast('Ajoute d\'abord des chants au set.'); return; } vidStart(it.id, it.team, itemRecTitles({ set: s, it })[1] || 'Vidéo', { set: s, item: it.id }); };
 // ---------- Fiche « séquence » d'un chant (Ableton) ----------
 // Ce que joue la séquence : nom de la scène, clic, pads, décompte, durée, consigne. Visible en mode scène.
 const seqSummary = s => { const q = s && s.abseq; if (!q) return ''; return [clean(q.name || ''), q.click && 'clic', q.pads && 'pads', q.count && 'décompte', q.guide && 'voix guide', clean(q.dur || '')].filter(Boolean).join(' · '); };
@@ -8958,6 +9095,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [182, 'Vidéo télécommandée : mets un appareil en « 📡 Mode caméra », puis lance et arrête la vidéo depuis ton autre appareil (même compte), avec l’image en direct. Marche depuis une note, un chant, un set ou le mode scène.'],
   [181, 'Notes : « Transformer en set » ne crée plus de fiches pour les chants inconnus, ils deviennent des titres provisoires. Une pastille de chant sans fiche peut aussi être reliée à un chant de la bibliothèque.'],
   [180, 'Sets : ajoute un chant avec un titre provisoire, sans créer de fiche dans la bibliothèque. Plus tard, corrige le titre, relie-le à un chant existant ou crée sa fiche.'],
   [179, 'Mode scène : plusieurs documents par set (programme, textes, plan…). Passe de l’un à l’autre avec ‹ › ou en touchant le nom du document.'],
