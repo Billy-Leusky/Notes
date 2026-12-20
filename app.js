@@ -471,10 +471,12 @@ function recsAfter(c) {
 function newSongFromNote(c) {
   const title = clean(c.textContent), recs = recsAfter(c);
   const spaces = [['', 'Mon espace'], ...teams.filter(t => t.role === 'admin').map(t => [t.id, t.name])];
-  const sh = sheet(`<p></p><small>Ce chant n'est pas encore dans la bibliothèque.</small><small>Titre</small><input class="fld nst-t" autocomplete="off">${spaces.length > 1 ? `<small>Dans</small><select class="fld nst-sp">${spaces.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')}</select>` : ''}${recs.length ? `<label class="chk"><input type="checkbox" class="nst-r" checked> Ajouter ${recs.length > 1 ? 'les ' + recs.length + ' enregistrements qui suivent' : 'l\'enregistrement qui suit'} dans la note</label>` : ''}<button class="ok nst-go">Créer la fiche</button><button class="alt nst-txt">Remettre en texte</button><button class="cancel">Plus tard</button>`);
+  const sh = sheet(`<p></p><small>Ce chant n'est pas encore dans la bibliothèque. Tu peux le laisser tel quel (titre provisoire), le relier à un chant existant ou créer sa fiche.</small><small>Titre</small><input class="fld nst-t" autocomplete="off">${spaces.length > 1 ? `<small>Dans</small><select class="fld nst-sp">${spaces.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')}</select>` : ''}${recs.length ? `<label class="chk"><input type="checkbox" class="nst-r" checked> Ajouter ${recs.length > 1 ? 'les ' + recs.length + ' enregistrements qui suivent' : 'l\'enregistrement qui suit'} dans la note</label>` : ''}<button class="ok nst-go">Créer la fiche</button><button class="alt nst-link">🔗 Relier à un chant de la bibliothèque</button><button class="alt nst-txt">Remettre en texte</button><button class="cancel">Plus tard</button>`);
   sh.querySelector('p').textContent = '« ' + title + ' »';
   sh.querySelector('.nst-t').value = title;
   if (sh.querySelector('.nst-sp')) sh.querySelector('.nst-sp').value = space && teamOf(space) && teamOf(space).role === 'admin' ? space : '';
+  sh.querySelector('.nst-link').onclick = () => { sh.remove(); findSongSheet('« ' + title + ' » : quel chant ?', title, undefined, s => {
+    noteSnapT = 0; noteSnap(); noteSnapT = 0; c.dataset.song = s.id; nsongRefresh(c); sched(); toast('Relié à « ' + clean(s.title) + ' »'); }); };
   sh.querySelector('.nst-txt').onclick = () => { noteSnapT = 0; noteSnap(); noteSnapT = 0; c.replaceWith(document.createTextNode(title)); sh.remove(); sched(); };
   sh.querySelector('.nst-go').onclick = async () => {
     const t = clean(sh.querySelector('.nst-t').value) || title, team = (sh.querySelector('.nst-sp') || {}).value || null;
@@ -581,7 +583,7 @@ function noteToSet() {
   if (sh.querySelector('.ns-sp')) sh.querySelector('.ns-sp').value = space && teamOf(space) && teamOf(space).role === 'admin' ? space : '';
   const draw = () => {
     const n = cand.filter(c => c.on).length;
-    html(sh.querySelector('.nslist'), cand.map((c, k) => `<button type="button" data-ci="${k}" class="${c.on ? 'on' : ''}"><i>${c.on ? '✓' : ''}</i><b>${esc(c.title)}</b><small>${c.song ? '♪ dans la bibliothèque' + (c.song.key ? ' · ' + esc(keyLabel(c.song.key)) : '') : 'nouvelle fiche'}</small></button>`).join(''));
+    html(sh.querySelector('.nslist'), cand.map((c, k) => `<button type="button" data-ci="${k}" class="${c.on ? 'on' : ''}"><i>${c.on ? '✓' : ''}</i><b>${esc(c.title)}</b><small>${c.song ? '♪ dans la bibliothèque' + (c.song.key ? ' · ' + esc(keyLabel(c.song.key)) : '') : 'titre provisoire (sans fiche)'}</small></button>`).join(''));
     const go = sh.querySelector('.ns-go'); go.disabled = !n; go.textContent = n ? 'Créer le set (' + n + ' chant' + (n > 1 ? 's' : '') + ')' : 'Choisis au moins un chant';
   };
   draw();
@@ -594,11 +596,12 @@ function noteToSet() {
       let s = c.song;
       // le set est dans un autre espace que la fiche : on reprend la fiche de même titre de cet espace, sinon on en crée une copie
       if (s && (s.team || null) !== team) s = [...songs.values()].find(x => (x.team || null) === team && fold(x.title || '') === fold(s.title || '')) || create('song', { title: s.title, artist: s.artist || '', key: s.key || '', bpm: s.bpm || '', sig: s.sig || '', dur: s.dur || 0, style: s.style || '', struct: s.struct || [], links: '', notes: '', chordpro: s.chordpro || '' }, team);
-      if (!s) { s = create('song', { title: c.title, artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '' }, team); made++; }
-      create('item', { setId: set.id, songId: s.id, title: clean(s.title), key: null, struct: null, lead: '', note: '', pos: pos++ }, team);
+      // pas de fiche : titre provisoire dans le set (rien n'est ajouté à la bibliothèque)
+      if (!s) made++;
+      create('item', { setId: set.id, songId: s ? s.id : null, title: clean(s ? s.title : c.title), key: null, struct: null, lead: '', note: '', pos: pos++ }, team);
     }
     sh.remove(); haptic();
-    toast('Set « ' + set.name + ' » créé (' + pos + ' chant' + (pos > 1 ? 's' : '') + (made ? ', dont ' + made + ' nouvelle' + (made > 1 ? 's' : '') + ' fiche' + (made > 1 ? 's' : '') : '') + ')');
+    toast('Set « ' + set.name + ' » créé (' + pos + ' chant' + (pos > 1 ? 's' : '') + (made ? ', dont ' + made + ' titre' + (made > 1 ? 's' : '') + ' provisoire' + (made > 1 ? 's' : '') : '') + ')');
     await $('#back').onclick();
     if (team !== (space || null)) { space = team || ''; setPref('space', space); }
     tab = 'sets'; setPref('tab', tab); go('set', { id: set.id });
@@ -4881,23 +4884,26 @@ function drawTmp({ it }) {
   box.classList.toggle('hidden', !on); if (!on) return;
   html(box, `<p><b>Titre provisoire</b> : ce chant n'a pas de fiche dans la bibliothèque.</p>${ed ? '<div class="tmpbtns"><button type="button" class="alt" data-tmp="name">✎ Corriger le titre</button><button type="button" class="alt" data-tmp="link">🔗 Relier à un chant</button><button type="button" class="alt" data-tmp="make">＋ Créer la fiche</button></div>' : ''}`);
 }
-function tmpLink(it, after) {
-  const sh = sheet(`<p>Relier « ${esc(itemTitle(it))} » à un chant de la bibliothèque</p><input class="fld pq" placeholder="Rechercher un chant…" autocomplete="off"><div class="pick"></div><button class="cancel">Fermer</button>`);
-  const q = sh.querySelector('.pq'), box = sh.querySelector('.pick');
-  q.value = itemTitle(it);
+// Chercher un chant de la bibliothèque à partir d'un titre approximatif ; team === undefined : tous les espaces (le sien d'abord)
+function findSongSheet(head, q0, team, onPick) {
+  const sh = sheet(`<p></p><input class="fld pq" placeholder="Rechercher un chant…" autocomplete="off"><div class="pick"></div><button class="cancel">Fermer</button>`);
+  sh.querySelector('p').textContent = head;
+  const q = sh.querySelector('.pq'), box = sh.querySelector('.pick'); q.value = q0 || '';
+  const mine = s => (s.team || null) === (team === undefined ? (space || null) : (team || null)) ? 0 : 1;
   const draw = () => {
-    const fv = fold(clean(q.value)), all = [...songs.values()].filter(s => (s.team || '') === (it.team || '') && clean(s.title || ''));
-    // d'abord par le titre, puis mot par mot : un titre approximatif retrouve quand même le chant
+    const fv = fold(clean(q.value)), all = [...songs.values()].filter(s => !s.deleted && clean(s.title || '') && (team === undefined || (s.team || null) === (team || null)));
+    // d'abord titre / paroles, puis mot par mot : un titre approximatif retrouve quand même le chant
     let list = all.filter(s => !fv || songMatch(s, fv) !== null);
     if (fv && !list.length) { const ws = fv.split(' ').filter(w => w.length > 2); list = all.filter(s => ws.some(w => fold(s.title).includes(w))); }
-    if (fv) { const rk = new Map(list.map(s => [s.id, searchRank(s, fv, songMatch(s, fv))])); list.sort((a, b) => (rk.get(a.id) ?? 9) - (rk.get(b.id) ?? 9)); } else list.sort(cmpTitle);
-    box.innerHTML = list.slice(0, 60).map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${s.artist ? `<small>${esc(s.artist)}</small>` : ''}${s.key ? `<span class="key${keyTone(s.key)}">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('') || '<p class="empty-st">Aucun chant trouvé : essaie un autre mot du titre ou des paroles.</p>';
+    if (fv) { const rk = new Map(list.map(s => [s.id, searchRank(s, fv, songMatch(s, fv))])); list.sort((a, b) => mine(a) - mine(b) || (rk.get(a.id) ?? 9) - (rk.get(b.id) ?? 9)); } else list.sort((a, b) => mine(a) - mine(b) || cmpTitle(a, b));
+    box.innerHTML = list.slice(0, 60).map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${s.artist ? `<small>${esc(s.artist)}</small>` : ''}${team === undefined && s.team ? `<small>${esc(spaceName(s.team))}</small>` : ''}${s.key ? `<span class="key${keyTone(s.key)}">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('') || '<p class="empty-st">Aucun chant trouvé : essaie un autre mot du titre ou des paroles.</p>';
   };
   q.addEventListener('input', draw); draw();
-  box.addEventListener('click', e => {
-    const b = e.target.closest('[data-pick]'); if (!b) return; const song = songs.get(b.dataset.pick); if (!song) return;
-    edit('item', it, { songId: song.id, title: clean(song.title) }); sh.remove(); haptic();
-    toast('Relié à « ' + clean(song.title) + ' »'); if (after) after();
+  box.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b) return; const song = songs.get(b.dataset.pick); if (!song) return; sh.remove(); haptic(); onPick(song); });
+}
+function tmpLink(it, after) {
+  findSongSheet('Relier « ' + itemTitle(it) + ' » à un chant de la bibliothèque', itemTitle(it), it.team || null, song => {
+    edit('item', it, { songId: song.id, title: clean(song.title) }); toast('Relié à « ' + clean(song.title) + ' »'); if (after) after();
   });
 }
 $('#it-tmp').addEventListener('click', e => {
@@ -8952,6 +8958,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [181, 'Notes : « Transformer en set » ne crée plus de fiches pour les chants inconnus, ils deviennent des titres provisoires. Une pastille de chant sans fiche peut aussi être reliée à un chant de la bibliothèque.'],
   [180, 'Sets : ajoute un chant avec un titre provisoire, sans créer de fiche dans la bibliothèque. Plus tard, corrige le titre, relie-le à un chant existant ou crée sa fiche.'],
   [179, 'Mode scène : plusieurs documents par set (programme, textes, plan…). Passe de l’un à l’autre avec ‹ › ou en touchant le nom du document.'],
   [178, 'Mode scène : écran partagé avec le programme de l’évènement (PDF ou image). Ajoute-le sur la page du set, puis touche 📄 en mode scène.'],
