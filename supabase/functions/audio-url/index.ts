@@ -27,7 +27,7 @@ Deno.serve(async (req) => {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return json({ error: "Connexion requise" }, 401);
 
-  let body: { op?: string; id?: string; owner?: string } = {};
+  let body: { op?: string; id?: string; owner?: string; set?: string } = {};
   try { body = await req.json(); } catch { /* corps vide */ }
   const { op } = body;
   const aws = new AwsClient({ accessKeyId: KEY, secretAccessKey: SEC, service: "s3", region: "auto" });
@@ -44,9 +44,11 @@ Deno.serve(async (req) => {
     if (error) { console.error("purge (1er essai)", error.code, error.message, error.details, error.hint); await new Promise((r) => setTimeout(r, 1500)); ({ data, error } = await admin.rpc("purge_trash_service")); }
     if (error) { console.error("purge", error.code, error.message, error.details, error.hint); return json({ error: error.message, code: error.code }, 500); }
     const files: string[] = [];
-    for (const d of (data || []) as { id: string; kind: string; owner: string; html?: string; prog?: { o?: string; f?: string } }[]) {
-      // programme de l'évènement joint à un set (envoyé par un responsable, pas forcément l'auteur du set)
-      if (d.kind === "set" && d.prog && /^[0-9a-f-]{36}$/.test(d.prog.o || "") && /^[a-z0-9]{6,40}$/i.test(d.prog.f || "")) files.push(d.prog.o + "/" + d.prog.f);
+    type Att = { o?: string; f?: string };
+    const att = (x: Att | null | undefined) => { if (x && /^[0-9a-f-]{36}$/.test(x.o || "") && /^[a-z0-9]{6,40}$/i.test(x.f || "")) files.push(x.o + "/" + x.f); };
+    for (const d of (data || []) as { id: string; kind: string; owner: string; html?: string; prog?: Att; docs?: Att[] }[]) {
+      // documents de l'évènement joints à un set (envoyés par un responsable, pas forcément l'auteur du set)
+      if (d.kind === "set") { att(d.prog); if (Array.isArray(d.docs)) d.docs.forEach(att); }
       if (!/^[0-9a-f-]{36}$/.test(d.owner || "")) continue;
       if (d.kind === "rec") files.push(d.owner + "/" + d.id);
       if (d.kind === "note" && d.html) for (const m of d.html.matchAll(/class="rec"[^>]*data-id="([a-z0-9]{6,40})"|data-id="([a-z0-9]{6,40})"[^>]*class="rec"/gi)) files.push(d.owner + "/" + (m[1] || m[2]));
@@ -84,8 +86,16 @@ Deno.serve(async (req) => {
     if (op === "delete") { const r = await aws.fetch(url, { method: "DELETE" }); return json({ ok: r.ok || r.status === 404 }); }
   } else if (op === "get") {
     if (owner !== user.id) {
+      // un enregistrement qu'on peut voir, ou un document joint à un set qu'on peut voir
       const { data } = await sb.from("docs").select("id").eq("id", id).maybeSingle();
-      if (!data) return json({ error: "Accès refusé" }, 403);
+      let ok = !!data;
+      if (!ok && /^[a-z0-9]{6,40}$/i.test(String(body.set || ""))) {
+        const { data: s } = await sb.from("docs").select("data").eq("id", String(body.set)).eq("kind", "set").maybeSingle();
+        const sd = (s && s.data) || {};
+        const list = [...(Array.isArray(sd.docs) ? sd.docs : []), ...(sd.prog ? [sd.prog] : [])] as { o?: string; f?: string }[];
+        ok = list.some((x) => x && x.f === id && x.o === owner);
+      }
+      if (!ok) return json({ error: "Accès refusé" }, 403);
     }
   } else return json({ error: "Opération inconnue" }, 400);
 

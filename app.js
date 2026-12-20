@@ -6614,7 +6614,7 @@ drawAblBtn();
 // un élément masqué se réaffiche d'un geste). « cp » (paroles/accords) et « abl » (Ableton)
 // réutilisent leurs réglages existants ; les autres sont dans la liste stHide.
 const STAGE_EL = [
-  ['Barre du haut', [['set', 'Nom du set et n° du chant', '.stset>*'], ['prog', 'Barre de progression', '#st-prog'], ['timer', 'Minuteur', '#st-timer'], ['cpbtn', 'Bouton « Accords »', '#st-cpbtn'], ['metro', 'Bouton métronome', '#st-metro'], ['tune', 'Accordeur 🎚', '#st-tune'], ['doc', 'Bouton 📄 Programme (écran partagé)', '#st-docb'], ['abl', 'Ableton (je gère les séquences)'], ['team', 'Diriger / Suivre (équipe)', '#st-lead,#st-follow,#st-leader']]],
+  ['Barre du haut', [['set', 'Nom du set et n° du chant', '.stset>*'], ['prog', 'Barre de progression', '#st-prog'], ['timer', 'Minuteur', '#st-timer'], ['cpbtn', 'Bouton « Accords »', '#st-cpbtn'], ['metro', 'Bouton métronome', '#st-metro'], ['tune', 'Accordeur 🎚', '#st-tune'], ['doc', 'Bouton 📄 Documents (écran partagé)', '#st-docb'], ['abl', 'Ableton (je gère les séquences)'], ['team', 'Diriger / Suivre (équipe)', '#st-lead,#st-follow,#st-leader']]],
   ['Le chant', [['title', 'Titre', '#st-title'], ['key', 'Tonalité', '#st-key'], ['orig', 'Version, ton d\'origine, mon instrument', '#st-orig'], ['meta', 'Tempo, mesure, style, séquence', '#st-meta'], ['beat', 'Pulsation du métronome', '#st-beat'], ['pills', 'Structure (C1, R…)', '#st-pills'], ['degs', 'Grilles en degrés', '#st-degs'], ['my', 'Ma ligne d\'arrangement', '#st-arr .stmy'], ['curve', 'Courbe d\'intensité', '#st-arr .stcurve'], ['lead', 'Lead (qui chante)', '#st-lead-name'], ['note', 'Note du set', '#st-note'], ['pnote', 'Mes notes perso', '#st-pnote']]],
   ['Paroles et accords', [['cp', 'Afficher les paroles / accords'], ['cptools', 'Outils (mode, taille, défilement)', '#st-cptools']]],
   ['Bas de l\'écran', [['vid', 'Filmer une vidéo (REC)', '#st-vid'], ['cues', 'Repères du leader', '#st-cues'], ['next', 'Chant suivant (les flèches restent)', '#st-next']]]];
@@ -6647,23 +6647,30 @@ function stageLayoutSheet() {
 }
 $('#stage .stset').addEventListener('click', () => stageLayoutSheet());
 
-// ---------- Programme de l'évènement (PDF ou image joint au set) ----------
-// Un document par set, ajouté par un responsable : envoyé dans le cloud (Cloudflare R2, même
-// chemin que les enregistrements : <auteur>/<id du set>) pour que toute l'équipe le voie, et
-// gardé sur l'appareil pour le hors-ligne. En mode scène, le bouton 📄 partage l'écran en deux :
-// le chant d'un côté, le programme de l'autre (côte à côte en paysage, l'un sous l'autre en portrait).
+// ---------- Documents de l'évènement (programme, textes, plan… : PDF ou images joints au set) ----------
+// Plusieurs documents par set, ajoutés par un responsable : chacun est envoyé dans le cloud (Cloudflare
+// R2, même stockage que les enregistrements : <auteur>/<id du fichier>) pour que toute l'équipe les voie,
+// et gardé sur l'appareil pour le hors-ligne. En mode scène, le bouton 📄 partage l'écran en deux : le
+// chant d'un côté, le document de l'autre ; ‹ › (ou le nom du document) pour passer de l'un à l'autre.
+// Ancien format (un seul « programme » : set.prog) : lu comme une liste d'un document.
 const PROG_MAX = 30 * 1048576, PDFV = '3.11.174';
-const progOf = set => set && !set.template && set.prog && set.prog.n ? set.prog : null;
-const progKey = id => 'pg-' + id;
-const progIsPdf = p => /pdf/i.test(p.t || '') || /\.pdf$/i.test(p.n || '');
+function docsOf(set) {
+  if (!set || set.template) return [];
+  if (Array.isArray(set.docs)) return set.docs.filter(d => d && d.f && d.n);
+  const p = set.prog; return p && p.n ? [{ ...p, f: p.f || set.id }] : [];
+}
+const docKey = d => 'pg-' + d.f;
+const docIsPdf = d => /pdf/i.test(d.t || '') || /\.pdf$/i.test(d.n || '');
+const docName = d => (d.n || 'Document').replace(/\.(pdf|png|jpe?g|webp|gif)$/i, '');
 const moTxt = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(b / 1024)) + ' Ko';
+function setDocs(set, list) { edit('set', set, set.prog ? { docs: list, prog: null } : { docs: list }); }
 let pdfLibP = null;
 function pdfLib() {
   if (!pdfLibP) pdfLibP = new Promise((res, rej) => {
     if (window.pdfjsLib) { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=' + PDFV; res(window.pdfjsLib); return; }
     const sc = document.createElement('script'); sc.src = 'vendor/pdf.min.js?v=' + PDFV;
     sc.onload = () => { const L = window.pdfjsLib; if (!L) { pdfLibP = null; rej(new Error('Lecteur PDF indisponible')); return; } L.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js?v=' + PDFV; res(L); };
-    sc.onerror = () => { pdfLibP = null; sc.remove(); rej(new Error('Lecteur PDF pas encore téléchargé : ouvre le programme une fois avec Internet.')); };
+    sc.onerror = () => { pdfLibP = null; sc.remove(); rej(new Error('Lecteur PDF pas encore téléchargé : ouvre le document une fois avec Internet.')); };
     document.head.append(sc);
   });
   return pdfLibP;
@@ -6680,84 +6687,94 @@ async function progShrink(file) {
   } catch (e) { return file; }
 }
 let progBusy = '';
-function progPick(set) {
+function progPick(set, after) {
   if (!canEdit(set.team)) return;
   const inp = $('#prog-file'); inp.value = '';
-  inp.onchange = () => { const f = inp.files && inp.files[0]; if (f) progUpload(set, f); };
+  inp.onchange = async () => { const fs = [...(inp.files || [])]; if (fs.length) { await progUpload(set, fs); if (after) after(); } };
   inp.click();
 }
-async function progUpload(set, file) {
+async function progUpload(set, files) {
   if (!canEdit(set.team) || progBusy) return;
-  const pdf = /pdf/i.test(file.type) || /\.pdf$/i.test(file.name || '');
-  if (!pdf && !/^image\//.test(file.type)) { toast('Choisis un PDF ou une image (photo, capture d\'écran…)'); return; }
-  if (/hei[cf]/i.test(file.type)) { toast('Format HEIC non lisible ici : envoie une capture d\'écran ou un PDF.'); return; }
-  if (file.size > PROG_MAX) { toast('Fichier trop lourd (' + moTxt(file.size) + ') : 30 Mo maximum'); return; }
   progBusy = set.id; drawProgRow(set);
+  let ok = 0; const errs = [];
   try {
-    const blob = pdf ? file : await progShrink(file), type = pdf ? 'application/pdf' : (blob.type || file.type);
-    const v = Date.now(), o = { n: (file.name || (pdf ? 'Programme.pdf' : 'Programme')).slice(0, 80), t: type, s: blob.size, v, o: '', f: set.id };
-    if (sb && user) {
-      if (!navigator.onLine) throw new Error('pas de connexion Internet');
-      if (await r2On()) {
-        const { url } = await r2Call({ op: 'put', id: set.id });
-        const r = await fetch(url, { method: 'PUT', body: blob, headers: { 'Content-Type': type } });
-        if (!r.ok) throw new Error('Cloudflare : erreur ' + r.status);
-      } else {
-        const { error } = await sb.storage.from('audio').upload(user.id + '/' + set.id, blob, { upsert: true, contentType: type });
-        if (error) throw error;
-      }
-      o.o = user.id;
-    } else if (set.team) throw new Error('connecte-toi pour le partager avec l\'équipe');
-    await putAudio({ id: progKey(set.id), blob, prog: 1, v, up: true });
-    progMem.set(set.id, { v, blob });
-    edit('set', set, { prog: o });
-    toast('📄 Programme ajouté' + (set.team ? ' : l\'équipe le verra en mode scène' : '') + ' ✓');
-  } catch (e) { toast('Programme non envoyé : ' + errText(e)); }
-  finally { progBusy = ''; drawProgRow(set); if (curView() === 'stage') render(); }
+    for (const file of files) {
+      const pdf = /pdf/i.test(file.type) || /\.pdf$/i.test(file.name || '');
+      if (!pdf && !/^image\//.test(file.type)) { errs.push((file.name || 'fichier') + ' : choisis un PDF ou une image'); continue; }
+      if (/hei[cf]/i.test(file.type)) { errs.push((file.name || 'photo') + ' : format HEIC non lisible, envoie une capture ou un PDF'); continue; }
+      if (file.size > PROG_MAX) { errs.push((file.name || 'fichier') + ' : trop lourd (' + moTxt(file.size) + ', 30 Mo max.)'); continue; }
+      try {
+        const blob = pdf ? file : await progShrink(file), type = pdf ? 'application/pdf' : (blob.type || file.type);
+        const f = uid(), v = Date.now(), d = { f, n: (file.name || (pdf ? 'Document.pdf' : 'Document')).slice(0, 80), t: type, s: blob.size, v, o: '' };
+        if (sb && user) {
+          if (!navigator.onLine) throw new Error('pas de connexion Internet');
+          if (await r2On()) {
+            const { url } = await r2Call({ op: 'put', id: f });
+            const r = await fetch(url, { method: 'PUT', body: blob, headers: { 'Content-Type': type } });
+            if (!r.ok) throw new Error('Cloudflare : erreur ' + r.status);
+          } else {
+            const { error } = await sb.storage.from('audio').upload(user.id + '/' + f, blob, { upsert: true, contentType: type });
+            if (error) throw error;
+          }
+          d.o = user.id;
+        } else if (set.team) throw new Error('connecte-toi pour le partager avec l\'équipe');
+        await putAudio({ id: docKey(d), blob, prog: 1, v, up: true });
+        progMem.set(d.f, { v, blob });
+        setDocs(set, [...docsOf(set), d]);
+        ok++;
+      } catch (e) { errs.push((file.name || 'fichier') + ' : ' + errText(e)); }
+    }
+  } finally { progBusy = ''; drawProgRow(set); if (curView() === 'stage') render(); }
+  if (ok) toast('📄 ' + (ok > 1 ? ok + ' documents ajoutés' : 'Document ajouté') + (set.team ? ' : l\'équipe les verra en mode scène' : '') + ' ✓' + (errs.length ? ' · ' + errs.length + ' non envoyé' + (errs.length > 1 ? 's' : '') : ''));
+  if (errs.length) setTimeout(() => toast('Non envoyé : ' + errs.join(' · ')), ok ? 2600 : 0);
 }
-function progRemove(set) {
-  const p = progOf(set); if (!p || !canEdit(set.team)) return;
-  edit('set', set, { prog: null });
-  progMem.delete(set.id);
+function docRemove(set, d) {
+  if (!canEdit(set.team)) return;
+  setDocs(set, docsOf(set).filter(x => x.f !== d.f));
+  progMem.delete(d.f);
   // le fichier est effacé un peu plus tard (le temps de pouvoir annuler)
   setTimeout(() => {
-    const s = sets.get(set.id); if (s && s.prog && s.prog.v === p.v) return;
-    delAudio(progKey(set.id)).catch(() => {});
-    if (sb && user && p.o === user.id && p.f) { r2Call({ op: 'delete', id: p.f }).catch(() => {}); sb.storage.from('audio').remove([p.o + '/' + p.f]).catch(() => {}); }
+    const s = sets.get(set.id); if (s && docsOf(s).some(x => x.f === d.f && x.v === d.v)) return;
+    delAudio(docKey(d)).catch(() => {});
+    if (sb && user && d.o === user.id) { r2Call({ op: 'delete', id: d.f }).catch(() => {}); sb.storage.from('audio').remove([d.o + '/' + d.f]).catch(() => {}); }
   }, 30000);
-  toast('Programme retiré');
+  toast('Document retiré');
+}
+function docMove(set, d, k) {
+  const l = docsOf(set), i = l.findIndex(x => x.f === d.f), j = i + k; if (i < 0 || j < 0 || j >= l.length) return;
+  [l[i], l[j]] = [l[j], l[i]]; setDocs(set, l);
 }
 // Le fichier : mémoire, puis appareil, puis cloud (et on le garde sur l'appareil)
 const progMem = new Map(), progLoading = new Map();
-function progBlob(set) {
-  const p = progOf(set); if (!p) return Promise.resolve(null);
-  const m = progMem.get(set.id); if (m && m.v === p.v) return Promise.resolve(m.blob);
-  const k = set.id + ':' + p.v; if (progLoading.has(k)) return progLoading.get(k);
+function docBlob(set, d) {
+  const m = progMem.get(d.f); if (m && m.v === d.v) return Promise.resolve(m.blob);
+  const k = d.f + ':' + d.v; if (progLoading.has(k)) return progLoading.get(k);
   const pr = (async () => {
-    const a = await getAudio(progKey(set.id)).catch(() => null);
-    if (a && a.blob && a.v === p.v) { progMem.set(set.id, { v: p.v, blob: a.blob }); return a.blob; }
-    if (!p.o) throw new Error('Ce programme est seulement sur l\'appareil qui l\'a ajouté.');
-    if (!sb || !user) throw new Error('Connecte-toi pour récupérer le programme.');
-    if (!navigator.onLine) throw new Error('Programme pas encore téléchargé sur cet appareil : ouvre-le une fois avec Internet.');
+    const a = await getAudio(docKey(d)).catch(() => null);
+    if (a && a.blob && a.v === d.v) { progMem.set(d.f, { v: d.v, blob: a.blob }); return a.blob; }
+    if (!d.o) throw new Error('Ce document est seulement sur l\'appareil qui l\'a ajouté.');
+    if (!sb || !user) throw new Error('Connecte-toi pour récupérer le document.');
+    if (!navigator.onLine) throw new Error('Document pas encore téléchargé sur cet appareil : ouvre-le une fois avec Internet.');
     let data = null;
-    if (await r2On()) { try { const { url } = await r2Call({ op: 'get', id: p.f || set.id, owner: p.o }); const r = await fetch(url); if (r.ok) data = await r.blob(); } catch (e) {} }
-    if (!data) { const res = await sb.storage.from('audio').download(p.o + '/' + (p.f || set.id)); if (res.error || !res.data) throw new Error('Programme introuvable dans le cloud : demande à ' + (set.team ? 'la personne qui l\'a ajouté' : 'l\'appareil qui l\'a ajouté') + ' de le renvoyer.'); data = res.data; }
-    const blob = new Blob([await data.arrayBuffer()], { type: p.t || data.type });
-    await putAudio({ id: progKey(set.id), blob, prog: 1, v: p.v, up: true }).catch(() => {});
-    progMem.set(set.id, { v: p.v, blob });
+    if (await r2On()) { try { const { url } = await r2Call({ op: 'get', id: d.f, owner: d.o, set: set.id }); const r = await fetch(url); if (r.ok) data = await r.blob(); } catch (e) {} }
+    if (!data) { const res = await sb.storage.from('audio').download(d.o + '/' + d.f); if (res.error || !res.data) throw new Error('Document introuvable dans le cloud : demande à ' + (set.team ? 'la personne qui l\'a ajouté' : 'l\'appareil qui l\'a ajouté') + ' de le renvoyer.'); data = res.data; }
+    const blob = new Blob([await data.arrayBuffer()], { type: d.t || data.type });
+    await putAudio({ id: docKey(d), blob, prog: 1, v: d.v, up: true }).catch(() => {});
+    progMem.set(d.f, { v: d.v, blob });
     return blob;
   })().finally(() => progLoading.delete(k));
   progLoading.set(k, pr);
   return pr;
 }
-// Téléchargé à l'avance (set ouvert, sets à venir) pour l'avoir en mode scène même sans réseau
+// Téléchargés à l'avance (set ouvert, sets à venir) pour les avoir en mode scène même sans réseau
 async function progPrefetch(set) {
-  const p = progOf(set); if (!p) return;
-  try { await progBlob(set); } catch (e) { return; }
-  if (progIsPdf(p)) { pdfLib().catch(() => {}); fetch('vendor/pdf.worker.min.js?v=' + PDFV).catch(() => {}); }
+  let pdf = false;
+  for (const d of docsOf(set)) { try { await docBlob(set, d); if (docIsPdf(d)) pdf = true; } catch (e) {} }
+  if (pdf) { pdfLib().catch(() => {}); fetch('vendor/pdf.worker.min.js?v=' + PDFV).catch(() => {}); }
 }
-// Afficheur (PDF page par page, ou image), avec zoom ; utilisé en mode scène et en plein écran
-function docView(root) {
+// Afficheur (PDF page par page, ou image) avec zoom et passage d'un document à l'autre ;
+// utilisé en mode scène et en plein écran. pick(set) / choose(set, f) : document affiché.
+function docView(root, pick, choose) {
   const pane = root.querySelector('.stdpages'), st = { key: '', set: null, pdf: null, tok: 0, url: '', w: 0, zoom: Math.min(3, Math.max(1, +pref('stDocZ', '1') || 1)) };
   let paintT = 0;
   const msg = (t, retry) => { pane.innerHTML = `<p class="stdmsg">${esc(t)}</p>${retry ? '<button type="button" class="stdretry" data-dretry>Réessayer</button>' : ''}`; };
@@ -6776,21 +6793,28 @@ function docView(root) {
       await pg.render({ canvasContext: tmp.getContext('2d'), viewport: vp }).promise; if (tok !== st.tok) return;
       c.width = tmp.width; c.height = tmp.height; c.getContext('2d').drawImage(tmp, 0, 0);
       c.style.width = cssW + 'px'; c.style.height = Math.round(cssW * v1.height / v1.width) + 'px';
-      if (keep && c.dataset.pg === '1') pane.scrollTop = keep * pane.scrollHeight;
     }
     if (keep) pane.scrollTop = keep * pane.scrollHeight;
   }
   const repaint = () => { clearTimeout(paintT); paintT = setTimeout(paint, 180); };
   function applyZoom() { const im = pane.querySelector('img.stdimg'); if (im) im.style.width = st.zoom * 100 + '%'; else repaint(); root.querySelector('[data-dz="-1"]').disabled = st.zoom <= 1; root.querySelector('[data-dz="1"]').disabled = st.zoom >= 3; }
+  const curDoc = set => { const l = docsOf(set), f = pick(set); return l.find(x => x.f === f) || l[0] || null; };
+  function drawBar(set, d) {
+    const l = docsOf(set), i = d ? l.findIndex(x => x.f === d.f) : -1, many = l.length > 1;
+    root.querySelector('.stdn').textContent = d ? (many ? (i + 1) + '/' + l.length + ' · ' : '📄 ') + docName(d) : '';
+    root.querySelector('.stdn').classList.toggle('many', many);
+    root.querySelector('[data-dp]').classList.toggle('hidden', !many); root.querySelector('[data-dn]').classList.toggle('hidden', !many);
+    root.querySelector('[data-dp]').disabled = i <= 0; root.querySelector('[data-dn]').disabled = i >= l.length - 1;
+  }
   async function show(set) {
-    const p = progOf(set); if (!p) { clear(); return; }
-    const key = set.id + ':' + p.v; if (st.key === key) return;
+    const d = curDoc(set); drawBar(set, d); st.set = set;
+    if (!d) { clear(); st.set = set; return; }
+    const key = d.f + ':' + d.v; if (st.key === key) return;
     clear(); st.key = key; st.set = set; const tok = st.tok;
-    root.querySelector('.stdn').textContent = '📄 ' + p.n;
-    msg('Chargement du programme…');
+    msg('Chargement de « ' + docName(d) + ' »…');
     try {
-      const blob = await progBlob(set); if (st.key !== key || tok !== st.tok) return;
-      if (progIsPdf(p)) {
+      const blob = await docBlob(set, d); if (st.key !== key || tok !== st.tok) return;
+      if (docIsPdf(d)) {
         const L = await pdfLib();
         const doc = await L.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise;
         if (st.key !== key || tok !== st.tok) { doc.destroy(); return; }
@@ -6799,35 +6823,51 @@ function docView(root) {
         st.w = pane.clientWidth; await paint();
       } else {
         st.url = URL.createObjectURL(blob); pane.innerHTML = '';
-        const im = new Image(); im.className = 'stdimg'; im.alt = p.n; im.src = st.url; pane.append(im);
+        const im = new Image(); im.className = 'stdimg'; im.alt = docName(d); im.src = st.url; pane.append(im);
       }
       applyZoom(); pane.scrollTop = 0;
     } catch (e) { if (st.key === key) { msg(errText(e), true); st.key = 'err:' + key; } }
   }
+  const go = k => { const s = st.set; if (!s) return; const l = docsOf(s), d = curDoc(s), i = d ? l.findIndex(x => x.f === d.f) : -1, n = l[i + k]; if (!n) return; choose(s, n.f); haptic(); show(s); };
+  function listSheet() {
+    const s = st.set; if (!s) return; const l = docsOf(s), d = curDoc(s), ed = canEdit(s.team);
+    const sh = sheet(`<p>Documents de l'évènement</p><div class="dlist">${l.map((x, i) => `<button type="button" class="dlpick${d && x.f === d.f ? ' on' : ''}" data-f="${esc(x.f)}"><i>${i + 1}</i><span>${esc(docName(x))}</span><small>${docIsPdf(x) ? 'PDF' : 'Image'}</small></button>`).join('')}</div>${ed ? '<button type="button" class="alt dladd">+ Ajouter des documents</button>' : ''}<button type="button" class="cancel">Fermer</button>`);
+    sh.addEventListener('click', e => {
+      const b = e.target.closest('[data-f]'); if (b) { sh.remove(); choose(s, b.dataset.f); show(s); return; }
+      if (e.target.closest('.dladd')) { sh.remove(); progPick(s, () => { const nl = docsOf(sets.get(s.id) || s); if (nl.length) choose(s, nl[nl.length - 1].f); show(sets.get(s.id) || s); }); }
+    });
+  }
   root.addEventListener('click', e => {
     const z = e.target.closest('[data-dz]'); if (z) { st.zoom = Math.min(3, Math.max(1, st.zoom + +z.dataset.dz * .25)); setPref('stDocZ', String(st.zoom)); applyZoom(); haptic(); return; }
+    if (e.target.closest('[data-dp]')) { go(-1); return; }
+    if (e.target.closest('[data-dn]')) { go(1); return; }
+    if (e.target.closest('.stdn')) { listSheet(); return; }
     if (e.target.closest('[data-dretry]') && st.set) { const s = st.set; st.key = ''; show(s); }
   });
   if (window.ResizeObserver) new ResizeObserver(() => { const w = pane.clientWidth; if (w && Math.abs(w - st.w) > 24) { st.w = w; repaint(); } }).observe(pane);
-  return { show, clear };
+  return { show, clear, go };
 }
+const DOCBAR = '<div class="stdbar"><button type="button" class="stdnav" data-dp aria-label="Document précédent">‹</button><b class="stdn" role="button" tabindex="0" title="Choisir un document"></b><button type="button" class="stdnav" data-dn aria-label="Document suivant">›</button><button type="button" data-dz="-1" aria-label="Dézoomer">−</button><button type="button" data-dz="1" aria-label="Zoomer">+</button><button type="button" class="stdx" data-dx aria-label="Fermer">✕</button></div><div class="stdpages"></div>';
+// Mode scène : document affiché retenu par set (sur cet appareil)
+const stDocPick = set => pref('stDocF:' + set.id, ''), stDocChoose = (set, f) => setPref('stDocF:' + set.id, f);
 let stDocV = null;
-const stDocView = () => stDocV || (stDocV = docView($('#st-doc')));
+const stDocView = () => stDocV || (stDocV = docView($('#st-doc'), stDocPick, stDocChoose));
 function drawStageDoc(set) {
-  const p = progOf(set), b = $('#st-docb'), on = !!p && pref('stDoc', '0') === '1';
-  b.classList.toggle('hidden', !p && !canEdit(set.team));
-  b.classList.toggle('on', on); b.classList.toggle('add', !p);
-  b.title = p ? (on ? 'Masquer le programme' : 'Afficher le programme (écran partagé)') : 'Ajouter le programme de l\'évènement (PDF, image)';
+  const l = docsOf(set), b = $('#st-docb'), on = !!l.length && pref('stDoc', '0') === '1';
+  b.classList.toggle('hidden', !l.length && !canEdit(set.team));
+  b.classList.toggle('on', on); b.classList.toggle('add', !l.length);
+  b.querySelector('.stbl').textContent = l.length > 1 ? ' Documents (' + l.length + ')' : ' Programme';
+  b.title = l.length ? (on ? 'Masquer les documents' : 'Afficher les documents (écran partagé)') : 'Ajouter le programme ou des documents (PDF, image)';
   $('#stage').classList.toggle('withdoc', on);
   if (on) stDocView().show(set);
 }
 $('#st-docb').onclick = () => {
   const t = topNav(), set = t && sets.get(t.id); if (!set) return;
-  if (!progOf(set)) { progPick(set); setPref('stDoc', '1'); return; }
+  if (!docsOf(set).length) { progPick(set); setPref('stDoc', '1'); return; }
   setPref('stDoc', pref('stDoc', '0') === '1' ? '0' : '1'); haptic(); drawStageDoc(set);
 };
 $('#st-doc [data-dx]').onclick = () => { setPref('stDoc', '0'); const t = topNav(), set = t && sets.get(t.id); if (set) drawStageDoc(set); };
-// Séparation : glisser pour changer la part du programme (25 % à 75 %), double-toucher = moitié-moitié
+// Séparation : glisser pour changer la part du document (25 % à 75 %), double-toucher = moitié-moitié
 {
   const sp = $('#stage .stsplit'), dv = $('#stage .stdiv');
   const setR = r => sp.style.setProperty('--stdr', String(Math.round(Math.max(.25, Math.min(.75, r)) * 1000) / 1000));
@@ -6841,33 +6881,42 @@ $('#st-doc [data-dx]').onclick = () => { setPref('stDoc', '0'); const t = topNav
   });
   dv.addEventListener('dblclick', () => { setR(.5); setPref('stDocR', '.5'); });
 }
-// Page du set : ligne « Programme »
+// Page du set : ligne « Programme / Documents »
 function drawProgRow(set) {
   const b = $('#set-progb'); if (!b || !set) return;
-  const p = progOf(set), ed = canEdit(set.team);
-  b.classList.toggle('hidden', !!set.template || (!p && !ed));
-  b.classList.toggle('add', !p);
-  b.querySelector('span').textContent = progBusy === set.id ? 'Envoi du programme…' : p ? 'Programme : ' + p.n : '+ Programme de l\'évènement (PDF, image)';
-  b.querySelector('em').textContent = p ? 'Voir' : '';
-  if (p) setTimeout(() => progPrefetch(set), 400);
+  const l = docsOf(set), ed = canEdit(set.team);
+  b.classList.toggle('hidden', !!set.template || (!l.length && !ed));
+  b.classList.toggle('add', !l.length);
+  b.querySelector('span').textContent = progBusy === set.id ? 'Envoi des documents…' : l.length > 1 ? 'Documents (' + l.length + ') : ' + l.map(docName).join(', ') : l.length ? 'Programme : ' + docName(l[0]) : '+ Programme ou documents de l\'évènement (PDF, image)';
+  b.querySelector('em').textContent = l.length ? 'Voir' : '';
+  if (l.length) setTimeout(() => progPrefetch(set), 400);
 }
-$('#set-progb').onclick = () => { const s = curSet(); if (!s || progBusy) return; if (!progOf(s)) progPick(s); else progSheet(s); };
-function progSheet(set) {
-  const p = progOf(set), ed = canEdit(set.team); if (!p) return;
-  const sh = sheet(`<p>Programme de l'évènement</p><small>${esc(p.n)} · ${moTxt(p.s || 0)}${set.team ? ' · visible par toute l\'équipe' : ''}</small><button type="button" class="ok pvw">Voir en plein écran</button><button type="button" class="alt pst">Mode scène avec le programme</button>${ed ? '<button type="button" class="alt prp">Remplacer par un autre fichier</button><button type="button" class="alt danger prm">Retirer le programme</button>' : ''}<button type="button" class="cancel">Fermer</button>`);
-  sh.querySelector('.pvw').onclick = () => { sh.remove(); progViewer(set); };
-  sh.querySelector('.pst').onclick = () => { sh.remove(); setPref('stDoc', '1'); openStage(set, 0); };
-  if (ed) {
-    sh.querySelector('.prp').onclick = () => { sh.remove(); progPick(set); };
-    sh.querySelector('.prm').onclick = () => { sh.remove(); ask('Retirer le programme de ce set ?' + (set.team ? ' L\'équipe ne le verra plus.' : ''), () => { progRemove(set); drawProgRow(set); }, 'Retirer'); };
-  }
+$('#set-progb').onclick = () => { const s = curSet(); if (!s || progBusy) return; if (!docsOf(s).length) progPick(s); else docsSheet(s); };
+function docsSheet(set) {
+  const ed = canEdit(set.team), sh = sheet('<div class="dsbody"></div>');
+  const draw = () => {
+    const s = sets.get(set.id) || set, l = docsOf(s);
+    if (!l.length) { sh.remove(); return; }
+    sh.querySelector('.dsbody').innerHTML = `<p>Documents de l'évènement</p><small>${set.team ? 'Visibles par toute l\'équipe en mode scène. ' : ''}Touche un document pour l'ouvrir.</small><div class="dlist">${l.map((x, i) => `<div class="dlrow"><button type="button" class="dlpick" data-open="${esc(x.f)}"><i>${i + 1}</i><span>${esc(docName(x))}</span><small>${docIsPdf(x) ? 'PDF' : 'Image'} · ${moTxt(x.s || 0)}</small></button>${ed ? `<button type="button" class="dlb" data-up="${esc(x.f)}" aria-label="Monter"${i ? '' : ' disabled'}>↑</button><button type="button" class="dlb" data-down="${esc(x.f)}" aria-label="Descendre"${i < l.length - 1 ? '' : ' disabled'}>↓</button><button type="button" class="dlb del" data-del="${esc(x.f)}" aria-label="Retirer">✕</button>` : ''}</div>`).join('')}</div><button type="button" class="ok dlstage">Mode scène avec les documents</button>${ed ? '<button type="button" class="alt dladd">+ Ajouter des documents</button>' : ''}<button type="button" class="cancel">Fermer</button>`;
+  };
+  draw();
+  sh.addEventListener('click', e => {
+    const s = sets.get(set.id) || set, l = docsOf(s), by = a => l.find(x => x.f === e.target.closest('[' + a + ']').getAttribute(a));
+    if (e.target.closest('[data-open]')) { const d = by('data-open'); sh.remove(); progViewer(s, d.f); return; }
+    if (e.target.closest('[data-up]')) { docMove(s, by('data-up'), -1); draw(); drawProgRow(s); return; }
+    if (e.target.closest('[data-down]')) { docMove(s, by('data-down'), 1); draw(); drawProgRow(s); return; }
+    if (e.target.closest('[data-del]')) { const d = by('data-del'); ask('Retirer « ' + docName(d) + ' » de ce set ?' + (s.team ? ' L\'équipe ne le verra plus.' : ''), () => { docRemove(s, d); draw(); drawProgRow(s); }, 'Retirer'); return; }
+    if (e.target.closest('.dlstage')) { sh.remove(); setPref('stDoc', '1'); openStage(s, 0); return; }
+    if (e.target.closest('.dladd')) { progPick(s, () => { draw(); drawProgRow(sets.get(s.id) || s); }); }
+  });
 }
-function progViewer(set) {
+function progViewer(set, f) {
   const ov = document.createElement('div'); ov.className = 'progview';
-  ov.innerHTML = '<div class="stdoc"><div class="stdbar"><b class="stdn"></b><button type="button" data-dz="-1" aria-label="Dézoomer">−</button><button type="button" data-dz="1" aria-label="Zoomer">+</button><button type="button" class="pvx" aria-label="Fermer">✕</button></div><div class="stdpages"></div></div>';
+  ov.innerHTML = '<div class="stdoc">' + DOCBAR + '</div>';
   document.body.append(ov);
-  const v = docView(ov.querySelector('.stdoc')); v.show(set);
-  ov.querySelector('.pvx').onclick = () => { v.clear(); ov.remove(); };
+  let cur = f || '';
+  const v = docView(ov.querySelector('.stdoc'), () => cur, (s, x) => { cur = x; }); v.show(set);
+  ov.querySelector('[data-dx]').onclick = () => { v.clear(); ov.remove(); };
 }
 
 
@@ -8855,6 +8904,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [179, 'Mode scène : plusieurs documents par set (programme, textes, plan…). Passe de l’un à l’autre avec ‹ › ou en touchant le nom du document.'],
   [178, 'Mode scène : écran partagé avec le programme de l’évènement (PDF ou image). Ajoute-le sur la page du set, puis touche 📄 en mode scène.'],
   [177, 'Notes : range tes notes dans des dossiers (rangée de dossiers en haut de la liste, « 📁 Dossier » dans le menu ⋯ d’une note).'],
   [176, 'Notes : sur un appareil qui doit tout récupérer depuis le cloud, tes notes, sets et enregistrements arrivent en premier, avant le répertoire de chants.'],

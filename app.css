@@ -2162,3 +2162,19 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 #stage.withdoc #st-title{font-size:clamp(26px,5.5vw,54px)}
 #stage.withdoc .stkey{font-size:clamp(30px,7vw,72px)}
 #stage.withdoc.withcp .stmain::before,#stage.withdoc.withcp .stmain::after{display:none}
+/* Plusieurs documents : navigation ‹ › et liste */
+.stdbar .stdnav{width:34px;font-size:22px;line-height:1}
+.stdbar .stdn{cursor:pointer;padding:6px 4px;border-radius:8px}
+.stdbar .stdn.many{color:#eee}
+.stdbar .stdn.many::after{content:" ▾";color:#888;font-weight:400}
+.stdbar .stdx{margin-left:2px}
+.sheet .dlist{display:flex;flex-direction:column;gap:6px;margin:8px 0 12px;max-height:52vh;overflow-y:auto}
+.sheet .dlrow{display:flex;align-items:center;gap:6px}
+.sheet .dlist .dlpick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:auto;min-height:52px;padding:8px 12px;margin:0;border-radius:12px;background:var(--fill2);color:var(--ink);text-align:left;font-weight:500}
+.sheet .dlist .dlpick.on{outline:2px solid var(--acc)}
+.sheet .dlpick i{flex:none;width:24px;height:24px;border-radius:12px;background:var(--acc);color:#fff;font-style:normal;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.sheet .dlpick span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet .dlpick small{flex:none;color:var(--mute);font-size:12.5px;margin:0}
+.sheet .dlist .dlb{flex:none;width:40px;height:44px;padding:0;margin:0;border-radius:11px;background:var(--fill2);color:var(--ink);font-size:17px}
+.sheet .dlist .dlb.del{color:var(--rec)}
+.sheet .dlist .dlb:disabled{opacity:.3}
