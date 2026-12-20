@@ -2202,3 +2202,9 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .camc .cambt .camgo{flex:1;width:auto;margin:0;font-size:17px}
 .camc .cambt .camflip{width:56px;flex:none;margin:0}
 .camc .camit{margin:0}
+.camimg .camlive{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none;background:#000}
+.camc.live .camlive{display:block}
+.camc.live .camimg img{visibility:hidden}
+.camq{position:absolute;left:8px;top:8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#fff;padding:2px 7px;border-radius:9px;background:rgba(0,0,0,.55)}
+.camc.live .camq{background:#1f9d55}
+.camq:empty{display:none}
