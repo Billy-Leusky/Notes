@@ -5283,12 +5283,12 @@ function camHost(c) {
     const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); if (c.facing() === 'user') { g.translate(w, 0); g.scale(-1, 1); } g.drawImage(v, 0, 0, w, h);
     busy = true; const r = camSay('img', { img: cv.toDataURL('image/jpeg', .5) }); Promise.resolve(r).finally(() => { busy = false; });
   };
-  // Image en direct : vidéo pair à pair (WebRTC, ≈ 25 images/s, 360p) ; le canal ne sert qu'à se présenter.
+  // Image en direct : vidéo pair à pair (WebRTC, ≈ 30 images/s, 360p) ; le canal ne sert qu'à se présenter.
   // Tant que la liaison directe n'est pas établie pour une télécommande, elle reçoit les petites images JPEG.
   const pcs = new Map(); // id de la télécommande → RTCPeerConnection
   const live = new Map(); // télécommande → dernière nouvelle { at, live }
   const vtrack = () => { const st = c.stream(); return st && st.getVideoTracks ? st.getVideoTracks()[0] : null; };
-  const tune = async snd => { try { const p = snd.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; Object.assign(p.encodings[0], { maxBitrate: 900000, maxFramerate: 25, scaleResolutionDownBy: 2 }); p.degradationPreference = 'maintain-framerate'; await snd.setParameters(p); } catch (e) {} };
+  const tune = async snd => { try { const p = snd.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; Object.assign(p.encodings[0], { maxBitrate: 1100000, maxFramerate: 30, scaleResolutionDownBy: 2 }); p.degradationPreference = 'maintain-framerate'; await snd.setParameters(p); } catch (e) {} };
   const pcEnd = rid => { const pc = pcs.get(rid); if (pc) { try { pc.close(); } catch (e) {} pcs.delete(rid); } };
   async function pcStart(rid) {
     pcEnd(rid); const tr = vtrack(); if (!tr || !window.RTCPeerConnection) return;
@@ -9149,6 +9149,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [185, 'Caméra télécommandée : la vidéo en direct passe à 30 images par seconde.'],
   [184, 'Caméra télécommandée : l’image arrive en vidéo directe entre tes deux appareils (environ 25 images par seconde), sans passer par le cloud. Si la liaison directe ne passe pas, l’aperçu image par image prend le relais.'],
   [183, 'Caméra télécommandée : l’image en direct passe à environ 12 images par seconde.'],
   [182, 'Vidéo télécommandée : mets un appareil en « 📡 Mode caméra », puis lance et arrête la vidéo depuis ton autre appareil (même compte), avec l’image en direct. Marche depuis une note, un chant, un set ou le mode scène.'],
