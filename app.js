@@ -2369,6 +2369,20 @@ function live() {
 // ---------- Espace utilisé (limites de l'offre gratuite Supabase) ----------
 const FREE = { audio: 1024 ** 3, db: 500 * 1024 ** 2 };
 const mo = b => b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(2).replace('.', ',') + ' Go' : b >= 1024 ** 2 ? Math.round(b / 1024 ** 2) + ' Mo' : Math.max(1, Math.round(b / 1024)) + ' Ko';
+// Télécommande caméra : total du mois sur tes appareils (chacun compte ce qu'il envoie et reçoit)
+function camUseHTML(bar) {
+  const m = camMonth(), o = user && pnotes.get('cu-' + user.id), devs = {};
+  if (o && !o.deleted) for (const k in o) if (/^d_/.test(k) && o[k] && o[k].m === m) devs[k.slice(2)] = o[k];
+  if (camUse.m === m && (camUse.n || camUse.ls || camUse.ps)) devs[myDev] = { ...camUse, name: devName() };
+  const l = Object.values(devs); if (!l.length) return '';
+  const n = l.reduce((a, d) => a + (d.n || 0), 0), b = l.reduce((a, d) => a + (d.b || 0), 0), ls = l.reduce((a, d) => a + (d.ls || 0), 0), ps = l.reduce((a, d) => a + (d.ps || 0), 0);
+  const hm = x => x >= 3600 ? Math.floor(x / 3600) + ' h ' + String(Math.round(x % 3600 / 60)).padStart(2, '0') : Math.round(x / 60) + ' min';
+  const pct = ls + ps ? Math.round(ls / (ls + ps) * 100) : null;
+  return `<div class="urow"><b>Télécommande caméra (${esc(new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }))})</b><span>${n.toLocaleString('fr-FR')} messages · ${mo(b)}</span></div>${bar(n, 2000000)}`
+    + `<div class="urow sm"><span>Messages temps réel : ${(n / 20000).toFixed(n < 20000 ? 2 : 1).replace('.', ',')} % des 2 millions par mois${b > 1024 ** 2 ? ' · données : ' + (b / (5 * 1024 ** 3) * 100).toFixed(1).replace('.', ',') + ' % des 5 Go' : ''}</span></div>`
+    + (ls + ps ? `<div class="urow sm"><span>Image : ${hm(ls)} en direct (gratuit) · ${hm(ps)} en aperçu (par le serveur)${pct != null ? ' · ' + pct + ' % en direct' : ''}</span></div>` : '')
+    + (l.length > 1 ? `<div class="urow sm"><span>${l.map(d => esc(d.name || 'appareil') + ' : ' + (d.n || 0).toLocaleString('fr-FR')).join(' · ')}</span></div>` : '');
+}
 async function drawUsage(box) {
   const bar = (used, max) => { const p = Math.min(100, used / max * 100); return `<span class="ubar${p > 90 ? ' red' : p > 70 ? ' warn' : ''}"><i style="width:${Math.max(p, 1.5)}%"></i></span>`; };
   let local = '';
@@ -2386,7 +2400,7 @@ async function drawUsage(box) {
         + `<div class="urow"><b>Anciens enregistrements</b><span>${mo(u.audio)} / 1 Go</span></div>${bar(u.audio, FREE.audio)}` + old
       : `<div class="urow"><b>Enregistrements</b><span>${mo(u.audio)} / 1 Go</span></div>${bar(u.audio, FREE.audio)}` + old)
       + `<div class="urow"><b>Données</b><span>${mo(u.db)} / 500 Mo</span></div>${bar(u.db, FREE.db)}`
-      + `<div class="urow sm"><span>chants, sets, notes, accords…</span></div>` + local
+      + `<div class="urow sm"><span>chants, sets, notes, accords…</span></div>` + camUseHTML(bar) + local
       + '<div class="urow sm note"><span>Compte pour tout le projet (toi et tes équipes). Les téléchargements (5 Go/mois) ne sont visibles que sur le tableau de bord Supabase.</span></div>');
   } catch (e) {
     html(box, '<em>Impossible de calculer l\'espace pour l\'instant (connexion ?).</em>' + local);
@@ -5243,7 +5257,9 @@ async function vidAssemble(key, parentId, team, title, type, d, mem) {
 // « cam-<compte> » (règles d'accès côté serveur : seul ce compte peut l'écouter ou y écrire).
 // La vidéo reste sur l'appareil qui filme, comme d'habitude.
 let camCh = null, camUsers = 0, camReady = null;
-const RTC_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+// Serveurs STUN publics : ils servent seulement à trouver le chemin direct entre les deux appareils
+const RTC_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
+const RTC_CFG = { iceServers: RTC_ICE, iceCandidatePoolSize: 4, bundlePolicy: 'max-bundle' };
 const camOn = new Map(); // évènement → Set de fonctions
 function camJoin() {
   if (!sb || !user) return Promise.reject(new Error('compte'));
@@ -5252,7 +5268,7 @@ function camJoin() {
   camReady = new Promise((res, rej) => {
     try {
       camCh = sb.channel('cam-' + user.id, { config: { private: true, broadcast: { self: false } } });
-      for (const ev of ['st', 'img', 'hello', 'cmd', 'saved', 'bye', 'rtc']) camCh.on('broadcast', { event: ev }, ({ payload }) => { for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
+      for (const ev of ['st', 'img', 'hello', 'cmd', 'saved', 'bye', 'rtc']) camCh.on('broadcast', { event: ev }, ({ payload }) => { camCount(ev.length + JSON.stringify(payload || {}).length + 60); for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
       let done = false;
       camCh.subscribe(st => {
         if (st === 'SUBSCRIBED' && !done) { done = true; res(camCh); }
@@ -5265,7 +5281,23 @@ function camJoin() {
 }
 function camLeave() { camUsers = Math.max(0, camUsers - 1); if (camUsers || !camCh) return; try { sb.removeChannel(camCh); } catch (e) {} camCh = null; camReady = null; }
 function camListen(ev, f) { if (!camOn.has(ev)) camOn.set(ev, new Set()); camOn.get(ev).add(f); return () => camOn.get(ev).delete(f); }
-function camSay(ev, payload) { if (!camCh) return null; try { const r = camCh.send({ type: 'broadcast', event: ev, payload: { from: myDev, ...payload } }); if (r && r.catch) return r.catch(() => {}); return r; } catch (e) { return null; } }
+// Consommation (ce mois, cet appareil) : messages et données qui passent par le serveur temps réel,
+// et temps passé en direct / en aperçu. Rangée dans une note privée synchronisée (un champ par appareil)
+// pour additionner tes appareils dans Réglages.
+const camMonth = () => new Date().toISOString().slice(0, 7);
+let camUse = (() => { try { const o = JSON.parse(pref('camUse', '') || 'null'); if (o && o.m === camMonth()) return o; } catch (e) {} return { m: camMonth(), n: 0, b: 0, ls: 0, ps: 0 }; })(), camUseDirty = false, camUseSync = 0;
+function camCount(bytes) { if (camUse.m !== camMonth()) camUse = { m: camMonth(), n: 0, b: 0, ls: 0, ps: 0 }; camUse.n++; camUse.b += bytes; camUseDirty = true; }
+const camUseId = () => user ? 'cu-' + user.id : null;
+function camUseSave(sync) {
+  if (!camUseDirty && !sync) return;
+  setPref('camUse', JSON.stringify(camUse)); camUseDirty = false;
+  if (!user || (!sync && Date.now() - camUseSync < 60000)) return; camUseSync = Date.now();
+  const id = camUseId(); let o = pnotes.get(id);
+  if (!o) { o = { id, parentId: null, type: 'camuse', team: null, _ts: {}, ver: 0, seq: 0 }; pnotes.set(id, o); }
+  edit('pnote', o, { type: 'camuse', ['d_' + myDev]: { ...camUse, name: devName(), at: Date.now() } });
+}
+setInterval(() => camUseSave(false), 10000);
+function camSay(ev, payload) { if (!camCh) return null; try { const pl = { from: myDev, ...payload }; camCount(ev.length + JSON.stringify(pl).length + 60); const r = camCh.send({ type: 'broadcast', event: ev, payload: pl }); if (r && r.catch) return r.catch(() => {}); return r; } catch (e) { return null; } }
 // Côté caméra
 function camHost(c) {
   // retour d'image : ≈ 12 images/s, petite image JPEG (≈ 5 à 8 Ko) ; rien n'est envoyé si personne ne regarde
@@ -5292,7 +5324,7 @@ function camHost(c) {
   const pcEnd = rid => { const pc = pcs.get(rid); if (pc) { try { pc.close(); } catch (e) {} pcs.delete(rid); } };
   async function pcStart(rid) {
     pcEnd(rid); const tr = vtrack(); if (!tr || !window.RTCPeerConnection) return;
-    const pc = new RTCPeerConnection({ iceServers: RTC_ICE }); pcs.set(rid, pc);
+    const pc = new RTCPeerConnection(RTC_CFG); pcs.set(rid, pc);
     pc.onicecandidate = e => { if (e.candidate) camSay('rtc', { to: rid, t: 'ice', c: e.candidate.toJSON() }); };
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState) && pcs.get(rid) === pc) pcEnd(rid); };
     // ordres Filmer / Arrêter par la liaison directe (plus rapide que le serveur)
@@ -5330,7 +5362,7 @@ function camHost(c) {
   const bd = document.createElement('span'); bd.className = 'vrmb'; bd.textContent = '📡 Télécommande'; c.ov.querySelector('.vtop').append(bd);
   return { state,
     retrack() { const tr = vtrack(); if (!tr) return; for (const pc of pcs.values()) for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') snd.replaceTrack(tr).then(() => tune(snd)).catch(() => {}); },
-    end() { gone = true; clearInterval(frT); clearInterval(stT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
+    end() { gone = true; camUseSave(true); clearInterval(frT); clearInterval(stT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
 }
 // Côté télécommande
 function camRemote(ctx) {
@@ -5348,14 +5380,16 @@ function camRemote(ctx) {
     for (const el of list.querySelectorAll('.camc')) if (!cams.has(el.dataset.dev)) el.remove();
     for (const [dev, c] of cams) {
       let el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`);
-      if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><img alt=""><video class="camlive" muted autoplay playsinline></video><span class="camtm"></span><span class="camq"></span></div><b class="camn"></b><small class="camt"></small><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el); }
+      if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><img alt=""><video class="camlive" muted autoplay playsinline></video><span class="camtm"></span><span class="camq"></span></div><b class="camn"></b><small class="camt"></small><small class="camhint"></small><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el); }
       const st = c.st || {};
       if (c.img && !c.live) el.querySelector('img').src = c.img;
       el.classList.toggle('live', !!c.live);
       el.querySelector('.camq').textContent = (c.live ? 'EN DIRECT' : c.img ? 'aperçu' : '') + (c.img || c.live ? (c.live ? c.rtcLag : c.lag) != null ? ' · ' + Math.round(c.live ? c.rtcLag : c.lag) + ' ms' : '' : '');
       if (c.stream && el.querySelector('video').srcObject !== c.stream) { const v = el.querySelector('video'); v.srcObject = c.stream; v.play().catch(() => {}); }
       if (!c.pc && !c.asked && window.RTCPeerConnection) { c.asked = Date.now(); camSay('rtc', { to: dev, t: 'want' }); }
-      else if (c.pc && !c.live && Date.now() - c.asked > 15000 && !c.retried) { c.retried = 1; c.asked = Date.now(); rtcEnd(dev); camSay('rtc', { to: dev, t: 'want' }); }
+      // pas (encore) de liaison directe : on réessaie (vite au début, puis toutes les 20 s) tant que la télécommande est ouverte
+      else if (!c.live && c.asked && Date.now() - c.asked > ((c.tries || 0) < 2 ? 8000 : 20000) && window.RTCPeerConnection) { c.tries = (c.tries || 0) + 1; c.asked = Date.now(); rtcEnd(dev); camSay('rtc', { to: dev, t: 'want' }); }
+      el.querySelector('.camhint').textContent = !c.live && c.img && c.tries ? 'Pas encore de liaison directe : l\'image passe par le serveur (plus lent, compte dans ton cloud). Mets les deux appareils sur le même Wi-Fi ; nouvel essai automatique.' : '';
       el.classList.toggle('rec', !!st.rec);
       el.querySelector('.camn').textContent = (st.name || 'Appareil') + (st.rec ? ' · ● en train de filmer' : ' · prêt');
       el.querySelector('.camt').textContent = st.title || '';
@@ -5381,7 +5415,7 @@ function camRemote(ctx) {
       if (p.to !== myDev) return; const c = cams.get(p.from); if (!c) return;
       try {
         if (p.t === 'offer') {
-          rtcEnd(p.from); const pc = new RTCPeerConnection({ iceServers: RTC_ICE }); c.pc = pc;
+          rtcEnd(p.from); const pc = new RTCPeerConnection(RTC_CFG); c.pc = pc;
           pc.onicecandidate = e => { if (e.candidate) camSay('rtc', { to: p.from, t: 'ice', c: e.candidate.toJSON() }); };
           pc.ondatachannel = e => { c.dc = e.channel; };
           pc.ontrack = e => { try { e.receiver.playoutDelayHint = 0; e.receiver.jitterBufferTarget = 0; } catch (x) {} c.stream = e.streams[0] || new MediaStream([e.track]); draw(); };
@@ -5410,7 +5444,10 @@ function camRemote(ctx) {
   let hiT = 0, tick = 0;
   camJoin().then(() => { hi(); hiT = setInterval(hi, 4000); }).catch(() => { list.innerHTML = '<p class="empty-st">Télécommande indisponible : vérifie la connexion Internet et que tu es connecté (☁️).</p>'; });
   tick = setInterval(draw, 500);
+  const netRetry = () => { for (const [dev, c] of cams) if (!c.live) { c.tries = 0; c.asked = Date.now() - 60000; } draw(); };
+  window.addEventListener('online', netRetry); try { navigator.connection && navigator.connection.addEventListener('change', netRetry); } catch (e) {}
   const lagT = setInterval(async () => {
+    for (const c of cams.values()) if (Date.now() - c.at < 5000) { if (c.live) camUse.ls++; else if (c.img) camUse.ps++; camUseDirty = true; }
     for (const c of cams.values()) {
       if (!c.pc || !c.live) continue;
       try {
@@ -5428,7 +5465,7 @@ function camRemote(ctx) {
       } catch (e) {}
     }
   }, 1000);
-  new MutationObserver((_, ob) => { if (sh.isConnected) return; ob.disconnect(); clearInterval(hiT); clearInterval(tick); clearInterval(lagT); for (const [dev, c] of cams) if (c.pc) { camSay('rtc', { to: dev, t: 'bye' }); rtcEnd(dev); } offs.forEach(f => f()); setTimeout(camLeave, 200); }).observe(document.body, { childList: true });
+  new MutationObserver((_, ob) => { if (sh.isConnected) return; ob.disconnect(); clearInterval(hiT); clearInterval(tick); clearInterval(lagT); window.removeEventListener('online', netRetry); try { navigator.connection && navigator.connection.removeEventListener('change', netRetry); } catch (e) {} camUseSave(true); for (const [dev, c] of cams) if (c.pc) { camSay('rtc', { to: dev, t: 'bye' }); rtcEnd(dev); } offs.forEach(f => f()); setTimeout(camLeave, 200); }).observe(document.body, { childList: true });
 }
 // Lancement : une vidéo interrompue (app fermée pendant le tournage) est récupérée
 async function vidRecover() {
@@ -9172,6 +9209,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [187, 'Réglages : consommation de la télécommande caméra ce mois-ci (messages, données, temps en direct et en aperçu, tous tes appareils). La liaison directe est réessayée automatiquement tant qu’elle ne passe pas.'],
   [186, 'Caméra télécommandée : moins de retard sur l’image en direct, ordres Filmer / Arrêter envoyés directement à l’autre appareil, et retard affiché à côté du badge (EN DIRECT ou aperçu).'],
   [185, 'Caméra télécommandée : la vidéo en direct passe à 30 images par seconde.'],
   [184, 'Caméra télécommandée : l’image arrive en vidéo directe entre tes deux appareils (environ 25 images par seconde), sans passer par le cloud. Si la liaison directe ne passe pas, l’aperçu image par image prend le relais.'],

@@ -2208,3 +2208,5 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .camq{position:absolute;left:8px;top:8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#fff;padding:2px 7px;border-radius:9px;background:rgba(0,0,0,.55)}
 .camc.live .camq{background:#1f9d55}
 .camq:empty{display:none}
+.camc .camhint{color:var(--mute);font-size:12px;line-height:1.35}
+.camc .camhint:empty{display:none}
