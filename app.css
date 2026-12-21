@@ -2254,3 +2254,41 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 }
 .camc .cambt .camrot{width:48px;flex:none;margin:0;font-size:19px}
 .sheet.floatmini .camrot{display:none!important}
+/* Caméra : réglages, zoom, lampe, grille, horizon */
+.vrec .vtop .vset{flex:none;width:36px;height:32px;margin:0;padding:0;border:0;border-radius:16px;background:rgba(255,255,255,.15);color:#fff;font-size:17px}
+.vrec.on .vset{visibility:hidden}
+.vrec .vzoom{position:absolute;left:0;right:0;bottom:calc(112px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;padding:0 20px}
+.vrec .vzoom span{flex:none;min-width:38px;text-align:center;font-weight:700;font-size:13px;padding:3px 6px;border-radius:10px;background:rgba(0,0,0,.5)}
+.vrec .vzoom input{flex:1;accent-color:#fff}
+.vrec .vzoom .vtorch{flex:none;width:44px;height:40px;margin:0;padding:0;border:0;border-radius:20px;background:rgba(255,255,255,.15);font-size:18px}
+.vrec .vzoom .vtorch.on{background:#f5c542}
+.vrec .vzoom .hidden{display:none}
+.vrec .vgrid{position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(90deg,transparent calc(33.33% - .5px),rgba(255,255,255,.45) calc(33.33% - .5px),rgba(255,255,255,.45) calc(33.33% + .5px),transparent calc(33.33% + .5px),transparent calc(66.66% - .5px),rgba(255,255,255,.45) calc(66.66% - .5px),rgba(255,255,255,.45) calc(66.66% + .5px),transparent calc(66.66% + .5px)),
+  linear-gradient(0deg,transparent calc(33.33% - .5px),rgba(255,255,255,.45) calc(33.33% - .5px),rgba(255,255,255,.45) calc(33.33% + .5px),transparent calc(33.33% + .5px),transparent calc(66.66% - .5px),rgba(255,255,255,.45) calc(66.66% - .5px),rgba(255,255,255,.45) calc(66.66% + .5px),transparent calc(66.66% + .5px))}
+.vrec .vlevel{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
+.vrec .vlevel i{position:absolute;left:-90px;top:-1px;width:180px;height:2px;background:#ffcc00;box-shadow:0 0 3px rgba(0,0,0,.8);transform-origin:90px 1px}
+.vrec .vlevel span{position:absolute;left:-40px;top:14px;width:80px;text-align:center;font-size:12px;font-weight:700;text-shadow:0 0 3px #000;color:#ffcc00}
+.vrec .vlevel.ok i{background:#3ddc84}.vrec .vlevel.ok span{color:#3ddc84}
+.sheet .vq button{height:auto;padding:6px;line-height:1.2}.sheet .vq em{font-style:normal;font-size:11.5px;opacity:.75;font-weight:500}
+.sheet .vmic{width:100%}
+/* Télécommande : vumètre, état, outils */
+.camvu{position:absolute;left:6px;bottom:8px;top:34px;width:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;display:flex;align-items:flex-end}
+.camvu i{display:block;width:100%;height:0;background:#3ddc84;transition:height .12s linear}
+.camvu.clip i{background:#ff3b30}
+.caminfo{position:absolute;right:6px;bottom:6px;font-size:10.5px;font-weight:700;color:#fff;padding:2px 6px;border-radius:8px;background:rgba(0,0,0,.55);white-space:nowrap}
+.caminfo:empty{display:none}
+.camc .camwarn{color:#e0393e;font-weight:600;font-size:12.5px;line-height:1.35}
+.camc .camwarn:empty{display:none}
+.camc .camtools{display:flex;align-items:center;gap:8px}
+.camc .camtools.hidden,.camc .camtools .hidden{display:none}
+.camc .camtools input{flex:1}
+.camc .camzv{flex:none;min-width:36px;font-size:12.5px;font-weight:700;text-align:center}
+.camc .camtools .camtorch{width:48px;height:38px;flex:none;margin:0;padding:0;font-size:17px}
+.camc .camtools .camtorch.on{background:#f5c542}
+.camsh .camall{margin:4px 0 0}
+.sheet.floatmini .camtools,.sheet.floatmini .caminfo{display:none!important}
+.sheet.floatmini .camall{margin:6px;width:auto;height:36px;font-size:13.5px;border-radius:10px}
+.sheet.floatmini .camwarn{padding:2px 8px;font-size:11px}
+.sheet.vsetsh{z-index:45}
+.camc .camimg{width:100%;align-self:stretch}

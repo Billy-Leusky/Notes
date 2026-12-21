@@ -5187,7 +5187,7 @@ async function vrecOpen(parentId, team, title, opts) {
   opts = opts || {};
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast('Filmer dans l\'app n\'est pas possible ici : choisis « Caméra ».'); return; }
   const ov = document.createElement('div'); ov.className = 'vrec';
-  ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vtop"><b class="vtitle"></b><span class="vtime">0:00</span></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vland" aria-label="Filmer en paysage" title="Filmer en paysage">▭</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vrot off" aria-label="Retourner l'image" title="Retourner l'image">↻</button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
+  ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vgrid hidden"></div><div class="vlevel hidden"><i></i><span></span></div><div class="vtop"><b class="vtitle"></b><span class="vtime">0:00</span><button type="button" class="vset" aria-label="Réglages de la caméra" title="Réglages">⚙︎</button></div><div class="vzoom hidden"><span>1×</span><input type="range" class="vzr" aria-label="Zoom"><button type="button" class="vtorch hidden" aria-label="Lampe">🔦</button></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vland" aria-label="Filmer en paysage" title="Filmer en paysage">▭</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vrot off" aria-label="Retourner l'image" title="Retourner l'image">↻</button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
   ov.querySelector('.vtitle').textContent = title; document.body.append(ov);
   // Mode télécommandé : l'autre appareil (même compte) voit l'image, lance et arrête la vidéo
   let cam = null;
@@ -5229,11 +5229,88 @@ async function vrecOpen(parentId, team, title, opts) {
   const setLand = on => { if (vrec) return; land = on; setPref('camLand', on ? '1' : ''); outStart(); showPrev(); if (cam) { cam.retrack(); cam.state(); } };
   const open = async () => {
     if (stream) stream.getTracks().forEach(t => t.stop());
-    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
-    catch (e) { toast(e && e.name === 'NotAllowedError' ? 'Accès à la caméra refusé (Réglages de l\'appareil).' : 'Caméra indisponible.'); close(); return false; }
-    stream.__keep = 1; outStart(); showPrev(); return true;
+    const hd = pref('camQ', '720') === '1080', mic = pref('camMic', '');
+    const vc = { facingMode: facing, width: { ideal: hd ? 1920 : 1280 }, height: { ideal: hd ? 1080 : 720 }, frameRate: { ideal: 30 } };
+    const ac = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: vc, audio: mic ? { ...ac, deviceId: { exact: mic } } : ac }); }
+    catch (e0) { try { if (!mic || (e0 && e0.name === 'NotAllowedError')) throw e0; stream = await navigator.mediaDevices.getUserMedia({ video: vc, audio: ac }); toast('Micro choisi introuvable : micro de l\'appareil utilisé.'); } catch (e) {
+      toast(e && e.name === 'NotAllowedError' ? 'Accès à la caméra refusé (Réglages de l\'appareil).' : 'Caméra indisponible.'); close(); return false; } }
+    stream.__keep = 1; outStart(); showPrev(); camExtras(); return true;
   };
-  const close = () => { if (cam) { cam.end(); cam = null; } outStop(); if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
+  // ---- Outils de prise de vue : niveau du son, batterie, place, zoom, lampe, grille, horizon ----
+  let actx = null, an = null, peak = 0, clipN = 0, bat = null, freeB = null, torchOn = false, zoomV = null;
+  const rawV = () => stream && stream.getVideoTracks()[0];
+  const caps = () => { try { const t = rawV(); return t && t.getCapabilities ? t.getCapabilities() : {}; } catch (e) { return {}; } };
+  function camExtras() {
+    // vumètre : crête du son du micro
+    try { if (actx) actx.close(); } catch (e) {}
+    actx = null; an = null;
+    try {
+      if (stream.getAudioTracks().length) {
+        actx = new (window.AudioContext || window.webkitAudioContext)(); an = actx.createAnalyser(); an.fftSize = 1024;
+        actx.createMediaStreamSource(new MediaStream(stream.getAudioTracks())).connect(an);
+      }
+    } catch (e) { an = null; }
+    // zoom / lampe (selon l'appareil : surtout Android)
+    const cp = caps(), zb = ov.querySelector('.vzoom'), zr = ov.querySelector('.vzr');
+    torchOn = false; zoomV = null;
+    if (cp.zoom && cp.zoom.max > cp.zoom.min) { zr.min = cp.zoom.min; zr.max = cp.zoom.max; zr.step = cp.zoom.step || 0.1; try { zoomV = rawV().getSettings().zoom || cp.zoom.min; } catch (e) { zoomV = cp.zoom.min; } zr.value = zoomV; zb.querySelector('span').textContent = (+zoomV).toFixed(1) + '×'; }
+    zb.classList.toggle('hidden', !(cp.zoom && cp.zoom.max > cp.zoom.min) && !cp.torch);
+    zr.classList.toggle('hidden', !(cp.zoom && cp.zoom.max > cp.zoom.min));
+    ov.querySelector('.vtorch').classList.toggle('hidden', !cp.torch); ov.querySelector('.vtorch').classList.remove('on');
+  }
+  const setZoom = v => { const cp = caps(); if (!cp.zoom) return; v = Math.max(cp.zoom.min, Math.min(cp.zoom.max, +v)); zoomV = v; rawV().applyConstraints({ advanced: [{ zoom: v }] }).catch(() => {}); ov.querySelector('.vzr').value = v; ov.querySelector('.vzoom span').textContent = v.toFixed(1) + '×'; };
+  const setTorch = on => { if (!caps().torch) return; torchOn = on; rawV().applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); ov.querySelector('.vtorch').classList.toggle('on', on); };
+  ov.querySelector('.vzr').oninput = e => setZoom(e.target.value);
+  ov.querySelector('.vtorch').onclick = () => { setTorch(!torchOn); haptic(); };
+  try { navigator.getBattery && navigator.getBattery().then(b => { bat = b; }).catch(() => {}); } catch (e) {}
+  const est = () => { try { navigator.storage && navigator.storage.estimate && navigator.storage.estimate().then(e => { freeB = e.quota != null ? Math.max(0, e.quota - (e.usage || 0)) : null; }).catch(() => {}); } catch (e) {} };
+  est(); const estT = setInterval(est, 30000);
+  const buf = new Float32Array(1024);
+  const lvT = setInterval(() => { if (!an) return; an.getFloatTimeDomainData(buf); let m = 0; for (let i = 0; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > m) m = a; } peak = Math.max(peak, m); if (m > 0.98) clipN++; }, 60);
+  const vbps = () => pref('camQ', '720') === '1080' ? 2500000 : 1100000;
+  // état envoyé à la télécommande
+  const info = () => { const cp = caps(), l = peak, cl = clipN; peak = 0; clipN = 0;
+    return { l: Math.round(l * 100) / 100, clip: cl > 2, bat: bat ? Math.round(bat.level * 100) : null, chg: bat ? !!bat.charging : null, min: freeB != null ? Math.floor(freeB / ((vbps() + 128000) / 8 * 60)) : null,
+      q: pref('camQ', '720') + 'p', zoom: cp.zoom && cp.zoom.max > cp.zoom.min ? { a: cp.zoom.min, b: cp.zoom.max, s: cp.zoom.step || 0.1, v: zoomV } : null, torch: cp.torch ? torchOn : null }; };
+  // grille de cadrage et niveau de l'horizon (pour l'aperçu sur cet appareil)
+  let grid = pref('camGrid', '') === '1', lvlOn = pref('camLvl', '') === '1', g2 = { x: 0, y: 9.8 };
+  const iOS = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
+  const onGrav = e => { const a = e.accelerationIncludingGravity; if (a && a.x != null) g2 = iOS ? { x: -a.x, y: -a.y } : { x: a.x, y: a.y }; };
+  const lvlDraw = () => {
+    if (!lvlOn) return;
+    let th = Math.atan2(-g2.x, g2.y) * 180 / Math.PI; const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    th -= ang; const dev = ((th % 90) + 135) % 90 - 45; const ok = Math.abs(dev) < 1;
+    const lv = ov.querySelector('.vlevel'); lv.querySelector('i').style.transform = 'rotate(' + (-th).toFixed(1) + 'deg)'; lv.classList.toggle('ok', ok); lv.querySelector('span').textContent = ok ? 'droit' : Math.abs(dev).toFixed(1) + '°';
+  };
+  // la grille couvre exactement l'image affichée (pas les bandes noires)
+  const gridFit = () => { if (!grid) return; const pv = ov.querySelector('.vprev'), gd = ov.querySelector('.vgrid'), vw = pv.videoWidth, vh = pv.videoHeight; if (!vw || !vh) return; const r = pv.getBoundingClientRect(), o = ov.getBoundingClientRect(), sc = Math.min(r.width / vw, r.height / vh), w = vw * sc, h = vh * sc; Object.assign(gd.style, { left: (r.left - o.left + (r.width - w) / 2) + 'px', top: (r.top - o.top + (r.height - h) / 2) + 'px', width: w + 'px', height: h + 'px', right: 'auto', bottom: 'auto' }); };
+  const lvlT = setInterval(() => { lvlDraw(); gridFit(); }, 100);
+  const applyAids = () => { ov.querySelector('.vgrid').classList.toggle('hidden', !grid); ov.querySelector('.vlevel').classList.toggle('hidden', !lvlOn); removeEventListener('devicemotion', onGrav); if (lvlOn) addEventListener('devicemotion', onGrav); };
+  applyAids();
+  // réglages de la caméra
+  ov.querySelector('.vset').onclick = async () => {
+    if (vrec) { toast('Arrête d\'abord la prise pour changer les réglages.'); return; }
+    let mics = []; try { mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch (e) {}
+    const q = pref('camQ', '720'), cm = pref('camMic', '');
+    const sh = sheet(`<p>⚙︎ Réglages de la caméra</p><small>Qualité de la vidéo</small><div class="seg vq"><button data-q="720" class="${q === '720' ? 'on' : ''}">720p<br><em>≈ 9 Mo/min</em></button><button data-q="1080" class="${q === '1080' ? 'on' : ''}">1080p<br><em>≈ 20 Mo/min</em></button></div>
+      <small>Micro</small><select class="fld vmic"><option value="">Micro de l'appareil (par défaut)</option>${mics.filter(d => d.deviceId && d.deviceId !== 'default').map((d, i) => `<option value="${esc(d.deviceId)}"${d.deviceId === cm ? ' selected' : ''}>${esc(d.label || 'Micro ' + (i + 1))}</option>`).join('')}</select>
+      <small>Un micro ou une carte son USB / Bluetooth branché apparaît ici.</small>
+      <label class="chk"><input type="checkbox" class="vgr"${grid ? ' checked' : ''}> Grille de cadrage (tiers)</label>
+      <label class="chk"><input type="checkbox" class="vlv"${lvlOn ? ' checked' : ''}> Niveau de l'horizon</label>
+      <button class="ok vok">OK</button>`);
+    sh.classList.add('vsetsh');
+    let nq = q;
+    sh.querySelectorAll('.vq button').forEach(b => b.onclick = () => { nq = b.dataset.q; sh.querySelectorAll('.vq button').forEach(x => x.classList.toggle('on', x === b)); });
+    sh.querySelector('.vok').onclick = async () => {
+      const nm = sh.querySelector('.vmic').value; grid = sh.querySelector('.vgr').checked; lvlOn = sh.querySelector('.vlv').checked;
+      setPref('camGrid', grid ? '1' : ''); setPref('camLvl', lvlOn ? '1' : '');
+      if (lvlOn && window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) { try { await DeviceMotionEvent.requestPermission(); } catch (e) {} }
+      applyAids(); sh.remove();
+      if (nq !== q || nm !== cm) { setPref('camQ', nq); setPref('camMic', nm); if (await open() && cam) { cam.retrack(); cam.state(); } toast('Caméra : ' + nq + 'p' + (nm ? ' · micro externe' : '')); }
+    };
+  };
+  const close = () => { if (cam) { cam.end(); cam = null; } outStop(); clearInterval(estT); clearInterval(lvT); clearInterval(lvlT); removeEventListener('devicemotion', onGrav); try { actx && actx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
   // après une prise en mode télécommandé, la caméra reste prête pour la suivante
   const ready = () => { ov.classList.remove('on'); ov.querySelector('.vtime').textContent = '0:00'; if (cam) cam.state(); };
   audioSess('play-and-record');
@@ -5245,7 +5322,7 @@ async function vrecOpen(parentId, team, title, opts) {
   ov.querySelector('.vgo').onclick = () => {
     if (vrec) { vrecStop(); return; }
     const type = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
-    const ro = { videoBitsPerSecond: 1100000, audioBitsPerSecond: 128000 }; if (type) ro.mimeType = type;
+    const ro = { videoBitsPerSecond: vbps(), audioBitsPerSecond: 128000 }; if (type) ro.mimeType = type;
     let mr; try { mr = new MediaRecorder(cur(), ro); } catch (e) { mr = new MediaRecorder(cur()); }
     const key = uid(); let n = 0, pend = Promise.resolve(); const mem = [];
     vrec = { mr, key, mem, start: Date.now(), parentId, team, title, ov, close: cam ? ready : close, type: mr.mimeType || type || 'video/mp4', cam: !!cam };
@@ -5257,7 +5334,7 @@ async function vrecOpen(parentId, team, title, opts) {
     if (cam) cam.state();
   };
   if (opts.remote) {
-    cam = camHost({ ov, item0: parentId, stream: cur, land: () => land, setLand, facing: () => facing, set: opts.set, base: opts.base || title, setTarget,
+    cam = camHost({ ov, item0: parentId, stream: cur, land: () => land, setLand, info, zoom: setZoom, torch: () => setTorch(!torchOn), facing: () => facing, set: opts.set, base: opts.base || title, setTarget,
       start: () => { if (!vrec) ov.querySelector('.vgo').click(); }, stop: () => { if (vrec && vrec.ov === ov) vrecStop(); },
       flip: () => { if (!vrec) ov.querySelector('.vflip').click(); }, rotate: () => ov.querySelector('.vrot').click() });
     ov.classList.add('rmt'); keepAwake(true); ov.querySelector('.vx').textContent = 'Quitter';
@@ -5375,7 +5452,7 @@ function camHost(c) {
   rtcCfg();
   let seen = 0, stT = 0, gone = false, item = c.set ? c.item0 || null : null;
   const its = () => c.set ? itemsOf(c.set.id).map(it => ({ id: it.id, t: itemTitle(it) })) : null;
-  const state = () => camSay('st', { land: c.land ? c.land() : false, name: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
+  const state = () => camSay('st', { i: c.info ? c.info() : null, land: c.land ? c.land() : false, name: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
   // Image en direct : uniquement en vidéo pair à pair (WebRTC, ≈ 30 images/s, 360p). Aucune image ne passe
   // par le serveur : le canal ne sert qu'à se présenter, à l'état (prêt / filme) et aux ordres de secours.
   const pcs = new Map(); // id de la télécommande → RTCPeerConnection
@@ -5383,7 +5460,7 @@ function camHost(c) {
   const vtrack = () => { const st = c.stream(); return st && st.getVideoTracks ? st.getVideoTracks()[0] : null; };
   // Par le relais (réseau mobile) : débit plus bas et image un peu moins fine plutôt que des images figées.
   // 'maintain-framerate' : en cas de réseau faible, le navigateur baisse la netteté pour garder l'image fluide.
-  const tune = async (snd, relay) => { try { const p = snd.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; Object.assign(p.encodings[0], { maxBitrate: relay ? 600000 : 1100000, maxFramerate: relay ? 25 : 30, scaleResolutionDownBy: relay ? 2.5 : 2, priority: 'high', networkPriority: 'high' }); p.degradationPreference = 'maintain-framerate'; await snd.setParameters(p); } catch (e) {} };
+  const tune = async (snd, relay) => { try { const p = snd.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; Object.assign(p.encodings[0], { maxBitrate: relay ? 600000 : 1100000, maxFramerate: relay ? 25 : 30, scaleResolutionDownBy: (() => { let h = 720; try { const st = snd.track.getSettings(); h = Math.min(st.width || 1280, st.height || 720); } catch (e) {} return Math.max(1, h / (relay ? 288 : 360)); })(), priority: 'high', networkPriority: 'high' }); p.degradationPreference = 'maintain-framerate'; await snd.setParameters(p); } catch (e) {} };
   const pcEnd = rid => { const pc = pcs.get(rid); if (pc) { try { pc.close(); } catch (e) {} pcs.delete(rid); } };
   async function pcStart(rid) {
     pcEnd(rid); const tr = vtrack(); if (!tr || !window.RTCPeerConnection) return;
@@ -5392,7 +5469,7 @@ function camHost(c) {
     pc.onicecandidate = e => { if (e.candidate) camSay('rtc', { to: rid, t: 'ice', c: e.candidate.toJSON() }); };
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState) && pcs.get(rid) === pc) pcEnd(rid); };
     // ordres Filmer / Arrêter par la liaison directe (plus rapide que le serveur)
-    const dc = pc.createDataChannel('ctl', { ordered: true }); dc.onmessage = e => { try { onCmd(JSON.parse(e.data)); } catch (x) {} };
+    const dc = pc.__dc = pc.createDataChannel('ctl', { ordered: true }); dc.onmessage = e => { try { onCmd(JSON.parse(e.data)); } catch (x) {} };
     const snd = pc.addTrack(tr, c.stream()); await tune(snd);
     const off = await pc.createOffer(); await pc.setLocalDescription(off);
     camSay('rtc', { to: rid, t: 'offer', sdp: pc.localDescription.sdp });
@@ -5420,23 +5497,27 @@ function camHost(c) {
       else if (p.c === 'flip') c.flip();
       else if (p.c === 'land') c.setLand(!c.land());
       else if (p.c === 'rot') c.rotate();
+      else if (p.c === 'zoom' && c.zoom) { c.zoom(p.v); return; }
+      else if (p.c === 'torch' && c.torch) c.torch();
       setTimeout(state, 250);
   }
   camJoin().then(() => { state(); toast('📡 Mode caméra : pilote-le depuis ton autre appareil (même compte).'); }).catch(() => toast('Télécommande indisponible (connexion) : tu peux quand même filmer ici.'));
   stT = setInterval(state, 3000);
+  // vumètre et état de la caméra par la liaison directe, 4 fois par seconde (gratuit, ne passe pas par le serveur)
+  const inT = setInterval(() => { const open = [...pcs.values()].filter(pc => pc.__dc && pc.__dc.readyState === 'open'); if (!open.length || !c.info) return; const m = JSON.stringify({ t: 'i', i: c.info() }); for (const pc of open) try { pc.__dc.send(m); } catch (e) {} }, 250);
   const rbT = setInterval(async () => { for (const pc of pcs.values()) { const { add, relay } = await relayBytes(pc, pc.__m); if (pc.__rel !== relay) { pc.__rel = relay; for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') tune(snd, relay); } if (add) { camUse.rb = (camUse.rb || 0) + add; camUseDirty = true; } } }, 2000);
   // badge sur l'image : indique que l'appareil est pilotable
   const bd = document.createElement('span'); bd.className = 'vrmb'; bd.textContent = '📡 Télécommande'; c.ov.querySelector('.vtop').append(bd);
   return { state,
     retrack() { const tr = vtrack(); if (!tr) return; for (const pc of pcs.values()) for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') snd.replaceTrack(tr).then(() => tune(snd, pc.__rel)).catch(() => {}); },
-    end() { gone = true; camUseSave(true); clearInterval(stT); clearInterval(rbT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
+    end() { gone = true; camUseSave(true); clearInterval(stT); clearInterval(rbT); clearInterval(inT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
 }
 // Côté télécommande
 function camRemote(ctx) {
   rtcCfg();
   ctx = ctx || {};
   const cams = new Map(); // devId → { st, img, at }
-  const sh = sheet('<p>🎮 Télécommande caméra</p><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
+  const sh = sheet('<p>🎮 Télécommande caméra</p><button class="ok camall hidden">● Tout filmer</button><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
   sh.classList.add('camsh');
   // Réduite : petite fenêtre (image + Filmer / Arrêter) dans un coin, déplaçable ; le reste de l'app
   // (mode scène, note, set) reste utilisable dessous. Le choix est retenu pour la prochaine fois.
@@ -5470,6 +5551,7 @@ function camRemote(ctx) {
   const stageItem = setId => { const t = topNav(); if (t && t.v === 'stage' && t.id === setId) { const it = itemsOf(setId)[t.i || 0]; return it && it.id; } return null; };
   const draw = () => {
     for (const [k, c] of cams) if (Date.now() - c.at > 9000 && !c.live) { rtcEnd(k); cams.delete(k); }
+    { const all = sh.querySelector('.camall'), anyRec = [...cams.values()].some(c => c.st && c.st.rec); all.classList.toggle('hidden', cams.size < 2); all.textContent = anyRec ? '■ Tout arrêter (' + cams.size + ' caméras)' : '● Tout filmer (' + cams.size + ' caméras)'; all.className = (anyRec ? 'danger' : 'ok') + ' camall' + (cams.size < 2 ? ' hidden' : ''); }
     // trou réseau qui dure : on refait la liaison
     for (const c of cams.values()) if (c.live && c.blip && Date.now() - c.blip > 8000) { c.live = false; c.blip = 0; c.asked = Date.now() - 7000; }
     if (!cams.size) { if (!list.querySelector('.camwait')) list.innerHTML = '<p class="empty-st camwait">Aucune caméra pour l\'instant.<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p>'; return; }
@@ -5477,7 +5559,7 @@ function camRemote(ctx) {
     for (const el of list.querySelectorAll('.camc')) if (!cams.has(el.dataset.dev)) el.remove();
     for (const [dev, c] of cams) {
       let el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`);
-      if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><span class="camwt"></span><video class="camlive" muted autoplay playsinline></video><span class="camtm"></span><span class="camq"></span></div><b class="camn"></b><small class="camt"></small><small class="camhint"></small><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camland" aria-label="Paysage">▭</button><button type="button" class="alt camrot hidden" aria-label="Retourner l\'image" title="Image à l\'envers ? Retourner">↻</button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el);
+      if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><span class="camwt"></span><video class="camlive" muted autoplay playsinline></video><span class="camtm"></span><span class="camq"></span><span class="camvu"><i></i></span><span class="caminfo"></span></div><b class="camn"></b><small class="camt"></small><small class="camhint"></small><small class="camwarn"></small><div class="camtools hidden"><span class="camzv">1×</span><input type="range" class="camzr" aria-label="Zoom"><button type="button" class="alt camtorch hidden" aria-label="Lampe">🔦</button></div><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camland" aria-label="Paysage">▭</button><button type="button" class="alt camrot hidden" aria-label="Retourner l\'image" title="Image à l\'envers ? Retourner">↻</button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el);
         // la vignette prend la forme de l'image reçue (largeur ou hauteur)
         const vv = el.querySelector('video'); vv.addEventListener('resize', () => { if (vv.videoWidth && vv.videoHeight) el.querySelector('.camimg').style.aspectRatio = Math.max(9 / 16, Math.min(16 / 9, vv.videoWidth / vv.videoHeight)); }); }
       const st = c.st || {};
@@ -5509,8 +5591,29 @@ function camRemote(ctx) {
       const ld = el.querySelector('.camland'); ld.classList.toggle('hidden', !!st.rec); ld.classList.toggle('on', !!st.land); ld.title = st.land ? 'Paysage activé (toucher pour désactiver)' : 'Filmer en paysage';
     }
   };
+  const warned = {};
+  function drawInfo(dev) {
+    const c = cams.get(dev), el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`); if (!c || !el || !c.inf) return;
+    const i = c.inf, vu = el.querySelector('.camvu i');
+    const db = i.l > 0 ? 20 * Math.log10(i.l) : -60; vu.style.height = Math.max(0, Math.min(100, (db + 50) * 2)) + '%';
+    el.querySelector('.camvu').classList.toggle('clip', !!i.clip || i.l > 0.97);
+    el.querySelector('.caminfo').textContent = [i.bat != null ? (i.chg ? '⚡' : '🔋') + i.bat + ' %' : '', i.min != null ? '≈ ' + (i.min >= 120 ? Math.floor(i.min / 60) + ' h' : i.min + ' min') : '', i.q || ''].filter(Boolean).join(' · ');
+    const w = [];
+    if (i.bat != null && i.bat <= 15 && !i.chg) w.push('🔋 Batterie faible sur ' + ((c.st || {}).name || 'la caméra') + ' (' + i.bat + ' %) : branche-la.');
+    if (i.min != null && i.min < 10) w.push('💾 Place presque pleine : ≈ ' + i.min + ' min de vidéo restantes.');
+    if (i.clip) w.push('🔊 Son saturé : éloigne la caméra ou baisse le volume.');
+    el.querySelector('.camwarn').textContent = w.join(' ');
+    for (const x of w) { const k = dev + x.slice(0, 3); if (!warned[k] || Date.now() - warned[k] > 120000) { warned[k] = Date.now(); if (!x.startsWith('🔊')) toast(x); } }
+    // zoom / lampe
+    const tl = el.querySelector('.camtools'), zr = el.querySelector('.camzr');
+    tl.classList.toggle('hidden', !i.zoom && i.torch == null);
+    zr.classList.toggle('hidden', !i.zoom);
+    if (i.zoom) { zr.min = i.zoom.a; zr.max = i.zoom.b; zr.step = i.zoom.s; if (document.activeElement !== zr && !(c.zAt && Date.now() - c.zAt < 1500) && i.zoom.v != null) { zr.value = i.zoom.v; el.querySelector('.camzv').textContent = (+i.zoom.v).toFixed(1) + '×'; } }
+    el.querySelector('.camzv').classList.toggle('hidden', !i.zoom);
+    const tb = el.querySelector('.camtorch'); tb.classList.toggle('hidden', i.torch == null); tb.classList.toggle('on', !!i.torch);
+  }
   const offs = [
-    camListen('st', p => { const c = cams.get(p.from) || {}; c.st = p; c.at = Date.now(); c.skew = p.now ? Date.now() - p.now : 0; cams.set(p.from, c); draw(); }),
+    camListen('st', p => { const c = cams.get(p.from) || {}; c.st = p; c.at = Date.now(); if (p.i && !(c.infAt && Date.now() - c.infAt < 2000)) c.inf = p.i; c.skew = p.now ? Date.now() - p.now : 0; cams.set(p.from, c); draw(); drawInfo(p.from); }),
     camListen('bye', p => { rtcEnd(p.from); cams.delete(p.from); draw(); }),
     camListen('rtc', async p => {
       if (p.to !== myDev) return; const c = cams.get(p.from); if (!c) return;
@@ -5518,7 +5621,7 @@ function camRemote(ctx) {
         if (p.t === 'offer') {
           rtcEnd(p.from); c.lt = new Set(); c.rt = new Set(); const cfg = await rtcCfg(); const pc = new RTCPeerConnection(cfg); c.pc = pc; c.rm = {}; c.prevJb = null; c.fAt = 0; c.frozen = false; c.relay = undefined;
           pc.onicecandidate = e => { if (e.candidate) { c.lt.add(e.candidate.type || (/ typ (\w+)/.exec(e.candidate.candidate) || [])[1]); camSay('rtc', { to: p.from, t: 'ice', c: e.candidate.toJSON() }); } };
-          pc.ondatachannel = e => { c.dc = e.channel; };
+          pc.ondatachannel = e => { c.dc = e.channel; c.dc.onmessage = ev => { try { const m = JSON.parse(ev.data); if (m.t === 'i') { c.inf = m.i; c.infAt = Date.now(); drawInfo(p.from); } } catch (x) {} }; };
           pc.ontrack = e => { try { e.receiver.playoutDelayHint = 0; e.receiver.jitterBufferTarget = 0; } catch (x) {} c.stream = e.streams[0] || new MediaStream([e.track]); draw(); };
           pc.onconnectionstatechange = () => {
             const s = pc.connectionState;
@@ -5536,7 +5639,23 @@ function camRemote(ctx) {
     }),
     camListen('saved', p => { const c = cams.get(p.from); toast(p.ok ? '🎬 Vidéo gardée sur ' + ((c && c.st && c.st.name) || 'l\'autre appareil') + ' : ' + (p.title || '') + ' (' + fmt(p.d || 0) + ')' : '⚠️ La vidéo n\'a pas pu être rangée sur l\'autre appareil.'); })
   ];
+  let zT = 0;
+  list.addEventListener('input', e => {
+    const zr = e.target.closest('.camzr'); if (!zr) return; const el = zr.closest('.camc'), dev = el.dataset.dev, c = cams.get(dev); if (!c) return;
+    c.zAt = Date.now(); el.querySelector('.camzv').textContent = (+zr.value).toFixed(1) + '×';
+    clearTimeout(zT); zT = setTimeout(() => sendCmd(dev, { c: 'zoom', v: +zr.value }), 60);
+  });
   list.addEventListener('change', e => { const sel = e.target.closest('.camit'); if (sel) pick[sel.closest('.camc').dataset.dev] = sel.value; });
+  sh.querySelector('.camall').onclick = () => {
+    const anyRec = [...cams.values()].some(c => c.st && c.st.rec); haptic();
+    for (const [dev, c] of cams) {
+      const rec = c.st && c.st.rec; if (anyRec ? !rec : rec) continue;
+      const el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`), sel = el && el.querySelector('.camit');
+      sendCmd(dev, { c: anyRec ? 'stop' : 'start', item: !anyRec && sel && !sel.classList.contains('hidden') ? sel.value : null });
+      c.st = { ...c.st, rec: !anyRec, t0: anyRec ? 0 : Date.now() - (c.skew || 0) };
+    }
+    draw();
+  };
   list.addEventListener('click', e => {
     const el = e.target.closest('.camc'); if (!el) return; const dev = el.dataset.dev, c = cams.get(dev); if (!c) return;
     if (e.target.closest('.camgo')) {
@@ -5545,6 +5664,7 @@ function camRemote(ctx) {
       // retour immédiat en attendant la confirmation de la caméra
       c.st = { ...c.st, rec: !rec, t0: rec ? 0 : Date.now() - (c.skew || 0) }; draw();
     } else if (e.target.closest('.camflip')) sendCmd(dev, { c: 'flip' });
+    else if (e.target.closest('.camtorch')) { sendCmd(dev, { c: 'torch' }); haptic(); }
     else if (e.target.closest('.camrot')) { sendCmd(dev, { c: 'rot' }); haptic(); }
     else if (e.target.closest('.camland')) { sendCmd(dev, { c: 'land' }); c.st = { ...c.st, land: !(c.st || {}).land }; draw(); haptic(); }
   });
@@ -9323,6 +9443,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [195, 'Caméra : ⚙︎ Réglages (qualité 720p / 1080p, choix du micro, grille de cadrage, niveau de l’horizon), zoom et lampe. Télécommande : vumètre du son, batterie et place restante de la caméra avec alertes, zoom et lampe à distance, et « Tout filmer » pour lancer plusieurs caméras ensemble.'],
   [194, 'Caméra : bouton ▭ pour filmer en paysage (16:9), même avec la rotation de l’écran verrouillée ; ↻ si l’image est à l’envers. Aussi depuis la télécommande. La vignette réduite se déplace en la faisant glisser de n’importe où, et garde sa place.'],
   [193, 'Télécommande caméra : bouton « Réduire » pour la garder en petite fenêtre (image + Filmer / Arrêter) pendant que tu suis le chant en mode scène ou dans une note. Fais-la glisser où tu veux ; ⤢ pour l’agrandir.'],
   [192, 'Caméra télécommandée : connexion plus sûre sur réseau mobile (accès au relais préparés dès l’ouverture, une connexion en cours n’est plus interrompue trop tôt).'],
