@@ -2373,16 +2373,21 @@ const mo = b => b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(2).replace('.', ',') + 
 function camUseHTML(bar) {
   const m = camMonth(), o = user && pnotes.get('cu-' + user.id), devs = {};
   if (o && !o.deleted) for (const k in o) if (/^d_/.test(k) && o[k] && o[k].m === m) devs[k.slice(2)] = o[k];
-  if (camUse.m === m && (camUse.n || camUse.ls || camUse.ps)) devs[myDev] = { ...camUse, name: devName() };
-  const l = Object.values(devs); if (!l.length) return '';
+  if (camUse.m === m && (camUse.n || camUse.ls || camUse.ps || camUse.rb)) devs[myDev] = { ...camUse, name: devName() };
+  const l = Object.values(devs), rb = l.reduce((a, d) => a + (d.rb || 0), 0);
+  const cap = turnInfo.cap || 100 * 1024 ** 3;
+  const relay = `<div class="urow"><b>Relais vidéo (Cloudflare)</b><span>${turnInfo.st === 'non_configure' ? 'pas encore activé' : turnInfo.st === 'plafond' ? 'arrêté (plafond atteint)' : mo(Math.max(rb, turnInfo.used || 0)) + ' / ' + Math.round(cap / 1024 ** 3) + ' Go'}</span></div>${turnInfo.st === 'non_configure' ? '' : bar(Math.max(rb, turnInfo.used || 0), cap)}`
+    + `<div class="urow sm"><span>Seulement quand la liaison directe ne passe pas. Gratuit jusqu'à 1 000 Go/mois chez Cloudflare ; plafond de sécurité à ${Math.round(cap / 1024 ** 3)} Go : au-delà, le relais s'arrête jusqu'au mois suivant.</span></div>`;
+  if (!l.length) return relay;
   const n = l.reduce((a, d) => a + (d.n || 0), 0), b = l.reduce((a, d) => a + (d.b || 0), 0), ls = l.reduce((a, d) => a + (d.ls || 0), 0), ps = l.reduce((a, d) => a + (d.ps || 0), 0);
   const hm = x => x >= 3600 ? Math.floor(x / 3600) + ' h ' + String(Math.round(x % 3600 / 60)).padStart(2, '0') : Math.round(x / 60) + ' min';
   return `<div class="urow"><b>Télécommande caméra (${esc(new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }))})</b><span>${n.toLocaleString('fr-FR')} messages · ${mo(b)}</span></div>${bar(n, 2000000)}`
     + `<div class="urow sm"><span>Messages temps réel : ${(n / 20000).toFixed(n < 20000 ? 2 : 1).replace('.', ',')} % des 2 millions par mois${b > 1024 ** 2 ? ' · données : ' + (b / (5 * 1024 ** 3) * 100).toFixed(1).replace('.', ',') + ' % des 5 Go' : ''}</span></div>`
     + (ls + ps ? `<div class="urow sm"><span>Image : ${hm(ls)} en direct (gratuit, ne passe pas par le cloud)${ps ? ' · ' + hm(ps) + ' en aperçu (ancien mode, par le serveur)' : ''}</span></div>` : '')
-    + (l.length > 1 ? `<div class="urow sm"><span>${l.map(d => esc(d.name || 'appareil') + ' : ' + (d.n || 0).toLocaleString('fr-FR')).join(' · ')}</span></div>` : '');
+    + (l.length > 1 ? `<div class="urow sm"><span>${l.map(d => esc(d.name || 'appareil') + ' : ' + (d.n || 0).toLocaleString('fr-FR')).join(' · ')}</span></div>` : '') + relay;
 }
 async function drawUsage(box) {
+  if (user && sb && turnInfo.st === '?') await rtcCfg().catch(() => {});
   const bar = (used, max) => { const p = Math.min(100, used / max * 100); return `<span class="ubar${p > 90 ? ' red' : p > 70 ? ' warn' : ''}"><i style="width:${Math.max(p, 1.5)}%"></i></span>`; };
   let local = '';
   try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); if (e.usage != null) local = `<div class="urow sm"><b>Sur cet appareil</b><span>${mo(e.usage)}</span></div>`; } } catch (e) {}
@@ -5259,6 +5264,38 @@ let camCh = null, camUsers = 0, camReady = null;
 // Serveurs STUN publics : ils servent seulement à trouver le chemin direct entre les deux appareils
 const RTC_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
 const RTC_CFG = { iceServers: RTC_ICE, iceCandidatePoolSize: 4, bundlePolicy: 'max-bundle' };
+// Relais Cloudflare (TURN) : seulement quand la liaison directe ne passe pas (le navigateur essaie
+// toujours le direct en premier). Accès temporaires donnés par la fonction « turn-creds », qui garde
+// la clé et applique un plafond mensuel. turnInfo : état affiché dans Réglages.
+let turnP = null, turnAt = 0, turnInfo = { st: '?' };
+function rtcCfg() {
+  const ttl = turnInfo.st === 'ok' ? 3 * 3600e3 : 10 * 60e3;
+  if (!turnP || Date.now() - turnAt > ttl) {
+    turnAt = Date.now();
+    turnP = (sb && user ? sb.functions.invoke('turn-creds', { body: {} }) : Promise.reject(new Error('compte')))
+      .then(({ data, error }) => { const d = data || {}; if (error || !d.ok) { turnInfo = { st: d.reason || 'erreur', used: d.used, cap: d.cap }; return null; } turnInfo = { st: 'ok', used: d.used, cap: d.cap }; return d.iceServers; })
+      .catch(() => { turnInfo = { st: 'erreur' }; return null; });
+  }
+  // au plus 2,5 s d'attente : sans réponse, on part en direct seulement
+  return Promise.race([turnP, new Promise(r => setTimeout(() => r(null), 2500))]).then(ice => ice && ice.length ? { ...RTC_CFG, iceServers: [...ice, ...RTC_ICE] } : RTC_CFG);
+}
+// Données reçues par le relais sur une liaison (ce que Cloudflare compte) : delta depuis la dernière mesure
+async function relayBytes(pc, memo) {
+  let add = 0, relay = false;
+  try {
+    const st = await pc.getStats(), byId = new Map(); st.forEach(r => byId.set(r.id, r));
+    let pair = null; st.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = byId.get(r.selectedCandidatePairId); });
+    if (!pair) st.forEach(r => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r; });
+    if (pair) {
+      const lc = byId.get(pair.localCandidateId) || {}, rc = byId.get(pair.remoteCandidateId) || {};
+      relay = lc.candidateType === 'relay' || rc.candidateType === 'relay';
+      const rx = pair.bytesReceived || 0;
+      if (lc.candidateType === 'relay' && memo.rx != null && rx > memo.rx) add = rx - memo.rx;
+      memo.rx = rx;
+    }
+  } catch (e) {}
+  return { add, relay };
+}
 const camOn = new Map(); // évènement → Set de fonctions
 function camJoin() {
   if (!sb || !user) return Promise.reject(new Error('compte'));
@@ -5284,8 +5321,8 @@ function camListen(ev, f) { if (!camOn.has(ev)) camOn.set(ev, new Set()); camOn.
 // et temps passé en direct / en aperçu. Rangée dans une note privée synchronisée (un champ par appareil)
 // pour additionner tes appareils dans Réglages.
 const camMonth = () => new Date().toISOString().slice(0, 7);
-let camUse = (() => { try { const o = JSON.parse(pref('camUse', '') || 'null'); if (o && o.m === camMonth()) return o; } catch (e) {} return { m: camMonth(), n: 0, b: 0, ls: 0, ps: 0 }; })(), camUseDirty = false, camUseSync = 0;
-function camCount(bytes) { if (camUse.m !== camMonth()) camUse = { m: camMonth(), n: 0, b: 0, ls: 0, ps: 0 }; camUse.n++; camUse.b += bytes; camUseDirty = true; }
+let camUse = (() => { try { const o = JSON.parse(pref('camUse', '') || 'null'); if (o && o.m === camMonth()) return o; } catch (e) {} return { m: camMonth(), n: 0, b: 0, ls: 0, ps: 0, rb: 0 }; })(), camUseDirty = false, camUseSync = 0;
+function camCount(bytes) { if (camUse.m !== camMonth()) camUse = { m: camMonth(), n: 0, b: 0, ls: 0, ps: 0, rb: 0 }; camUse.n++; camUse.b += bytes; camUseDirty = true; }
 const camUseId = () => user ? 'cu-' + user.id : null;
 function camUseSave(sync) {
   if (!camUseDirty && !sync) return;
@@ -5311,7 +5348,8 @@ function camHost(c) {
   const pcEnd = rid => { const pc = pcs.get(rid); if (pc) { try { pc.close(); } catch (e) {} pcs.delete(rid); } };
   async function pcStart(rid) {
     pcEnd(rid); const tr = vtrack(); if (!tr || !window.RTCPeerConnection) return;
-    const pc = new RTCPeerConnection(RTC_CFG); pcs.set(rid, pc);
+    const cfg = await rtcCfg(); if (gone || !vtrack()) return;
+    const pc = new RTCPeerConnection(cfg); pcs.set(rid, pc); pc.__m = {};
     pc.onicecandidate = e => { if (e.candidate) camSay('rtc', { to: rid, t: 'ice', c: e.candidate.toJSON() }); };
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState) && pcs.get(rid) === pc) pcEnd(rid); };
     // ordres Filmer / Arrêter par la liaison directe (plus rapide que le serveur)
@@ -5345,11 +5383,12 @@ function camHost(c) {
   }
   camJoin().then(() => { state(); toast('📡 Mode caméra : pilote-le depuis ton autre appareil (même compte).'); }).catch(() => toast('Télécommande indisponible (connexion) : tu peux quand même filmer ici.'));
   stT = setInterval(state, 3000);
+  const rbT = setInterval(async () => { for (const pc of pcs.values()) { const { add } = await relayBytes(pc, pc.__m); if (add) { camUse.rb = (camUse.rb || 0) + add; camUseDirty = true; } } }, 2000);
   // badge sur l'image : indique que l'appareil est pilotable
   const bd = document.createElement('span'); bd.className = 'vrmb'; bd.textContent = '📡 Télécommande'; c.ov.querySelector('.vtop').append(bd);
   return { state,
     retrack() { const tr = vtrack(); if (!tr) return; for (const pc of pcs.values()) for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') snd.replaceTrack(tr).then(() => tune(snd)).catch(() => {}); },
-    end() { gone = true; camUseSave(true); clearInterval(stT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
+    end() { gone = true; camUseSave(true); clearInterval(stT); clearInterval(rbT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
 }
 // Côté télécommande
 function camRemote(ctx) {
@@ -5370,13 +5409,15 @@ function camRemote(ctx) {
       if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><span class="camwt"></span><video class="camlive" muted autoplay playsinline></video><span class="camtm"></span><span class="camq"></span></div><b class="camn"></b><small class="camt"></small><small class="camhint"></small><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el); }
       const st = c.st || {};
       el.classList.toggle('live', !!c.live);
-      el.querySelector('.camq').textContent = c.live ? 'EN DIRECT' + (c.rtcLag != null ? ' · ' + Math.round(c.rtcLag) + ' ms' : '') : 'connexion directe…';
-      el.querySelector('.camwt').textContent = c.live ? '' : c.tries ? 'Pas de liaison directe pour l\'instant' : 'Connexion directe à la caméra…';
+      el.querySelector('.camq').textContent = c.live ? (c.relay ? 'EN DIRECT · RELAIS' : 'EN DIRECT') + (c.rtcLag != null ? ' · ' + Math.round(c.rtcLag) + ' ms' : '') : 'connexion…';
+      el.classList.toggle('relay', !!(c.live && c.relay));
+      el.querySelector('.camwt').textContent = c.live ? '' : c.tries ? 'Pas de liaison pour l\'instant' : 'Connexion à la caméra…';
       if (c.stream && el.querySelector('video').srcObject !== c.stream) { const v = el.querySelector('video'); v.srcObject = c.stream; v.play().catch(() => {}); }
       if (!c.pc && !c.asked && window.RTCPeerConnection) { c.asked = Date.now(); camSay('rtc', { to: dev, t: 'want' }); }
       // pas (encore) de liaison directe : on réessaie (vite au début, puis toutes les 20 s) tant que la télécommande est ouverte
       else if (!c.live && c.asked && Date.now() - c.asked > ((c.tries || 0) < 2 ? 8000 : 20000) && window.RTCPeerConnection) { c.tries = (c.tries || 0) + 1; c.asked = Date.now(); rtcEnd(dev); camSay('rtc', { to: dev, t: 'want' }); }
-      el.querySelector('.camhint').textContent = !c.live && c.tries ? 'L\'image ne passe qu\'en direct entre tes deux appareils (rien par le cloud). Mets-les sur le même Wi-Fi ; nouvel essai automatique. Filmer / Arrêter marchent quand même.' : '';
+      el.querySelector('.camhint').textContent = !c.live && c.tries ? (turnInfo.st === 'ok' ? 'Liaison impossible pour l\'instant, même par le relais : vérifie la connexion Internet des deux appareils. Nouvel essai automatique.' : turnInfo.st === 'plafond' ? 'Pas de liaison directe, et le relais est arrêté ce mois-ci (plafond de sécurité atteint). Mets les deux appareils sur le même Wi-Fi.' : 'Pas de liaison directe : mets les deux appareils sur le même Wi-Fi. Nouvel essai automatique.') + ' Filmer / Arrêter marchent quand même.'
+        : c.live && c.relay ? 'Image par le relais Cloudflare (liaison directe impossible sur ce réseau) : utilise les données mobiles.' : '';
       el.classList.toggle('rec', !!st.rec);
       el.querySelector('.camn').textContent = (st.name || 'Appareil') + (st.rec ? ' · ● en train de filmer' : ' · prêt');
       el.querySelector('.camt').textContent = st.title || '';
@@ -5400,7 +5441,7 @@ function camRemote(ctx) {
       if (p.to !== myDev) return; const c = cams.get(p.from); if (!c) return;
       try {
         if (p.t === 'offer') {
-          rtcEnd(p.from); const pc = new RTCPeerConnection(RTC_CFG); c.pc = pc;
+          rtcEnd(p.from); const cfg = await rtcCfg(); const pc = new RTCPeerConnection(cfg); c.pc = pc; c.rm = {};
           pc.onicecandidate = e => { if (e.candidate) camSay('rtc', { to: p.from, t: 'ice', c: e.candidate.toJSON() }); };
           pc.ondatachannel = e => { c.dc = e.channel; };
           pc.ontrack = e => { try { e.receiver.playoutDelayHint = 0; e.receiver.jitterBufferTarget = 0; } catch (x) {} c.stream = e.streams[0] || new MediaStream([e.track]); draw(); };
@@ -5447,6 +5488,7 @@ function camRemote(ctx) {
           }
         });
         c.rtcLag = (rtt / 2 + jb + dec) * 1000 + 35; // + capture et encodage (≈ 1 image)
+        const rb = await relayBytes(c.pc, c.rm || (c.rm = {})); c.relay = rb.relay; if (rb.add) { camUse.rb = (camUse.rb || 0) + rb.add; camUseDirty = true; }
       } catch (e) {}
     }
   }, 1000);
@@ -9194,6 +9236,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [189, 'Caméra télécommandée : quand la liaison directe ne passe pas (partage de connexion, 4G…), l’image peut passer par un relais Cloudflare, gratuit jusqu’à 1 000 Go par mois, avec un plafond de sécurité. Le badge affiche RELAIS en bleu, et Réglages indique la consommation.'],
   [188, 'Caméra télécommandée : l’image passe uniquement en direct entre tes deux appareils, plus jamais par le cloud. Sans liaison directe, tu peux quand même lancer et arrêter la vidéo.'],
   [187, 'Réglages : consommation de la télécommande caméra ce mois-ci (messages, données, temps en direct et en aperçu, tous tes appareils). La liaison directe est réessayée automatiquement tant qu’elle ne passe pas.'],
   [186, 'Caméra télécommandée : moins de retard sur l’image en direct, ordres Filmer / Arrêter envoyés directement à l’autre appareil, et retard affiché à côté du badge (EN DIRECT ou aperçu).'],
