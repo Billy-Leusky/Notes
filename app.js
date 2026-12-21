@@ -5336,6 +5336,7 @@ setInterval(() => camUseSave(false), 10000);
 function camSay(ev, payload) { if (!camCh) return null; try { const pl = { from: myDev, ...payload }; camCount(ev.length + JSON.stringify(pl).length + 60); const r = camCh.send({ type: 'broadcast', event: ev, payload: pl }); if (r && r.catch) return r.catch(() => {}); return r; } catch (e) { return null; } }
 // Côté caméra
 function camHost(c) {
+  rtcCfg();
   let seen = 0, stT = 0, gone = false, item = c.set ? c.item0 || null : null;
   const its = () => c.set ? itemsOf(c.set.id).map(it => ({ id: it.id, t: itemTitle(it) })) : null;
   const state = () => camSay('st', { name: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
@@ -5394,6 +5395,7 @@ function camHost(c) {
 }
 // Côté télécommande
 function camRemote(ctx) {
+  rtcCfg();
   ctx = ctx || {};
   const cams = new Map(); // devId → { st, img, at }
   const sh = sheet('<p>🎮 Télécommande caméra</p><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><button class="cancel">Fermer</button>');
@@ -5419,7 +5421,7 @@ function camRemote(ctx) {
       if (c.stream && el.querySelector('video').srcObject !== c.stream) { const v = el.querySelector('video'); v.srcObject = c.stream; v.play().catch(() => {}); }
       if (!c.pc && !c.asked && window.RTCPeerConnection) { c.asked = Date.now(); camSay('rtc', { to: dev, t: 'want' }); }
       // pas (encore) de liaison directe : on réessaie (vite au début, puis toutes les 20 s) tant que la télécommande est ouverte
-      else if (!c.live && c.asked && Date.now() - c.asked > ((c.tries || 0) < 2 ? 8000 : 20000) && window.RTCPeerConnection) { c.tries = (c.tries || 0) + 1; c.asked = Date.now(); camUse.dg = { at: Date.now(), cam: (c.st || {}).name || '', ice: c.pc ? c.pc.iceConnectionState : 'aucune offre', moi: [...(c.lt || [])].filter(Boolean).join(','), cam_: [...(c.rt || [])].filter(Boolean).join(','), relais: turnInfo.st }; camUseDirty = true; rtcEnd(dev); camSay('rtc', { to: dev, t: 'want' }); }
+      else if (!c.live && c.asked && Date.now() - c.asked > ((c.tries || 0) < 2 ? 12000 : 20000) && !(c.pc && c.pc.iceConnectionState === 'checking' && Date.now() - c.asked < 30000) && window.RTCPeerConnection) { c.tries = (c.tries || 0) + 1; camUse.dg = { at: Date.now(), s: Math.round((Date.now() - c.asked) / 1000), sig: c.pc ? c.pc.signalingState : '', cam: (c.st || {}).name || '', ice: c.pc ? c.pc.iceConnectionState : 'aucune offre', moi: [...(c.lt || [])].filter(Boolean).join(','), cam_: [...(c.rt || [])].filter(Boolean).join(','), relais: turnInfo.st }; camUseDirty = true; c.asked = Date.now(); rtcEnd(dev); camSay('rtc', { to: dev, t: 'want' }); }
       el.querySelector('.camhint').textContent = !c.live && c.tries ? (turnInfo.st === 'ok' ? 'Liaison impossible pour l\'instant, même par le relais : vérifie la connexion Internet des deux appareils. Nouvel essai automatique.' : turnInfo.st === 'plafond' ? 'Pas de liaison directe, et le relais est arrêté ce mois-ci (plafond de sécurité atteint). Mets les deux appareils sur le même Wi-Fi.' : 'Pas de liaison directe : mets les deux appareils sur le même Wi-Fi. Nouvel essai automatique.') + ' Filmer / Arrêter marchent quand même.'
         : c.live && c.relay ? 'Image par le relais Cloudflare (liaison directe impossible sur ce réseau) : utilise les données mobiles.' : '';
       el.classList.toggle('rec', !!st.rec);
@@ -5445,7 +5447,7 @@ function camRemote(ctx) {
       if (p.to !== myDev) return; const c = cams.get(p.from); if (!c) return;
       try {
         if (p.t === 'offer') {
-          rtcEnd(p.from); const cfg = await rtcCfg(); const pc = new RTCPeerConnection(cfg); c.pc = pc; c.rm = {}; c.prevJb = null; c.fAt = 0; c.frozen = false; c.relay = undefined; c.lt = new Set(); c.rt = new Set();
+          rtcEnd(p.from); c.lt = new Set(); c.rt = new Set(); const cfg = await rtcCfg(); const pc = new RTCPeerConnection(cfg); c.pc = pc; c.rm = {}; c.prevJb = null; c.fAt = 0; c.frozen = false; c.relay = undefined;
           pc.onicecandidate = e => { if (e.candidate) { c.lt.add(e.candidate.type || (/ typ (\w+)/.exec(e.candidate.candidate) || [])[1]); camSay('rtc', { to: p.from, t: 'ice', c: e.candidate.toJSON() }); } };
           pc.ondatachannel = e => { c.dc = e.channel; };
           pc.ontrack = e => { try { e.receiver.playoutDelayHint = 0; e.receiver.jitterBufferTarget = 0; } catch (x) {} c.stream = e.streams[0] || new MediaStream([e.track]); draw(); };
@@ -9250,6 +9252,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [192, 'Caméra télécommandée : connexion plus sûre sur réseau mobile (accès au relais préparés dès l’ouverture, une connexion en cours n’est plus interrompue trop tôt).'],
   [191, 'Caméra télécommandée : retour vidéo plus fluide sur réseau mobile (débit adapté au relais, petite réserve d’images, une coupure de quelques secondes ne relance plus toute la connexion). Le badge affiche « RÉSEAU FAIBLE… » quand l’image fige.'],
   [190, 'Réglages : le relais vidéo indique clairement quand Cloudflare refuse la clé.'],
   [189, 'Caméra télécommandée : quand la liaison directe ne passe pas (partage de connexion, 4G…), l’image peut passer par un relais Cloudflare, gratuit jusqu’à 1 000 Go par mois, avec un plafond de sécurité. Le badge affiche RELAIS en bleu, et Réglages indique la consommation.'],
