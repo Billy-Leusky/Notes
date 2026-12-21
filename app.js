@@ -2377,10 +2377,9 @@ function camUseHTML(bar) {
   const l = Object.values(devs); if (!l.length) return '';
   const n = l.reduce((a, d) => a + (d.n || 0), 0), b = l.reduce((a, d) => a + (d.b || 0), 0), ls = l.reduce((a, d) => a + (d.ls || 0), 0), ps = l.reduce((a, d) => a + (d.ps || 0), 0);
   const hm = x => x >= 3600 ? Math.floor(x / 3600) + ' h ' + String(Math.round(x % 3600 / 60)).padStart(2, '0') : Math.round(x / 60) + ' min';
-  const pct = ls + ps ? Math.round(ls / (ls + ps) * 100) : null;
   return `<div class="urow"><b>Télécommande caméra (${esc(new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }))})</b><span>${n.toLocaleString('fr-FR')} messages · ${mo(b)}</span></div>${bar(n, 2000000)}`
     + `<div class="urow sm"><span>Messages temps réel : ${(n / 20000).toFixed(n < 20000 ? 2 : 1).replace('.', ',')} % des 2 millions par mois${b > 1024 ** 2 ? ' · données : ' + (b / (5 * 1024 ** 3) * 100).toFixed(1).replace('.', ',') + ' % des 5 Go' : ''}</span></div>`
-    + (ls + ps ? `<div class="urow sm"><span>Image : ${hm(ls)} en direct (gratuit) · ${hm(ps)} en aperçu (par le serveur)${pct != null ? ' · ' + pct + ' % en direct' : ''}</span></div>` : '')
+    + (ls + ps ? `<div class="urow sm"><span>Image : ${hm(ls)} en direct (gratuit, ne passe pas par le cloud)${ps ? ' · ' + hm(ps) + ' en aperçu (ancien mode, par le serveur)' : ''}</span></div>` : '')
     + (l.length > 1 ? `<div class="urow sm"><span>${l.map(d => esc(d.name || 'appareil') + ' : ' + (d.n || 0).toLocaleString('fr-FR')).join(' · ')}</span></div>` : '');
 }
 async function drawUsage(box) {
@@ -5268,7 +5267,7 @@ function camJoin() {
   camReady = new Promise((res, rej) => {
     try {
       camCh = sb.channel('cam-' + user.id, { config: { private: true, broadcast: { self: false } } });
-      for (const ev of ['st', 'img', 'hello', 'cmd', 'saved', 'bye', 'rtc']) camCh.on('broadcast', { event: ev }, ({ payload }) => { camCount(ev.length + JSON.stringify(payload || {}).length + 60); for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
+      for (const ev of ['st', 'hello', 'cmd', 'saved', 'bye', 'rtc']) camCh.on('broadcast', { event: ev }, ({ payload }) => { camCount(ev.length + JSON.stringify(payload || {}).length + 60); for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
       let done = false;
       camCh.subscribe(st => {
         if (st === 'SUBSCRIBED' && !done) { done = true; res(camCh); }
@@ -5300,23 +5299,11 @@ setInterval(() => camUseSave(false), 10000);
 function camSay(ev, payload) { if (!camCh) return null; try { const pl = { from: myDev, ...payload }; camCount(ev.length + JSON.stringify(pl).length + 60); const r = camCh.send({ type: 'broadcast', event: ev, payload: pl }); if (r && r.catch) return r.catch(() => {}); return r; } catch (e) { return null; } }
 // Côté caméra
 function camHost(c) {
-  // retour d'image : ≈ 12 images/s, petite image JPEG (≈ 5 à 8 Ko) ; rien n'est envoyé si personne ne regarde
-  const FPS = 12, cv = document.createElement('canvas'); let busy = false;
-  let seen = 0, frT = 0, stT = 0, gone = false, item = c.set ? c.item0 || null : null;
+  let seen = 0, stT = 0, gone = false, item = c.set ? c.item0 || null : null;
   const its = () => c.set ? itemsOf(c.set.id).map(it => ({ id: it.id, t: itemTitle(it) })) : null;
   const state = () => camSay('st', { name: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
-  const frame = () => {
-    if (gone || Date.now() - seen > 12000) return; // personne ne regarde : on n'envoie pas d'images
-    const watchers = [...live.values()].filter(w => Date.now() - w.at < 12000);
-    if (watchers.length && watchers.every(w => w.live)) return; // tout le monde a la vidéo directe
-    const v = c.ov.querySelector('.vprev'); if (!v || !v.videoWidth) return;
-    if (busy) return; // image précédente pas encore partie : on saute celle-ci (pas d'embouteillage)
-    const w = 240, h = Math.round(w * v.videoHeight / v.videoWidth); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); if (c.facing() === 'user') { g.translate(w, 0); g.scale(-1, 1); } g.drawImage(v, 0, 0, w, h);
-    busy = true; const r = camSay('img', { img: cv.toDataURL('image/jpeg', .5), ts: Date.now() }); Promise.resolve(r).finally(() => { busy = false; });
-  };
-  // Image en direct : vidéo pair à pair (WebRTC, ≈ 30 images/s, 360p) ; le canal ne sert qu'à se présenter.
-  // Tant que la liaison directe n'est pas établie pour une télécommande, elle reçoit les petites images JPEG.
+  // Image en direct : uniquement en vidéo pair à pair (WebRTC, ≈ 30 images/s, 360p). Aucune image ne passe
+  // par le serveur : le canal ne sert qu'à se présenter, à l'état (prêt / filme) et aux ordres de secours.
   const pcs = new Map(); // id de la télécommande → RTCPeerConnection
   const live = new Map(); // télécommande → dernière nouvelle { at, live }
   const vtrack = () => { const st = c.stream(); return st && st.getVideoTracks ? st.getVideoTracks()[0] : null; };
@@ -5334,7 +5321,7 @@ function camHost(c) {
     camSay('rtc', { to: rid, t: 'offer', sdp: pc.localDescription.sdp });
   }
   const offs = [
-    camListen('hello', p => { const first = Date.now() - seen > 12000; seen = Date.now(); if (p.from) live.set(p.from, { at: Date.now(), live: !!p.live }); if (first) { state(); frame(); } }),
+    camListen('hello', p => { const first = Date.now() - seen > 12000; seen = Date.now(); if (p.from) live.set(p.from, { at: Date.now(), live: !!p.live }); if (first) state(); }),
     camListen('rtc', async p => {
       if (p.to !== myDev || gone) return;
       try {
@@ -5357,12 +5344,12 @@ function camHost(c) {
       setTimeout(state, 250);
   }
   camJoin().then(() => { state(); toast('📡 Mode caméra : pilote-le depuis ton autre appareil (même compte).'); }).catch(() => toast('Télécommande indisponible (connexion) : tu peux quand même filmer ici.'));
-  frT = setInterval(frame, Math.round(1000 / FPS)); stT = setInterval(state, 3000);
+  stT = setInterval(state, 3000);
   // badge sur l'image : indique que l'appareil est pilotable
   const bd = document.createElement('span'); bd.className = 'vrmb'; bd.textContent = '📡 Télécommande'; c.ov.querySelector('.vtop').append(bd);
   return { state,
     retrack() { const tr = vtrack(); if (!tr) return; for (const pc of pcs.values()) for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') snd.replaceTrack(tr).then(() => tune(snd)).catch(() => {}); },
-    end() { gone = true; camUseSave(true); clearInterval(frT); clearInterval(stT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
+    end() { gone = true; camUseSave(true); clearInterval(stT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
 }
 // Côté télécommande
 function camRemote(ctx) {
@@ -5380,16 +5367,16 @@ function camRemote(ctx) {
     for (const el of list.querySelectorAll('.camc')) if (!cams.has(el.dataset.dev)) el.remove();
     for (const [dev, c] of cams) {
       let el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`);
-      if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><img alt=""><video class="camlive" muted autoplay playsinline></video><span class="camtm"></span><span class="camq"></span></div><b class="camn"></b><small class="camt"></small><small class="camhint"></small><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el); }
+      if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><span class="camwt"></span><video class="camlive" muted autoplay playsinline></video><span class="camtm"></span><span class="camq"></span></div><b class="camn"></b><small class="camt"></small><small class="camhint"></small><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el); }
       const st = c.st || {};
-      if (c.img && !c.live) el.querySelector('img').src = c.img;
       el.classList.toggle('live', !!c.live);
-      el.querySelector('.camq').textContent = (c.live ? 'EN DIRECT' : c.img ? 'aperçu' : '') + (c.img || c.live ? (c.live ? c.rtcLag : c.lag) != null ? ' · ' + Math.round(c.live ? c.rtcLag : c.lag) + ' ms' : '' : '');
+      el.querySelector('.camq').textContent = c.live ? 'EN DIRECT' + (c.rtcLag != null ? ' · ' + Math.round(c.rtcLag) + ' ms' : '') : 'connexion directe…';
+      el.querySelector('.camwt').textContent = c.live ? '' : c.tries ? 'Pas de liaison directe pour l\'instant' : 'Connexion directe à la caméra…';
       if (c.stream && el.querySelector('video').srcObject !== c.stream) { const v = el.querySelector('video'); v.srcObject = c.stream; v.play().catch(() => {}); }
       if (!c.pc && !c.asked && window.RTCPeerConnection) { c.asked = Date.now(); camSay('rtc', { to: dev, t: 'want' }); }
       // pas (encore) de liaison directe : on réessaie (vite au début, puis toutes les 20 s) tant que la télécommande est ouverte
       else if (!c.live && c.asked && Date.now() - c.asked > ((c.tries || 0) < 2 ? 8000 : 20000) && window.RTCPeerConnection) { c.tries = (c.tries || 0) + 1; c.asked = Date.now(); rtcEnd(dev); camSay('rtc', { to: dev, t: 'want' }); }
-      el.querySelector('.camhint').textContent = !c.live && c.img && c.tries ? 'Pas encore de liaison directe : l\'image passe par le serveur (plus lent, compte dans ton cloud). Mets les deux appareils sur le même Wi-Fi ; nouvel essai automatique.' : '';
+      el.querySelector('.camhint').textContent = !c.live && c.tries ? 'L\'image ne passe qu\'en direct entre tes deux appareils (rien par le cloud). Mets-les sur le même Wi-Fi ; nouvel essai automatique. Filmer / Arrêter marchent quand même.' : '';
       el.classList.toggle('rec', !!st.rec);
       el.querySelector('.camn').textContent = (st.name || 'Appareil') + (st.rec ? ' · ● en train de filmer' : ' · prêt');
       el.querySelector('.camt').textContent = st.title || '';
@@ -5408,8 +5395,6 @@ function camRemote(ctx) {
   };
   const offs = [
     camListen('st', p => { const c = cams.get(p.from) || {}; c.st = p; c.at = Date.now(); c.skew = p.now ? Date.now() - p.now : 0; cams.set(p.from, c); draw(); }),
-    camListen('img', p => { const c = cams.get(p.from); if (!c) { camSay('hello', {}); return; } c.img = p.img; c.at = Date.now(); c.nf = (c.nf || 0) + 1; if (p.ts) c.lag = Math.max(0, Date.now() - p.ts - (c.skew || 0));
-      const im = list.querySelector(`.camc[data-dev="${CSS.escape(p.from)}"] img`); if (im) im.src = p.img; else draw(); }),
     camListen('bye', p => { rtcEnd(p.from); cams.delete(p.from); draw(); }),
     camListen('rtc', async p => {
       if (p.to !== myDev) return; const c = cams.get(p.from); if (!c) return;
@@ -5447,7 +5432,7 @@ function camRemote(ctx) {
   const netRetry = () => { for (const [dev, c] of cams) if (!c.live) { c.tries = 0; c.asked = Date.now() - 60000; } draw(); };
   window.addEventListener('online', netRetry); try { navigator.connection && navigator.connection.addEventListener('change', netRetry); } catch (e) {}
   const lagT = setInterval(async () => {
-    for (const c of cams.values()) if (Date.now() - c.at < 5000) { if (c.live) camUse.ls++; else if (c.img) camUse.ps++; camUseDirty = true; }
+    for (const c of cams.values()) if (Date.now() - c.at < 5000) { if (c.live) { camUse.ls++; camUseDirty = true; } }
     for (const c of cams.values()) {
       if (!c.pc || !c.live) continue;
       try {
@@ -9209,6 +9194,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [188, 'Caméra télécommandée : l’image passe uniquement en direct entre tes deux appareils, plus jamais par le cloud. Sans liaison directe, tu peux quand même lancer et arrêter la vidéo.'],
   [187, 'Réglages : consommation de la télécommande caméra ce mois-ci (messages, données, temps en direct et en aperçu, tous tes appareils). La liaison directe est réessayée automatiquement tant qu’elle ne passe pas.'],
   [186, 'Caméra télécommandée : moins de retard sur l’image en direct, ordres Filmer / Arrêter envoyés directement à l’autre appareil, et retard affiché à côté du badge (EN DIRECT ou aperçu).'],
   [185, 'Caméra télécommandée : la vidéo en direct passe à 30 images par seconde.'],
