@@ -5273,7 +5273,7 @@ function rtcCfg() {
   if (!turnP || Date.now() - turnAt > ttl) {
     turnAt = Date.now();
     turnP = (sb && user ? sb.functions.invoke('turn-creds', { body: {} }) : Promise.reject(new Error('compte')))
-      .then(({ data, error }) => { const d = data || {}; if (error || !d.ok) { turnInfo = { st: d.reason || 'erreur', used: d.used, cap: d.cap }; return null; } turnInfo = { st: 'ok', used: d.used, cap: d.cap }; return d.iceServers; })
+      .then(async ({ data, error }) => { let d = data || {}; if (error && error.context && error.context.json) { try { d = await error.context.json(); error = null; } catch (e) {} } if (error || !d.ok) { turnInfo = { st: d.reason || 'erreur', used: d.used, cap: d.cap }; return null; } turnInfo = { st: 'ok', used: d.used, cap: d.cap }; return d.iceServers; })
       .catch(() => { turnInfo = { st: 'erreur' }; return null; });
   }
   // au plus 2,5 s d'attente : sans réponse, on part en direct seulement
