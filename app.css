@@ -2213,3 +2213,26 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .camimg .camwt{color:#fff;opacity:.75;font-size:13px;padding:0 12px;text-align:center}
 .camc:not(.live) .camq{background:rgba(0,0,0,.55)}
 .camc.relay .camq{background:#2f6fd6}
+/* Télécommande caméra réduite : petite fenêtre flottante, l'app reste utilisable dessous */
+.camsh .cammbar{display:none}
+.sheet.floatmini{background:none!important;pointer-events:none;-webkit-backdrop-filter:none;backdrop-filter:none;animation:none}
+.sheet.floatmini>div{position:fixed;right:12px;bottom:calc(150px + env(safe-area-inset-bottom));left:auto;top:auto;width:min(46vw,250px);max-height:70vh;padding:0;margin:0;border-radius:14px;overflow-y:auto;background:#111;color:#fff;pointer-events:auto;box-shadow:0 12px 34px rgba(0,0,0,.45);animation:none}
+.sheet.floatmini>div::before{display:none}
+.sheet.floatmini>div>p,.sheet.floatmini .cammin,.sheet.floatmini .cancel,.sheet.floatmini .camt,.sheet.floatmini .camit,.sheet.floatmini .camhint,.sheet.floatmini .camflip{display:none!important}
+.sheet.floatmini .cammbar{display:flex;align-items:center;gap:6px;order:-1;padding:6px 8px;background:#000;cursor:grab;touch-action:none;position:sticky;top:0;z-index:1}
+.sheet.floatmini>div{display:flex;flex-direction:column}
+.sheet.floatmini .cammbar span{flex:1;font-size:12.5px;font-weight:600}
+.sheet.floatmini .cammbar button{flex:none;width:32px;height:30px;margin:0;padding:0;border-radius:9px;background:rgba(255,255,255,.16);color:#fff;font-size:15px}
+.sheet.floatmini .camlist{margin:0;gap:0}
+.sheet.floatmini .camc{border:0;border-radius:0;padding:0;gap:0;box-shadow:none}
+.sheet.floatmini .camc+.camc{border-top:1px solid #333}
+.sheet.floatmini .camimg{border-radius:0}
+.sheet.floatmini .camq{font-size:10px}
+.sheet.floatmini .camn{font-size:11.5px;padding:4px 8px 0;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet.floatmini .cambt .camgo{height:40px;margin:6px;border-radius:10px;font-size:15px}
+.sheet.floatmini .empty-st{font-size:12px;padding:10px;margin:0;color:#ccc}
+.sheet.floatmini .empty-st small{display:none}
+.sheet.floatmini .camc,.sheet.floatmini .camlist{background:#111;color:#fff;align-items:stretch}
+.sheet.floatmini .camimg{width:100%;align-self:stretch}
+.sheet.floatmini .camn{color:#ccc}
+.sheet.floatmini .cambt{display:flex}

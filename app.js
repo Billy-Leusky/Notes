@@ -1281,7 +1281,7 @@ async function miniGo() {
   const flash = el => { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400); };
   if (a.__ui && a.__ui.isConnected) { if (a.__ui.classList.contains('sheet')) document.body.append(a.__ui); else flash(a.__ui); return; }
   const w = a.__where; if (!w) return;
-  document.querySelectorAll('.sheet').forEach(x => x.remove());
+  document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove());
   if (w.inbox) { inboxSheet(); } else if (w.note) { const n = await get('notes', w.note); if (n && !n.deleted) { tab = 'notes'; nav = []; openNote(n); } }
   else { tab = w.tab; nav = w.nav; render(true); }
   setTimeout(() => { const c = document.querySelector(`.rec[data-id="${CSS.escape(w.id)}"]`); if (c) { if (playing && playing.a === a) { playing.chip = c; a.__ui = c; chipDraw(c, a); } flash(c); } miniDraw(); }, 350);
@@ -2988,7 +2988,7 @@ readJoinLink();
 addEventListener('hashchange', () => { if (readJoinLink()) checkPendingJoin(); });
 function checkPendingJoin() {
   const code = pref('pendingJoin', ''); if (!code) return;
-  if (!user) { if (!document.querySelector('.sheet:not(.ytminimode)')) cloudSheet(); toast('Pour rejoindre l\'équipe, crée ton compte (ou connecte-toi). L\'invitation s\'ouvrira ensuite.'); return; }
+  if (!user) { if (!document.querySelector('.sheet:not(.ytminimode):not(.floatmini)')) cloudSheet(); toast('Pour rejoindre l\'équipe, crée ton compte (ou connecte-toi). L\'invitation s\'ouvrira ensuite.'); return; }
   setPref('pendingJoin', '');
   if (!teams.some(t => t.code === code)) teamForm('join', code);
 }
@@ -3288,7 +3288,7 @@ swipeNav(document.body, (dx, edge) => {
   if (dx <= 0 || v === 'editor') return null;
   const pv = (nav[nav.length - 2] || {}).v || 'list';
   return { run: () => goBack(), peek: pv !== v ? $('#' + pv) : null };
-}, () => { const v = curView(); return v ? $('#' + v) : null; }, () => !document.querySelector('.sheet:not(.ytminimode)'));
+}, () => { const v = curView(); return v ? $('#' + v) : null; }, () => !document.querySelector('.sheet:not(.ytminimode):not(.floatmini)'));
 // Bouton retour du téléphone (Android, navigateur) : des entrées « garde » dans l'historique
 // interceptent le retour ; on ferme alors la fenêtre ouverte ou on revient à l'écran précédent.
 // Sur l'accueil (onglet Sets), il faut appuyer deux fois pour quitter.
@@ -3304,7 +3304,7 @@ for (const ev of ['pointerup', 'keydown', 'touchend', 'click']) addEventListener
 addEventListener('popstate', async () => {
   if (popIgnore) { popIgnore = false; return; }
   const depth = guardDepth();
-  const shs = document.querySelectorAll('.sheet:not(.ytminimode)');
+  const shs = document.querySelectorAll('.sheet:not(.ytminimode):not(.floatmini)');
   let done = true;
   if (shs.length) { const sh = shs[shs.length - 1], c = sh.querySelector('.cancel'); if (c) c.click(); else sh.remove(); }
   else if (!$('#editor').classList.contains('hidden')) $('#back').click();
@@ -5398,8 +5398,26 @@ function camRemote(ctx) {
   rtcCfg();
   ctx = ctx || {};
   const cams = new Map(); // devId → { st, img, at }
-  const sh = sheet('<p>🎮 Télécommande caméra</p><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>🎮 Télécommande caméra</p><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
   sh.classList.add('camsh');
+  // Réduite : petite fenêtre (image + Filmer / Arrêter) dans un coin, déplaçable ; le reste de l'app
+  // (mode scène, note, set) reste utilisable dessous. Le choix est retenu pour la prochaine fois.
+  const pane = sh.firstElementChild;
+  const mini = on => {
+    sh.classList.toggle('floatmini', on); setPref('camMini', on ? '1' : ''); haptic();
+    if (!on) pane.style.left = pane.style.top = pane.style.right = pane.style.bottom = '';
+  };
+  sh.querySelector('.cammin').onclick = () => mini(true);
+  sh.querySelector('.cambig').onclick = () => mini(false);
+  sh.querySelector('.camx').onclick = () => sh.remove();
+  sh.querySelector('.cammbar').addEventListener('pointerdown', e => {
+    if (!sh.classList.contains('floatmini') || e.target.closest('button')) return;
+    const r = pane.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    const mv = ev => { pane.style.right = pane.style.bottom = 'auto'; pane.style.left = Math.max(4, Math.min(innerWidth - r.width - 4, ev.clientX - dx)) + 'px'; pane.style.top = Math.max(4, Math.min(innerHeight - r.height - 4, ev.clientY - dy)) + 'px'; };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  });
+  if (pref('camMini', '') && (ctx.set || (topNav() && ['stage', 'set'].includes(topNav().v)) || $('#editor:not(.hidden)'))) sh.classList.add('floatmini');
   const list = sh.querySelector('.camlist');
   const pick = {}; // devId → chant choisi (sets)
   const stageItem = setId => { const t = topNav(); if (t && t.v === 'stage' && t.id === setId) { const it = itemsOf(setId)[t.i || 0]; return it && it.id; } return null; };
@@ -5614,7 +5632,7 @@ async function myVidsSheet() {
     const so = e.target.closest('[data-s]'); if (so) { sort = so.dataset.s; sh.querySelectorAll('.mvsort .chip').forEach(c => c.classList.toggle('on', c === so)); draw(); return; }
     if (e.target.closest('.mvsel')) { sel = sel ? null : new Set(); draw(); return; }
     const row = e.target.closest('[data-mv]');
-    if (row && e.target.closest('.mvgo') && !sel) { const x = rows.find(y => y.id === row.dataset.mv); if (x && x.w.open) { sh.remove(); document.querySelectorAll('.sheet').forEach(s => s.remove()); await x.w.open(); } return; }
+    if (row && e.target.closest('.mvgo') && !sel) { const x = rows.find(y => y.id === row.dataset.mv); if (x && x.w.open) { sh.remove(); document.querySelectorAll('.sheet:not(.floatmini)').forEach(s => s.remove()); await x.w.open(); } return; }
     if (row) {
       if (sel) { sel.has(row.dataset.mv) ? sel.delete(row.dataset.mv) : sel.add(row.dataset.mv); draw(); return; }
       const x = rows.find(y => y.id === row.dataset.mv);
@@ -6012,7 +6030,7 @@ $('#st-nextb').onclick = () => stageGo(1);
   });
 }
 document.addEventListener('keydown', e => {
-  const t = topNav(); if (!t || t.v !== 'stage' || document.querySelector('.sheet:not(.ytminimode)')) return;
+  const t = topNav(); if (!t || t.v !== 'stage' || document.querySelector('.sheet:not(.ytminimode):not(.floatmini)')) return;
   if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); stageGo(1); }
   else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); stageGo(-1); }
   else if (e.key === 'Escape') goBack();
@@ -7620,7 +7638,7 @@ function rehearsal(set) {
   // balayer la fenêtre : chant suivant / précédent
   swipeNav(sh.firstElementChild, dx => {
     const b = sh.querySelector(dx < 0 ? '.rnext' : '.rprev');
-    return b && !b.disabled && sh === [...document.querySelectorAll('.sheet:not(.ytminimode)')].pop() ? { run: () => { if (document.activeElement && sh.contains(document.activeElement)) document.activeElement.blur(); b.click(); } } : null;
+    return b && !b.disabled && sh === [...document.querySelectorAll('.sheet:not(.ytminimode):not(.floatmini)')].pop() ? { run: () => { if (document.activeElement && sh.contains(document.activeElement)) document.activeElement.blur(); b.click(); } } : null;
   }, () => sh.firstElementChild, () => true,
   // ici on peut aussi balayer depuis la note et la structure (seules les barres de lecture sont exclues)
   '.wkbar,.abar,.rhbar,.dragging,.nodrag,.noswipe,input[type=range],input[type=checkbox]');
@@ -9062,7 +9080,7 @@ async function inboxToNote(r) {
   n._ts = { title: Date.now(), html: Date.now(), recs: Date.now(), edited: Date.now() };
   await put('notes', n); remove('rec', r);
   pushSoon(300); haptic();
-  document.querySelectorAll('.sheet').forEach(x => x.remove());
+  document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove());
   tab = 'notes'; setPref('tab', tab); nav = []; openNote(n);
   toast('Note créée : ajoute du texte si tu veux.');
 }
@@ -9242,7 +9260,7 @@ function accountSheet() {
       if (s3.querySelector('.dc').value.trim().toUpperCase() !== 'SUPPRIMER') { toast('Écris SUPPRIMER pour confirmer.'); return; }
       const { error } = await sb.rpc('delete_my_account');
       if (error) { toast(/dernier_responsable/.test(errText(error)) ? 'Tu es le dernier responsable d\'une équipe : nomme d\'abord un autre responsable (onglet Membres).' : /compte_administrateur/.test(errText(error)) ? 'Le compte administrateur de l\'app ne peut pas être supprimé ici.' : 'Erreur : ' + errText(error)); return; }
-      document.querySelectorAll('.sheet').forEach(x => x.remove());
+      document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove());
       await sb.auth.signOut();
       for (const st of ['songs', 'sets', 'items', 'recs', 'pnotes', 'rsvps', 'notes', 'audio']) { try { for (const o of await all(st)) await del(st, o.id); } catch (e) {} }
       location.reload();
@@ -9252,6 +9270,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [193, 'Télécommande caméra : bouton « Réduire » pour la garder en petite fenêtre (image + Filmer / Arrêter) pendant que tu suis le chant en mode scène ou dans une note. Fais-la glisser où tu veux ; ⤢ pour l’agrandir.'],
   [192, 'Caméra télécommandée : connexion plus sûre sur réseau mobile (accès au relais préparés dès l’ouverture, une connexion en cours n’est plus interrompue trop tôt).'],
   [191, 'Caméra télécommandée : retour vidéo plus fluide sur réseau mobile (débit adapté au relais, petite réserve d’images, une coupure de quelques secondes ne relance plus toute la connexion). Le badge affiche « RÉSEAU FAIBLE… » quand l’image fige.'],
   [190, 'Réglages : le relais vidéo indique clairement quand Cloudflare refuse la clé.'],
@@ -9399,8 +9418,8 @@ async function pushRefresh() { if (!user || !sb || pref('nfOn', '') !== '1' || !
 function openFromNotif(o) {
   if (o === 'vt') { vtPolled = 0; vtRun(true); return; }
   const m = /^(set|reh):(.+)$/.exec(o || ''); if (!m) return;
-  if (m[1] === 'set' && sets.get(m[2])) { document.querySelectorAll('.sheet').forEach(x => x.remove()); nav = []; tab = 'sets'; setPref('tab', tab); go('set', { id: m[2] }); }
-  else if (m[1] === 'reh') { document.querySelectorAll('.sheet').forEach(x => x.remove()); rehSheet(); }
+  if (m[1] === 'set' && sets.get(m[2])) { document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove()); nav = []; tab = 'sets'; setPref('tab', tab); go('set', { id: m[2] }); }
+  else if (m[1] === 'reh') { document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove()); rehSheet(); }
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open') openFromNotif(e.data.open); });
 addEventListener('hashchange', () => { const o = (location.hash.match(/ouvrir=([^&]+)/) || [])[1]; if (!o) return; try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} openFromNotif(decodeURIComponent(o)); });
@@ -9514,7 +9533,7 @@ async function setRecShortcut(v) {
 }
 let scBusy = 0;
 function shortcutFire() {
-  if (Date.now() - scBusy < 1200 || document.querySelector('.sheet:not(.ytminimode)')) return; // pas deux fois de suite, pas par-dessus une fenêtre
+  if (Date.now() - scBusy < 1200 || document.querySelector('.sheet:not(.ytminimode):not(.floatmini)')) return; // pas deux fois de suite, pas par-dessus une fenêtre
   scBusy = Date.now(); quickVoiceNote();
 }
 function recFabSync() {
@@ -9741,7 +9760,7 @@ function rehEdit(r, preset) {
     const k = e.target.closest('[data-k]'); if (k) { kind = k.dataset.k; drawKind(); drawShare(); return; }
     const p = e.target.closest('[data-p]'); if (p) { const n = p.dataset.p; v.with = v.with.includes(n) ? v.with.filter(x => x !== n) : [...v.with, n]; drawPpl(); return; }
     if (e.target.closest('.ropen')) {
-      document.querySelectorAll('.sheet').forEach(x => x.remove());
+      document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove());
       if (kind === 'set' && sets.get(v.setId)) { nav = []; go('set', { id: v.setId }); }
       else if (kind === 'note') { const n = await get('notes', v.noteId); if (n && !n.deleted) { tab = 'notes'; setPref('tab', tab); nav = []; openNote(n); } }
       return;
@@ -9983,7 +10002,7 @@ if (sb) {
     if (ev === 'PASSWORD_RECOVERY') setTimeout(() => newPasswordSheet('Choisis ton nouveau mot de passe'), 300);
     const was = user && user.id; user = session ? session.user : null;
     // Lien d'invitation ouvert sans être connecté : on explique et on ouvre la connexion
-    if (!user && pref('pendingJoin', '') && !document.querySelector('.sheet:not(.ytminimode)')) {
+    if (!user && pref('pendingJoin', '') && !document.querySelector('.sheet:not(.ytminimode):not(.floatmini)')) {
       setTimeout(() => { cloudSheet(); toast('Pour rejoindre l\'équipe, crée ton compte (ou connecte-toi). L\'invitation s\'ouvrira ensuite.'); }, 400);
     }
     if ((user && user.id) === was) { syncUI(); return; }
