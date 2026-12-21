@@ -2376,7 +2376,7 @@ function camUseHTML(bar) {
   if (camUse.m === m && (camUse.n || camUse.ls || camUse.ps || camUse.rb)) devs[myDev] = { ...camUse, name: devName() };
   const l = Object.values(devs), rb = l.reduce((a, d) => a + (d.rb || 0), 0);
   const cap = turnInfo.cap || 100 * 1024 ** 3;
-  const relay = `<div class="urow"><b>Relais vidéo (Cloudflare)</b><span>${turnInfo.st === 'non_configure' ? 'pas encore activé' : turnInfo.st === 'plafond' ? 'arrêté (plafond atteint)' : mo(Math.max(rb, turnInfo.used || 0)) + ' / ' + Math.round(cap / 1024 ** 3) + ' Go'}</span></div>${turnInfo.st === 'non_configure' ? '' : bar(Math.max(rb, turnInfo.used || 0), cap)}`
+  const relay = `<div class="urow"><b>Relais vidéo (Cloudflare)</b><span>${turnInfo.st === 'non_configure' ? 'pas encore activé' : turnInfo.st === 'cloudflare' ? 'clé refusée par Cloudflare' : turnInfo.st === 'plafond' ? 'arrêté (plafond atteint)' : mo(Math.max(rb, turnInfo.used || 0)) + ' / ' + Math.round(cap / 1024 ** 3) + ' Go'}</span></div>${turnInfo.st === 'non_configure' || turnInfo.st === 'cloudflare' ? '' : bar(Math.max(rb, turnInfo.used || 0), cap)}`
     + `<div class="urow sm"><span>Seulement quand la liaison directe ne passe pas. Gratuit jusqu'à 1 000 Go/mois chez Cloudflare ; plafond de sécurité à ${Math.round(cap / 1024 ** 3)} Go : au-delà, le relais s'arrête jusqu'au mois suivant.</span></div>`;
   if (!l.length) return relay;
   const n = l.reduce((a, d) => a + (d.n || 0), 0), b = l.reduce((a, d) => a + (d.b || 0), 0), ls = l.reduce((a, d) => a + (d.ls || 0), 0), ps = l.reduce((a, d) => a + (d.ps || 0), 0);
@@ -9236,6 +9236,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [190, 'Réglages : le relais vidéo indique clairement quand Cloudflare refuse la clé.'],
   [189, 'Caméra télécommandée : quand la liaison directe ne passe pas (partage de connexion, 4G…), l’image peut passer par un relais Cloudflare, gratuit jusqu’à 1 000 Go par mois, avec un plafond de sécurité. Le badge affiche RELAIS en bleu, et Réglages indique la consommation.'],
   [188, 'Caméra télécommandée : l’image passe uniquement en direct entre tes deux appareils, plus jamais par le cloud. Sans liaison directe, tu peux quand même lancer et arrêter la vidéo.'],
   [187, 'Réglages : consommation de la télécommande caméra ce mois-ci (messages, données, temps en direct et en aperçu, tous tes appareils). La liaison directe est réessayée automatiquement tant qu’elle ne passe pas.'],
