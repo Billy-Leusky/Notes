@@ -21,7 +21,11 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const KID = Deno.env.get("TURN_KEY_ID"), TOK = Deno.env.get("TURN_KEY_API_TOKEN");
   const cap = Math.max(1, Number(Deno.env.get("TURN_CAP_GB") || 100)) * GB;
-  if (!KID || !TOK) return json({ ok: false, reason: "non_configure" });
+  if (!KID || !TOK) {
+    // aide au réglage : uniquement les NOMS des secrets qui ressemblent à ceux attendus (jamais les valeurs)
+    const vus = Object.keys(Deno.env.toObject()).filter((k) => /turn|cloud|cf_|key_id|api_token/i.test(k));
+    return json({ ok: false, reason: "non_configure", manque: [!KID && "TURN_KEY_ID", !TOK && "TURN_KEY_API_TOKEN"].filter(Boolean), vus });
+  }
 
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
     global: { headers: { Authorization: req.headers.get("Authorization") || "" } },
