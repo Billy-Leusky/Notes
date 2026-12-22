@@ -5281,11 +5281,31 @@ async function vrecOpen(parentId, team, title, opts) {
     if (!lvlOn) return;
     let th = Math.atan2(-g2.x, g2.y) * 180 / Math.PI; const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
     th -= ang; const dev = ((th % 90) + 135) % 90 - 45; const ok = Math.abs(dev) < 1;
+    if (Math.abs(th - (lvlDraw.last == null ? 999 : lvlDraw.last)) < 0.2) return; lvlDraw.last = th;
     const lv = ov.querySelector('.vlevel'); lv.querySelector('i').style.transform = 'rotate(' + (-th).toFixed(1) + 'deg)'; lv.classList.toggle('ok', ok); lv.querySelector('span').textContent = ok ? 'droit' : Math.abs(dev).toFixed(1) + '°';
   };
   // la grille couvre exactement l'image affichée (pas les bandes noires)
-  const gridFit = () => { if (!grid) return; const pv = ov.querySelector('.vprev'), gd = ov.querySelector('.vgrid'), vw = pv.videoWidth, vh = pv.videoHeight; if (!vw || !vh) return; const r = pv.getBoundingClientRect(), o = ov.getBoundingClientRect(), sc = Math.min(r.width / vw, r.height / vh), w = vw * sc, h = vh * sc; Object.assign(gd.style, { left: (r.left - o.left + (r.width - w) / 2) + 'px', top: (r.top - o.top + (r.height - h) / 2) + 'px', width: w + 'px', height: h + 'px', right: 'auto', bottom: 'auto' }); };
+  let gridSig = '';
+  const gridFit = () => { if (!grid) return; const pv = ov.querySelector('.vprev'), gd = ov.querySelector('.vgrid'), vw = pv.videoWidth, vh = pv.videoHeight; if (!vw || !vh) return; const sig = vw + 'x' + vh + '@' + innerWidth + 'x' + innerHeight; if (sig === gridSig) return; gridSig = sig; const r = pv.getBoundingClientRect(), o = ov.getBoundingClientRect(), sc = Math.min(r.width / vw, r.height / vh), w = vw * sc, h = vh * sc; Object.assign(gd.style, { left: (r.left - o.left + (r.width - w) / 2) + 'px', top: (r.top - o.top + (r.height - h) / 2) + 'px', width: w + 'px', height: h + 'px', right: 'auto', bottom: 'auto' }); };
   const lvlT = setInterval(() => { lvlDraw(); gridFit(); }, 100);
+  // Surveillance de l'image : si l'aperçu se fige (iPhone / iPad le mettent en pause après une fenêtre
+  // du système, ex. autorisation des capteurs ; caméra interrompue), on le relance, et au besoin on
+  // rouvre la caméra (pas pendant une prise : la vidéo en cours n'est jamais coupée).
+  let wdT0 = -1, wdN = 0, wdAt = 0, wdF = 0;
+  { const pv = ov.querySelector('.vprev'); if (pv.requestVideoFrameCallback) { const f = () => { wdF++; if (pv.isConnected) pv.requestVideoFrameCallback(f); }; pv.requestVideoFrameCallback(f); } }
+  const wdT = setInterval(async () => {
+    const pv = ov.querySelector('.vprev'); if (!stream || !pv.isConnected) return;
+    if (pv.paused) pv.play().catch(() => {}); if (lv && lv.paused) lv.play().catch(() => {});
+    const tr0 = rawV(), dead = !tr0 || tr0.readyState === 'ended';
+    const t = pv.requestVideoFrameCallback ? wdF : pv.currentTime; if (t !== wdT0 && !dead) { wdT0 = t; wdN = 0; return; }
+    if ((++wdN < 3 && !dead) || Date.now() - wdAt < 8000) return;
+    const tr = rawV(); if (vrec && vrec.ov === ov && tr && tr.readyState !== 'ended') { pv.srcObject = null; pv.srcObject = stream; pv.play().catch(() => {}); return; }
+    wdAt = Date.now(); wdN = 0;
+    if (vrec && vrec.ov === ov) return; // la prise s'arrête et se range d'elle-même si la caméra a été coupée
+    if (await open() && cam) { cam.retrack(); cam.state(); }
+  }, 1000);
+  const onVis = () => { if (!document.hidden) { const pv = ov.querySelector('.vprev'); if (pv.paused) pv.play().catch(() => {}); } };
+  document.addEventListener('visibilitychange', onVis);
   const applyAids = () => { ov.querySelector('.vgrid').classList.toggle('hidden', !grid); ov.querySelector('.vlevel').classList.toggle('hidden', !lvlOn); removeEventListener('devicemotion', onGrav); if (lvlOn) addEventListener('devicemotion', onGrav); };
   applyAids();
   // réglages de la caméra
@@ -5305,18 +5325,19 @@ async function vrecOpen(parentId, team, title, opts) {
     sh.querySelector('.vok').onclick = async () => {
       const nm = sh.querySelector('.vmic').value; grid = sh.querySelector('.vgr').checked; lvlOn = sh.querySelector('.vlv').checked;
       setPref('camGrid', grid ? '1' : ''); setPref('camLvl', lvlOn ? '1' : '');
-      if (lvlOn && window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) { try { await DeviceMotionEvent.requestPermission(); } catch (e) {} }
-      applyAids(); sh.remove();
+      sh.remove();
+      if (lvlOn && window.DeviceMotionEvent && DeviceMotionEvent.requestPermission && pref('camMotionOk', '') !== '1') { try { if (await DeviceMotionEvent.requestPermission() === 'granted') setPref('camMotionOk', '1'); } catch (e) {} const pv = ov.querySelector('.vprev'); setTimeout(() => pv.play().catch(() => {}), 300); }
+      applyAids();
       if (nq !== q || nm !== cm) { setPref('camQ', nq); setPref('camMic', nm); if (await open() && cam) { cam.retrack(); cam.state(); } toast('Caméra : ' + nq + 'p' + (nm ? ' · micro externe' : '')); }
     };
   };
-  const close = () => { if (cam) { cam.end(); cam = null; } outStop(); clearInterval(estT); clearInterval(lvT); clearInterval(lvlT); removeEventListener('devicemotion', onGrav); try { actx && actx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
+  const close = () => { if (cam) { cam.end(); cam = null; } outStop(); clearInterval(wdT); document.removeEventListener('visibilitychange', onVis); clearInterval(estT); clearInterval(lvT); clearInterval(lvlT); removeEventListener('devicemotion', onGrav); try { actx && actx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
   // après une prise en mode télécommandé, la caméra reste prête pour la suivante
   const ready = () => { ov.classList.remove('on'); ov.querySelector('.vtime').textContent = '0:00'; if (cam) cam.state(); };
   audioSess('play-and-record');
   if (!(await open())) return;
   ov.querySelector('.vx').onclick = () => { if (vrec && !cam) vrecStop(); else if (vrec) { vrecStop(); setTimeout(close, 300); } else close(); };
-  ov.querySelector('.vland').onclick = () => { haptic(); setLand(!land); if (land && window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().catch(() => {}); };
+  ov.querySelector('.vland').onclick = () => { haptic(); setLand(!land); if (land && window.DeviceMotionEvent && DeviceMotionEvent.requestPermission && pref('camMotionOk', '') !== '1') DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') setPref('camMotionOk', '1'); }).catch(() => {}).then(() => setTimeout(() => ov.querySelector('.vprev').play().catch(() => {}), 300)); };
   ov.querySelector('.vrot').onclick = () => { rotAuto = false; rot = -rot; haptic(); };
   ov.querySelector('.vflip').onclick = async () => { if (vrec) return; facing = facing === 'environment' ? 'user' : 'environment'; if (await open() && cam) cam.retrack(); };
   ov.querySelector('.vgo').onclick = () => {
@@ -9443,6 +9464,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [196, 'Caméra : l’image ne reste plus figée (après l’autorisation des capteurs pour le niveau, ou si la caméra est interrompue) : elle est relancée automatiquement. Grille et niveau plus légers.'],
   [195, 'Caméra : ⚙︎ Réglages (qualité 720p / 1080p, choix du micro, grille de cadrage, niveau de l’horizon), zoom et lampe. Télécommande : vumètre du son, batterie et place restante de la caméra avec alertes, zoom et lampe à distance, et « Tout filmer » pour lancer plusieurs caméras ensemble.'],
   [194, 'Caméra : bouton ▭ pour filmer en paysage (16:9), même avec la rotation de l’écran verrouillée ; ↻ si l’image est à l’envers. Aussi depuis la télécommande. La vignette réduite se déplace en la faisant glisser de n’importe où, et garde sa place.'],
   [193, 'Télécommande caméra : bouton « Réduire » pour la garder en petite fenêtre (image + Filmer / Arrêter) pendant que tu suis le chant en mode scène ou dans une note. Fais-la glisser où tu veux ; ⤢ pour l’agrandir.'],
