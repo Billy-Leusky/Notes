@@ -909,6 +909,7 @@ function renameRec(c, cont = body) {
     else if (b && b.classList.contains('line')) done(b.textContent);
     else if (b && b.classList.contains('ok')) done(inp.value);
   });
+  mixChoice(s, c.dataset.id);
   document.body.append(s);
   setTimeout(() => { inp.focus(); inp.select(); }, 60);
 }
@@ -1323,6 +1324,14 @@ document.addEventListener('click', e => {
 function audioMissingSheet(c) {
   if (document.querySelector('.sheet.amiss')) return;
   const r = recDocs.get(c.dataset.id), mine = !r || (r.owner || r.uid) === (user && user.id);
+  const am = user && aMeta(c.dataset.id);
+  if (am && am.loc && am.loc.id !== myDev) {
+    const asked = am['w_' + myDev], where = mine ? 'ton ' + am.loc.name : 'l\'appareil (' + am.loc.name + ') de la personne qui l\'a enregistré';
+    const s2 = sheet(`<p>📱 Sur ${esc(mine ? 'ton ' + am.loc.name : 'l\'appareil de son auteur')}</p><small class="calsum">${asked ? '⏳ Demandé. Il arrivera tout seul dès que l\'app sera ouverte sur ' + esc(where) + '.' : 'Cet audio est gardé sur ' + esc(where) + ', pas dans le cloud. Demande-le : il arrivera dès que l\'app y sera ouverte avec Internet.'}</small><button type="button" class="ok amget">${asked ? 'Annuler la demande' : 'Faire venir sur cet appareil'}</button><button class="cancel">Fermer</button>`);
+    s2.classList.add('amiss');
+    s2.querySelector('.amget').onclick = async () => { s2.remove(); { const ev = evicted(); if (ev.delete(c.dataset.id)) setEvicted(ev); } audioFail.delete(c.dataset.id); try { await audioWant(c.dataset.id, !asked); toast(asked ? 'Demande annulée' : 'Demande envoyée'); } catch (e) { toast('Demande impossible : vérifie ta connexion.'); } };
+    return;
+  }
   const sh = sheet(`<p>Audio pas encore arrivé</p><small class="calsum">${!user ? 'Connecte-toi (Réglages) pour récupérer tes audios depuis tes autres appareils.'
     : mine ? 'Il est encore sur l\'appareil qui l\'a enregistré (tablette, autre téléphone…) et n\'a pas encore été envoyé. Ouvre l\'app sur cet appareil, connecté à Internet : il l\'enverra tout seul (Réglages › Données montre « à envoyer »). Il arrivera ensuite ici.'
     : 'Il est encore sur l\'appareil de la personne qui l\'a enregistré. Il arrivera dès qu\'elle ouvrira l\'app connectée à Internet.'}</small>
@@ -1877,7 +1886,7 @@ async function r2Call(body) {
 async function r2On() {
   if (!sb || !user) return false;
   if (r2State === true || (r2State === false && Date.now() - r2Checked < 10 * 60000)) return r2State;
-  try { const d = await r2Call({ op: 'status' }); r2State = !!(d && d.enabled); } catch (e) { r2State = false; }
+  try { const d = await r2Call({ op: 'status' }); r2State = !!(d && d.enabled); if (d && typeof d.full === 'boolean') setPref('cloudFull-' + user.id, d.full ? '1' : '0'); } catch (e) { r2State = false; }
   r2Checked = Date.now();
   return r2State;
 }
@@ -2017,7 +2026,7 @@ async function applyRow(row) {
   // sinon une touche tapée pendant l'attente serait effacée par la mise à jour.
   if (kind === 'note' && cur === n) refreshNoteEditor();
   await put(st, n);
-  if (kind === 'rec' || (kind === 'note' && recIdsOf(n.html).length)) audioSoon();
+  if (kind === 'rec' || (kind === 'pnote' && n.type === 'aud') || (kind === 'note' && recIdsOf(n.html).length)) audioSoon();
   changedKinds.add(kind);
   clearTimeout(refreshT); refreshT = setTimeout(refreshUI, 30);
   return true;
@@ -2146,7 +2155,7 @@ async function uploadAudio(kind, o) {
   for (const id of ids) {
     try {
       const a = await getAudio(id);
-      if (!a || a.up) continue;
+      if (!a || a.up || (await r2On(), !cloudOk(id))) continue;
       if (!upProg.n) { upProg.n = 1; upProg.done = 0; } syncUI();
       if (await r2On()) {
         const { url } = await r2Call({ op: 'put', id });
@@ -2196,7 +2205,7 @@ const audioWait = n => Math.min(6 * 3600000, 60000 * 2 ** (n - 1));
 // L'appareil qui a enregistré signale que l'audio est dans le cloud (les autres le téléchargent alors)
 function markCloud(id) { const r = recDocs.get(id); if (r && !r.cloud && !r.deleted && (!r.owner || (user && r.owner === user.id))) sysEdit('rec', r, { cloud: 1 }); audioFail.delete(id); }
 // Un enregistrement reçu en temps réel : on télécharge son audio aussitôt
-function audioSoon() { if (!sb || !user) return; clearTimeout(audioT); audioT = setTimeout(() => fetchMissingAudio().catch(() => {}), 300); }
+function audioSoon() { if (!sb || !user) return; clearTimeout(audioT); audioT = setTimeout(() => fetchMissingAudio().then(() => audioMix()).catch(() => {}), 300); }
 // Télécharge un enregistrement sur cet appareil (Cloudflare d'abord, sinon l'ancien stockage Supabase)
 async function fetchAudioFile(id, owner) {
   if (await getAudio(id)) return true;
@@ -2243,6 +2252,141 @@ async function migrateToR2(force) {
   if (moved) toast(moved + ' enregistrement' + (moved > 1 ? 's' : '') + ' transféré' + (moved > 1 ? 's' : '') + ' vers Cloudflare (' + (bytes / 1048576).toFixed(1).replace('.', ',') + ' Mo)' + (failed ? ' · ' + failed + ' à réessayer' : ''));
   return { moved, failed, bytes };
 }
+// ---------- Audios : cloud ou appareil (mode mixte) ----------
+// Selon le compte (décidé côté serveur) : soit tous les audios restent dans le cloud, soit mode mixte :
+// les audios récents (3 mois), officiels et des prochains sets sont dans le cloud ; les plus anciens peuvent
+// rester sur un seul appareil (« loc ») et repasser par le cloud le temps d'une copie (« Faire venir »).
+// Infos rangées sur l'enregistrement, ou dans un petit document perso (« au-<id> ») pour ceux des notes :
+//   keep : 'cloud' | 'dev' (choix), loc : { id, name, at }, tmp : copie temporaire dans le cloud, w_<appareil> : demandes
+const MIX_DAYS = 90;
+const mixOn = () => !!user && pref('cloudFull-' + user.id, '1') === '0'; // réponse inconnue : tout reste dans le cloud
+const aMeta = id => recDocs.get(id) || pnotes.get('au-' + id) || null;
+function aEdit(id, f) {
+  const r = recDocs.get(id); if (r) { sysEdit('rec', r, f); return; }
+  let o = pnotes.get('au-' + id);
+  if (!o) { o = { id: 'au-' + id, type: 'aud', parentId: null, team: null, _ts: {}, ver: 0, seq: 0 }; pnotes.set(o.id, o); }
+  sysEdit('pnote', o, f);
+}
+const cloudOk = id => { if (!mixOn()) return true; const m = aMeta(id); return m ? !(m.loc || m.keep === 'dev') : pref('audDevOnly', '0') !== '1'; };
+const aWants = m => Object.keys(m).filter(k => k.startsWith('w_') && m[k] && k !== 'w_' + myDev);
+// Audios à garder dans le cloud quoi qu'il arrive : versions officielles et sets à venir
+function cloudUseful() {
+  const s = new Set(), t = todayISO();
+  for (const r of recDocs.values()) if (r.official) s.add(r.id);
+  for (const x of sets.values()) if (!x.deleted && !x.template && x.date && x.date >= t) { for (const r of setAudioList(x)) s.add(r.id); for (const it of itemsOf(x.id)) { const o = officialOf(it.songId); if (o) s.add(o.id); } }
+  return s;
+}
+// L'appareil peut-il garder un audio pour de bon ? (sinon le navigateur peut effacer les données de l'app)
+async function durable() {
+  try { if (installed()) { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); return true; } return !!(navigator.storage && navigator.storage.persist && await navigator.storage.persist()); } catch (e) { return false; }
+}
+// Demander (ou annuler) la venue d'un audio sur cet appareil
+async function audioWant(id, on) {
+  const r = recDocs.get(id), k = 'w_' + myDev;
+  if (r && (r.owner || r.uid) !== user.id) { const { data, error } = await sb.rpc('audio_want', { p_id: id, p_dev: myDev, p_on: !!on }); if (error || !data) throw error || new Error('refusé'); }
+  else { aEdit(id, { [k]: on ? Date.now() : 0 }); pushSoon(100); }
+}
+// Anciens audios qui peuvent quitter le cloud et rester sur cet appareil : [{ id, title, at, size }]
+async function mixOld() {
+  if (!mixOn()) return [];
+  const mine = await myAudioIds(), keep = cloudUseful(), lim = Date.now() - MIX_DAYS * DAY, inNote = new Map(), out = [];
+  for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) inNote.set(id, n);
+  for (const a of await all('audio')) {
+    if (!a.up || a.backup || a.prog || !a.blob || !mine.has(a.id) || keep.has(a.id)) continue;
+    const m = aMeta(a.id), r = recDocs.get(a.id), n = inNote.get(a.id); if (m && (m.loc || m.keep === 'cloud')) continue;
+    const at = Math.max((r && r.at) || 0, (n && (n.edited || n.created)) || 0); if (!at || at > lim) continue;
+    out.push({ id: a.id, title: (r && r.title) || (n && 'Note : ' + (clean(n.title || '') || 'sans titre')) || 'Audio', at, size: a.blob.size });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+// Un audio quitte le cloud : on vérifie d'abord que la copie de cet appareil est lisible et complète.
+// « tmp » reste posé tant que le fichier n'est pas effacé du cloud : si c'est interrompu, audioMix termine.
+async function audioToDevice(id, choice) {
+  if (!mixOn() || !navigator.onLine || !(await r2On()) || !(await durable())) return false;
+  const a = await getAudio(id); if (!a || !a.blob || !a.blob.size) return false;
+  try { if ((await a.blob.arrayBuffer()).byteLength !== a.blob.size) return false; } catch (e) { return false; }
+  if (a.up) { const { size } = await r2Call({ op: 'size', id }); if (size !== a.blob.size && size !== 0) return false; }
+  await putAudio({ ...a, up: false });
+  aEdit(id, { ...(choice ? { keep: 'dev' } : {}), loc: { id: myDev, name: devName(), at: Date.now() }, tmp: Date.now(), cloud: 0 });
+  await push();
+  await audioMix(); return true;
+}
+// Un audio revient dans le cloud (choix, set à venir, version officielle…) : envoyé par uploadPendingAudio
+async function audioToCloud(id, choice) {
+  const a = await getAudio(id);
+  if (a) await putAudio({ ...a, up: false });
+  aEdit(id, { ...(choice ? { keep: 'cloud' } : {}), ...(a ? { loc: null, tmp: 0 } : {}) });
+  pushSoon(100); return !!a;
+}
+let mixBusy = false;
+async function audioMix() {
+  if (!sb || !user || mixBusy || !navigator.onLine || !(await r2On())) return;
+  mixBusy = true;
+  try {
+    const useful = cloudUseful(), mine = await myAudioIds();
+    for (const id of mine) {
+      let m = aMeta(id); if (m ? !(m.loc || m.keep === 'dev' || m.tmp) : cloudOk(id)) continue;
+      const a = await getAudio(id); if (!a || !a.blob) continue; // l'appareil qui a l'audio s'en occupe
+      if (!m || (m.keep === 'dev' && !m.loc && !a.up)) { if (!mixOn() || a.up) continue; aEdit(id, { keep: 'dev', loc: { id: myDev, name: devName(), at: Date.now() } }); m = aMeta(id); }
+      if (!m.loc) continue;
+      if (!mixOn() || (m.keep !== 'dev' && (m.keep === 'cloud' || useful.has(id)))) { await audioToCloud(id); continue; }
+      if (m.loc.id !== myDev) continue; // copie de passage : c'est l'appareil d'origine qui répond aux demandes
+      if (m['w_' + myDev]) aEdit(id, { ['w_' + myDev]: 0 });
+      const w = aWants(m);
+      if (w.length && !(m.tmp && m.cloud)) {
+        const { url } = await r2Call({ op: 'put', id });
+        const r = await fetch(url, { method: 'PUT', body: a.blob, headers: { 'Content-Type': baseType(a.blob.type) } });
+        if (r.ok) aEdit(id, { cloud: 1, tmp: Date.now() });
+      } else if (m.tmp && (!w.length || Date.now() - m.tmp > 7 * DAY)) {
+        const d = await r2Call({ op: 'delete', id });
+        if (d && d.ok) aEdit(id, { cloud: 0, tmp: 0, ...Object.fromEntries(w.map(k => [k, 0])) });
+      }
+    }
+    pushSoon(100);
+  } finally { mixBusy = false; }
+}
+// Une fois par jour : on libère le cloud (si c'est accepté), sinon on propose, au plus une fois par semaine
+async function mixDaily() {
+  if (!mixOn() || Date.now() - +pref('mixDay', '0') < DAY) return;
+  setPref('mixDay', String(Date.now()));
+  const l = await mixOld(); if (!l.length) { setPref('mixDay', String(Date.now() - DAY + 3600000)); return; } // rien pour l'instant : on regarde de nouveau dans 1 h
+  if (pref('mixAuto', '0') === '1') { for (const x of l) await audioToDevice(x.id).catch(() => false); return; }
+  if (Date.now() - +pref('mixAsk', '0') < 7 * DAY) return;
+  setPref('mixAsk', String(Date.now()));
+  actionToast(l.length + ' ancien' + (l.length > 1 ? 's' : '') + ' audio' + (l.length > 1 ? 's' : '') + ' à garder seulement sur cet appareil ?', 'Voir', () => mixSheet(), 12000);
+}
+async function mixSheet() {
+  const l = await mixOld(), dev = devName(), sh = sheet(`<p>Anciens audios</p><small class="calsum">Pour ne pas remplir le cloud partagé, les audios de plus de 3 mois restent sur un seul appareil. Tes autres appareils et ton équipe peuvent toujours les demander (« Faire venir »). Les versions officielles et les audios des prochains sets restent dans le cloud.</small>
+    ${l.length ? `<div class="rhpick mixl">${l.map(x => `<label><input type="checkbox" checked value="${esc(x.id)}"><span><b>${esc(x.title)}</b><small>${dShort(new Date(x.at).toISOString().slice(0, 10))} · ${moFmt(x.size)}</small></span></label>`).join('')}</div><label class="rhauto"><input type="checkbox" class="mixau" checked> Faire pareil tout seul pour les prochains</label><button type="button" class="ok mixgo">Garder sur cet appareil</button><small class="rqh">⚠️ Il n'y aura plus de copie de secours : si cet appareil (${esc(dev)}) est perdu ou si l'app est supprimée, ces audios sont perdus. Décoche ceux à garder dans le cloud.</small>` : '<small>Aucun audio ancien à déplacer depuis cet appareil.</small>'}<button class="cancel">Fermer</button>`);
+  const go = sh.querySelector('.mixgo'); if (!go) return;
+  go.onclick = async () => {
+    if (!(await durable())) { toast('Ajoute d\'abord l\'app à l\'écran d\'accueil : sinon le navigateur peut effacer les audios.'); return; }
+    go.disabled = true; let n = 0, bad = 0;
+    const boxes = [...sh.querySelectorAll('.mixl input')];
+    for (const b of boxes) {
+      if (!b.checked) { aEdit(b.value, { keep: 'cloud' }); continue; }
+      go.textContent = 'Vérification… ' + (n + bad + 1); if (await audioToDevice(b.value).catch(() => false)) n++; else bad++;
+    }
+    setPref('mixAuto', sh.querySelector('.mixau').checked ? '1' : '0'); pushSoon(); sh.remove();
+    toast(n + ' audio' + (n > 1 ? 's' : '') + ' gardé' + (n > 1 ? 's' : '') + ' sur cet appareil' + (bad ? ' · ' + bad + ' laissé' + (bad > 1 ? 's' : '') + ' dans le cloud (non vérifié' + (bad > 1 ? 's' : '') + ')' : ''));
+  };
+}
+// Choix pour un audio, dans la fenêtre de son titre
+function mixChoice(s, id) {
+  const r = recDocs.get(id); if (!mixOn() || (r && (r.owner || r.uid) !== user.id)) return;
+  const m = aMeta(id), b = document.createElement('div'); b.className = 'mixch';
+  const dev = !!(m && (m.loc || m.keep === 'dev'));
+  b.innerHTML = `<small>${dev ? '📱 Seulement sur ' + esc(!m.loc || m.loc.id === myDev ? 'cet appareil' : 'ton ' + m.loc.name) : '☁️ Dans le cloud'}</small><button type="button" class="alt">${dev ? '☁️ Garder dans le cloud' : '📱 Seulement sur cet appareil'}</button>`;
+  s.querySelector('.cancel').before(b);
+  b.querySelector('button').onclick = async e => {
+    e.stopPropagation();
+    if (dev) { s.remove(); toast(await audioToCloud(id, true) ? 'Cet audio revient dans le cloud' : 'Il reviendra dans le cloud quand tu ouvriras l\'app sur l\'autre appareil'); uploadPendingAudio().catch(() => {}); return; }
+    ask('Garder cet audio seulement sur cet appareil ? Il n\'y aura plus de copie de secours dans le cloud.', async () => {
+      s.remove(); if (!(await durable())) { toast('Ajoute d\'abord l\'app à l\'écran d\'accueil : sinon le navigateur peut effacer les audios.'); return; }
+      toast(await audioToDevice(id, true).catch(() => false) ? '📱 Gardé seulement sur cet appareil' : 'Impossible pour l\'instant : il reste dans le cloud (audio absent d\'ici, ou pas de connexion).');
+    }, 'Garder ici');
+  };
+}
 // Audios effacés de cet appareil pour libérer la place : pas retéléchargés tout seuls (seulement à l'écoute)
 const evicted = () => { try { return new Set(JSON.parse(localStorage.getItem('evicted') || '[]')); } catch (e) { return new Set(); } };
 const setEvicted = s => { try { localStorage.setItem('evicted', JSON.stringify([...s].slice(-5000))); } catch (e) {} };
@@ -2260,9 +2404,9 @@ async function uploadPendingAudio() {
   if (!sb || !user || upPendingBusy) return 0;
   upPendingBusy = true; let n = 0;
   try {
-    const mine = await myAudioIds();
+    const mine = await myAudioIds(); await r2On();
     for (const a of await all('audio')) {
-      if (a.up || a.backup || !a.blob || !mine.has(a.id)) continue;
+      if (a.up || a.backup || !a.blob || !mine.has(a.id) || !cloudOk(a.id)) continue;
       try {
         if (await r2On()) {
           const { url } = await r2Call({ op: 'put', id: a.id });
@@ -2309,6 +2453,7 @@ async function fetchMissingAudio1() {
     const fl = audioFail.get(id); if (fl && Date.now() - fl.t < audioWait(fl.n)) continue;
     // enregistrement fait ailleurs et pas encore envoyé par cet appareil : on attend son signal
     const rd = recDocs.get(id); if (rd && rd.dev && rd.dev !== myDev && !rd.cloud) continue;
+    const am = aMeta(id); if (am && am.loc && !(am.cloud && am['w_' + myDev])) continue; // resté sur un appareil : vient seulement si on le demande
     try {
       if (await getAudio(id)) continue;
       let data = null;
@@ -2323,6 +2468,7 @@ async function fetchMissingAudio1() {
       if (data) {
         await putAudio({ id, blob: new Blob([await data.arrayBuffer()], { type: baseType(data.type) }), d: 0, up: true });
         if (audioFail.delete(id)) audioFailSave();
+        if (am && am['w_' + myDev]) { audioWant(id, false); toast('🎧 « ' + (am.title || 'Audio') + ' » est arrivé sur cet appareil'); }
         if (document.querySelector(`.rec[data-id="${CSS.escape(id)}"]`)) loadAudio(id);
       }
     } catch (e) { const fl = audioFail.get(id); audioFail.set(id, { t: Date.now(), n: Math.min(10, ((fl && fl.n) || 0) + 1) }); audioFailSave(); audioErr = errText(e); console.warn('audio', id, e); }
@@ -2336,7 +2482,7 @@ function sync(full) {
   // (ex. on vient de rejoindre une équipe : il faut récupérer tous ses documents)
   if (syncing) { if (full) wantFull = true; return syncing.then(() => { if (wantFull) { wantFull = false; return sync(true); } }); }
   audioErr = '';
-  syncing = (async () => { await push(); await pull(full); await push(); await uploadPendingAudio(); await fetchMissingAudio(); await autoOffline().catch(() => {}); vtRun().catch(() => {}); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
+  syncing = (async () => { await push(); await pull(full); await push(); await audioMix().catch(e => console.warn('audios mixtes', e)); await uploadPendingAudio(); await fetchMissingAudio(); mixDaily().catch(() => {}); await autoOffline().catch(() => {}); vtRun().catch(() => {}); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
     .catch(e => { syncErr = errText(e); console.warn('sync', e); })
     .finally(() => { syncing = null; syncUI(); if (!notes.length && tab === 'notes' && $('#grid .nsync')) renderNotes(); });
   syncUI();
@@ -4308,6 +4454,7 @@ function recOp(c, op, title) {
 function newRec(parentId, team, title, part, voice) {
   return (id, d, t) => {
     const r = { id, parentId, title: t, d, owner: user ? user.id : null, at: now(), dev: myDev };
+    if (mixOn() && pref('audDevOnly', '0') === '1') r.keep = 'dev';
     if (part) r.part = part; // partie de la structure (I, C1, R…) ; absente = chant complet
     if (voice) r.voice = voice; // voix guide (Soprano, Alto…)
     const o = { ...r, team: team || null, _ts: {}, ver: 0, dirty: true, seq: 1 };
@@ -9401,13 +9548,18 @@ const moFmt = b => (b / 1048576).toFixed(1).replace('.', ',') + ' Mo';
 async function dataSheet() {
   const sh = sheet(`<p>Données et sauvegarde</p><small>Sauvegarde</small><button class="alt dexp">Télécharger une sauvegarde (chants, sets, notes)</button><button class="alt dimp">Restaurer depuis une sauvegarde…</button><input type="file" class="dfile" accept=".json,application/json" hidden><small class="rqh">La sauvegarde est un fichier que tu gardes où tu veux (Fichiers, Drive…). Elle contient le texte, les structures, les accords et la liste des enregistrements, mais pas le son lui-même (il reste dans le cloud).</small>
     <small>Synchronisation des audios</small><div class="dsync"><em>Calcul…</em></div><button class="alt dsyncgo">Synchroniser les audios maintenant</button>
-    <small>Place sur cet appareil</small><div class="dusage"><em>Calcul…</em></div><button class="alt dfree">Libérer la place (garder dans le cloud)</button><small class="rqh">Efface de ce téléphone les audios déjà envoyés dans le cloud. Ils se retéléchargent quand tu les écoutes.</small>
+    <small>Place sur cet appareil</small><div class="dusage"><em>Calcul…</em></div><div class="dmix hidden"><label class="rhauto"><input type="checkbox" class="mixdev"> Garder mes nouveaux audios seulement sur cet appareil</label><button type="button" class="alt mixopen">📱 Anciens audios : libérer le cloud…</button></div><button class="alt dfree">Libérer la place (garder dans le cloud)</button><small class="rqh">Efface de ce téléphone les audios déjà envoyés dans le cloud. Ils se retéléchargent quand tu les écoutes.</small>
     <small>Vidéos (seulement sur cet appareil)</small><div class="dvid"><em>Calcul…</em></div><button class="alt dvall">Voir mes vidéos</button><button class="alt dvclean">Effacer les vidéos de plus de 30 jours</button><small class="rqh">Les vidéos ne vont pas dans le cloud : une fois effacées, elles sont perdues. Enregistre d'abord dans Photos celles que tu veux garder (ouvre la vidéo › Partager).</small>
     <button class="alt dtrash">Corbeille</button><button class="cancel">OK</button>`);
   const drawU = async () => { const u = await audioUsage(); let est = null; try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch (e) {} html(sh.querySelector('.dusage'), `<b>${u.n}</b> audio${u.n > 1 ? 's' : ''} · <b>${moFmt(u.bytes)}</b> sur l'appareil, dont ${moFmt(u.upBytes)} déjà dans le cloud${est && est.usage ? ` · l'app occupe ${moFmt(est.usage)} au total` : ''}`); sh.querySelector('.dfree').disabled = !u.up || !user; };
   drawU();
   const drawV = async () => { const v = await vidUsage(); html(sh.querySelector('.dvid'), v.n ? `<b>${v.n}</b> vidéo${v.n > 1 ? 's' : ''} · <b>${moFmt(v.b)}</b>` : 'Aucune vidéo sur cet appareil'); sh.querySelector('.dvclean').disabled = !v.n; };
   drawV();
+  if (mixOn()) {
+    const bx = sh.querySelector('.dmix'), cb = bx.querySelector('.mixdev'); bx.classList.remove('hidden'); cb.checked = pref('audDevOnly', '0') === '1';
+    cb.onchange = async () => { if (cb.checked && !(await durable())) { cb.checked = false; toast('Ajoute d\'abord l\'app à l\'écran d\'accueil : sinon le navigateur peut effacer les audios.'); return; } setPref('audDevOnly', cb.checked ? '1' : '0'); toast(cb.checked ? 'Nouveaux audios : sur cet appareil, sans copie de secours' : 'Nouveaux audios : dans le cloud'); };
+    bx.querySelector('.mixopen').onclick = () => { sh.remove(); mixSheet(); };
+  }
   sh.querySelector('.dvall').onclick = () => { sh.remove(); myVidsSheet(); };
   sh.querySelector('.dvclean').onclick = () => ask('Effacer de cet appareil les vidéos de plus de 30 jours ? Elles ne sont pas dans le cloud : elles seront perdues.', async () => { const n = await vidClean(30); toast(n ? n + ' vidéo' + (n > 1 ? 's' : '') + ' effacée' + (n > 1 ? 's' : '') : 'Aucune vidéo de plus de 30 jours'); drawV(); drawU(); }, 'Effacer');
   const drawS = async () => {
@@ -9514,6 +9666,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [198, 'Audios : selon le compte, les anciens (plus de 3 mois) peuvent rester sur un seul appareil pour ne pas remplir le cloud, avec « Faire venir » pour les récupérer ailleurs. Rien ne quitte le cloud sans ton accord.'],
   [197, '« Me préparer » : sur le prochain set (onglet Sets), une page avec tes chants, les tonalités, ta partie, les audios à écouter à la suite et les répétitions. Coche ✓ les chants que tu connais, filtre par lead ou « À travailler ».'],
   [196, 'Caméra : l’image ne reste plus figée (après l’autorisation des capteurs pour le niveau, ou si la caméra est interrompue) : elle est relancée automatiquement. Grille et niveau plus légers.'],
   [195, 'Caméra : ⚙︎ Réglages (qualité 720p / 1080p, choix du micro, grille de cadrage, niveau de l’horizon), zoom et lampe. Télécommande : vumètre du son, batterie et place restante de la caméra avec alertes, zoom et lampe à distance, et « Tout filmer » pour lancer plusieurs caméras ensemble.'],

@@ -33,7 +33,8 @@ Deno.serve(async (req) => {
   const aws = new AwsClient({ accessKeyId: KEY, secretAccessKey: SEC, service: "s3", region: "auto" });
   const base = `https://${ACC}.r2.cloudflarestorage.com/${BUCKET}`;
 
-  if (op === "status") return json({ enabled: true });
+  // « full » : tous les audios de ce compte restent dans le cloud ; false : mode mixte (les anciens restent sur l'appareil)
+  if (op === "status") { const { data, error } = await sb.rpc("my_cloud_full"); return json({ enabled: true, ...(error ? {} : { full: !!data }) }); }
 
   // Corbeille : ce qui y est depuis plus de 20 jours est effacé pour de bon, fichiers audio compris.
   // (Déclenché de temps en temps par l'app ; ne touche qu'aux éléments expirés.)
@@ -80,6 +81,13 @@ Deno.serve(async (req) => {
   if (!/^[a-z0-9]{6,40}$/i.test(id)) return json({ error: "Identifiant invalide" }, 400);
   if (!/^[0-9a-f-]{36}$/.test(owner)) return json({ error: "Auteur invalide" }, 400);
   const url = `${base}/${owner}/${id}`;
+
+  // Taille du fichier dans le cloud (vérification avant de ne garder que la copie de l'appareil)
+  if (op === "size") {
+    if (owner !== user.id) return json({ error: "Seul l'auteur peut vérifier ce fichier" }, 403);
+    const r = await aws.fetch(url, { method: "HEAD" });
+    return json({ size: r.ok ? +(r.headers.get("content-length") || -1) : r.status === 404 ? 0 : -1 });
+  }
 
   if (op === "put" || op === "delete") {
     if (owner !== user.id) return json({ error: "Seul l'auteur peut modifier ce fichier" }, 403);
