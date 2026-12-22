@@ -512,8 +512,8 @@ $('#n-more').onclick = () => {
 };
 $('#n-play').onclick = () => playAll();
 // Écouter d'affilée tous les enregistrements de la note (boucle, vitesse)
-function playAll(startAt = 0) {
-  const recs = noteRecs().map(c => ({ id: c.dataset.id, t: c.dataset.title || 'Enregistrement', d: +c.dataset.d || 0 })); if (!recs.length) return;
+function playAll(startAt = 0, list) {
+  const recs = list || noteRecs().map(c => ({ id: c.dataset.id, t: c.dataset.title || 'Enregistrement', d: +c.dataset.d || 0 })); if (!recs.length) return;
   stopPlay();
   const a = new Audio(); a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = true;
   let i = startAt, loop = false, speed = +pref('playAllSpeed', '1');
@@ -528,7 +528,9 @@ function playAll(startAt = 0) {
   const tick = () => { const d = isFinite(a.duration) && a.duration || recs[i].d || 0; sh.querySelector('.wkfill').style.width = (d ? a.currentTime / d * 100 : 0) + '%'; sh.querySelector('.cur').textContent = fmt(a.currentTime || 0); sh.querySelector('.dur').textContent = d ? fmt(d) : ''; if (!a.paused && sh.isConnected) requestAnimationFrame(tick); };
   const load = async play => {
     a.pause(); draw();
-    if (!urls[recs[i].id]) await loadAudio(recs[i].id);
+    const k0 = i; if (!urls[recs[i].id]) await loadAudio(recs[i].id);
+    if (!urls[recs[i].id] && recs[i].o && navigator.onLine) { try { if (await fetchAudioFile(recs[i].id, recs[i].o)) await loadAudio(recs[i].id); } catch (e) {} }
+    if (k0 !== i || !sh.isConnected) return; // autre piste choisie, ou fenêtre fermée, pendant le chargement
     if (!urls[recs[i].id]) { toast('« ' + recs[i].t + ' » n\'est pas encore sur cet appareil.'); return; }
     a.src = urls[recs[i].id]; a.playbackRate = speed;
     if (play) a.play().then(() => { draw(); tick(); }).catch(() => {});
@@ -4046,6 +4048,7 @@ function saveAsTemplate(s) {
   setTimeout(() => inp.focus(), 60);
 }
 $('#grid').addEventListener('click', async e => {
+  const pp = e.target.closest('[data-prep]'); if (pp) { const st = sets.get(pp.dataset.prep); if (st) { haptic(); prepSheet(st); } return; }
   const pl = e.target.closest('[data-play]');
   if (pl) { const st = sets.get(pl.dataset.play); if (st) { await go('set', { id: st.id }); openStage(st, 0); } return; }
   const so = e.target.closest('[data-song]'); if (so) return go('song', { id: so.dataset.song });
@@ -4137,6 +4140,53 @@ function applySeason() {
   const on = pref('xmas', 'auto') !== 'off' && xmasTime();
   if (document.body.classList.contains('xmas') !== on) { document.body.classList.toggle('xmas', on); if (typeof syncBarColor === 'function') { barColor = ''; syncBarColor(); } }
 }
+// ---------- « Me préparer » : ma page pour le prochain set ----------
+// Chants, tonalités, qui dirige, ma partie, audios à travailler et répétitions, sur une seule page.
+// « Je le connais » est rangé dans mes notes perso du chant du set (visible par moi seul, synchronisé).
+const isReady = it => !!((pnoteOf(it.id) || {}).ready);
+const prepTxt = s => { const l = itemsOf(s.id), n = l.filter(isReady).length; return n ? ` <i>${n}/${l.length}</i>` : ''; };
+const itemAudios = it => { const seen = new Set(); return [...recsOf(it.id), ...(it.songId ? recsOf(it.songId) : []), officialOf(it.songId)].filter(r => r && !r.deleted && !seen.has(r.id) && seen.add(r.id)); };
+const leadsOf = it => clean(it.lead || '').split(/\s*(?:,|;|\/|&|\+| et )\s*/i).filter(Boolean);
+async function prepSheet(set) {
+  await rehLoadNotes();
+  const sh = sheet('<div class="prep"></div><button class="cancel">Fermer</button>'); sh.classList.add('prepsh');
+  const box = sh.querySelector('.prep'); let who = pref('prepWho', ''), todo = false;
+  const shown = () => itemsOf(set.id).filter(it => (!who || leadsOf(it).some(n => fold(n) === fold(who))) && (!todo || !isReady(it)));
+  const draw = () => {
+    const today = todayISO(), its = itemsOf(set.id), ok = its.filter(isReady).length, d = dParse(set.date);
+    const names = [...new Map(its.flatMap(leadsOf).map(n => [fold(n), n])).values()];
+    if (who && !names.some(n => fold(n) === fold(who))) who = '';
+    const days = d ? Math.round((d - dParse(today)) / 864e5) : null, when = days == null ? 'Date à fixer' : days < 0 ? 'Passé' : days === 0 ? 'Aujourd\'hui' : days === 1 ? 'Demain' : 'Dans ' + days + ' jours';
+    const ups = [...sets.values()].filter(x => inSpace(x) && !x.template && !x.deleted && (x.date || '9999') >= today && itemsOf(x.id).length).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+    const reh = rehUpcoming().filter(r => !set.date || !r.date || r.date <= set.date), list = shown(), aud = list.flatMap(itemAudios);
+    html(box, `<p>${esc(clean(set.name || '') || 'Set sans nom')}</p><small class="ppw"><b>${when}</b>${evLine(set) ? ' · ' + esc(evLine(set)) : ''}</small>`
+      + (ups.length > 1 ? `<select class="fld ppset" aria-label="Choisir le set">${(ups.includes(set) ? ups : [set, ...ups]).map(x => `<option value="${esc(x.id)}"${x === set ? ' selected' : ''}>${esc([dShort(x.date), clean(x.name || '') || 'Set sans nom'].filter(Boolean).join(' · '))}</option>`).join('')}</select>` : '')
+      + `<div class="ppbar"><span><i style="width:${its.length ? ok / its.length * 100 : 0}%"></i></span><b>${ok} / ${its.length} prêt${ok > 1 ? 's' : ''}</b></div>`
+      + `<div class="row2"><button type="button" class="ok pplay"${aud.length ? '' : ' disabled'}>▶ Tout écouter${aud.length ? ' (' + aud.length + ')' : ''}</button><button type="button" class="alt pprep">Répéter</button></div>`
+      + (reh.length ? `<h4>Répétitions avant</h4>${reh.slice(0, 3).map(r => { const me = r.team && myRsvp(r); return `<div class="pprh" data-rh="${esc(r.id)}"><span><b>${esc(rehDateTxt(r))}</b><small>${esc([/^https?:/.test(r.place || '') ? '' : r.place, rehLink(r)].filter(Boolean).join(' · '))}</small></span>${r.team && user ? `<span class="pprv">${Object.entries(RSVP).map(([k, [i, t]]) => `<button type="button" data-ans="${k}" class="${me && me.ans === k ? 'on' : ''}" aria-label="${t}" title="${t}">${i}</button>`).join('')}</span>` : ''}</div>`; }).join('')}` : '')
+      + `<h4>Chants</h4><div class="chips ppf"><button type="button" data-todo class="${todo ? 'on' : ''}">À travailler</button>${names.map(n => `<button type="button" data-who="${esc(n)}" class="${who && fold(who) === fold(n) ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`
+      + (list.map(it => {
+        const a = itemAudios(it), song = songs.get(it.songId), pn = [pnoteOf(it.id), song && pnoteOf(song.id)].map(x => x && clean(x.text || '')).filter(Boolean), mine = [...pn, myPartsText(it) || (song ? myPartsText(song) : '')].filter(Boolean).join(' · ');
+        return `<div class="ppit${isReady(it) ? ' ok' : ''}" data-pit="${esc(it.id)}"><button type="button" class="ppok" aria-pressed="${isReady(it)}" aria-label="Je le connais" title="Je le connais">✓</button><button type="button" class="ppgo"><b>${its.indexOf(it) + 1}. ${esc(itemTitle(it))}</b><small>${esc([it.lead && 'Lead : ' + clean(it.lead), clean(it.note || '')].filter(Boolean).join(' · '))}</small>${mine ? `<small class="ppm">Ma partie : ${esc(mine)}</small>` : ''}</button>${itemKey(it) ? `<em>${esc(keyLabel(itemKey(it)))}</em>` : ''}${a.length ? `<button type="button" class="ppa" aria-label="Écouter">▶${a.length > 1 ? '<i>' + a.length + '</i>' : ''}</button>` : ''}</div>`;
+      }).join('') || `<small class="ppe">${todo ? 'Tout est prêt 🎉' : 'Aucun chant.'}</small>`));
+  };
+  const listen = l => { const r = l.flatMap(it => itemAudios(it).map(x => ({ id: x.id, t: itemTitle(it) + (clean(x.title || '') ? ' – ' + clean(x.title) : ''), d: x.d || 0, o: x.owner || x.uid || (user && user.id) }))); const seen = new Set(); const u = r.filter(x => !seen.has(x.id) && seen.add(x.id)); if (u.length) playAll(0, u); };
+  sh.addEventListener('change', e => { if (e.target.classList.contains('ppset')) { const s = sets.get(e.target.value); if (s) { set = s; draw(); } } });
+  sh.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b || b.classList.contains('cancel')) return;
+    const row = b.closest('[data-pit]'), it = row && items.get(row.dataset.pit);
+    if (b.dataset.ans) { const r = pnotes.get(b.closest('[data-rh]').dataset.rh); if (r) { setRsvp(r, b.dataset.ans); draw(); } }
+    else if (b.dataset.who) { who = who && fold(who) === fold(b.dataset.who) ? '' : b.dataset.who; setPref('prepWho', who); draw(); }
+    else if ('todo' in b.dataset) { todo = !todo; draw(); }
+    else if (b.classList.contains('pplay')) listen(shown());
+    else if (b.classList.contains('pprep')) { sh.remove(); await go('set', { id: set.id }); rehearsal(set); }
+    else if (it && b.classList.contains('ppok')) { if (!user) { toast('Connecte-toi (☁️) pour garder ta progression.'); return; } setMyPnote(it, { ready: !isReady(it) }); haptic(); draw(); if (curView() === 'list') renderTab(); }
+    else if (it && b.classList.contains('ppa')) listen([it]);
+    else if (it && b.classList.contains('ppgo')) { sh.remove(); await go('set', { id: set.id }); go('item', { id: set.id, item: it.id }); }
+  });
+  sh.__rh = () => { if (sets.get(set.id) && !set.deleted) draw(); };
+  draw();
+}
 function verseCard(q) {
   if (q || !window.SEASONS || pref('verse', '1') !== '1' || pref('verseHide', '') === todayISO()) return '';
   const k = SEASONS.seasonOf(new Date()), [txt, ref] = SEASONS.verseOf(new Date(), k), [nm, ic] = SEASONS.NAMES[k];
@@ -4167,7 +4217,7 @@ function renderSets() {
     return `<div class="hero" data-set="${esc(s.id)}" role="button" tabindex="0"><div class="hl"><span>${when}</span>${d ? `<em>${esc([d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), s.time && s.time.replace(':', 'h'), s.place].filter(Boolean).join(' · '))}</em>` : ''}</div>`
       + `<h2>${esc(clean(s.name || '') || 'Set sans nom')}</h2>`
       + `<ol>${its.slice(0, 4).map(it => `<li><span>${esc(itemTitle(it))}</span>${itemKey(it) ? `<b>${esc(keyLabel(itemKey(it)))}</b>` : ''}</li>`).join('')}${its.length > 4 ? `<li class="more">+ ${its.length - 4} autre${its.length > 5 ? 's' : ''}</li>` : ''}${its.length ? '' : '<li class="more">Aucun chant pour l\'instant</li>'}</ol>`
-      + (its.length ? `<button class="hplay" data-play="${esc(s.id)}" type="button"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Mode scène</button>` : '') + '</div>';
+      + (its.length ? `<button class="hplay" data-play="${esc(s.id)}" type="button"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Mode scène</button>` : '') + (its.length ? `<button class="hprep" data-prep="${esc(s.id)}" type="button">Me préparer${prepTxt(s)}</button>` : '') + '</div>';
   };
   const first = !q && up[0];
   html($('#grid'), verseCard(q) + (first ? hero(first) : '') + (up.length > (first ? 1 : 0) ? '<h4>À venir</h4>' + up.slice(first ? 1 : 0).map(s => card(s)).join('') : '') + (past.length ? '<h4>Passés</h4>' + past.map(s => card(s, true)).join('') : '')
@@ -9464,6 +9514,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [197, '« Me préparer » : sur le prochain set (onglet Sets), une page avec tes chants, les tonalités, ta partie, les audios à écouter à la suite et les répétitions. Coche ✓ les chants que tu connais, filtre par lead ou « À travailler ».'],
   [196, 'Caméra : l’image ne reste plus figée (après l’autorisation des capteurs pour le niveau, ou si la caméra est interrompue) : elle est relancée automatiquement. Grille et niveau plus légers.'],
   [195, 'Caméra : ⚙︎ Réglages (qualité 720p / 1080p, choix du micro, grille de cadrage, niveau de l’horizon), zoom et lampe. Télécommande : vumètre du son, batterie et place restante de la caméra avec alertes, zoom et lampe à distance, et « Tout filmer » pour lancer plusieurs caméras ensemble.'],
   [194, 'Caméra : bouton ▭ pour filmer en paysage (16:9), même avec la rotation de l’écran verrouillée ; ↻ si l’image est à l’envers. Aussi depuis la télécommande. La vignette réduite se déplace en la faisant glisser de n’importe où, et garde sa place.'],
