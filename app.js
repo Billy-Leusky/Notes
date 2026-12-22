@@ -2621,6 +2621,25 @@ async function adminSheet() {
       + `<small>Équipes (${d.teams.length})</small><div class="admlist">${d.teams.map(t => `<button class="admrow" data-team="${esc(t.id)}"><span><b>${esc(t.name)}</b><em>${t.members} membre${t.members > 1 ? 's' : ''} · ${t.songs} chants · ${t.sets} sets · code ${esc(t.code)}${t.admins ? '' : ' · ⚠ aucun responsable'}</em></span><i>›</i></button>`).join('') || '<p class="empty-st">Aucune équipe.</p>'}</div>`
       + `<small>Comptes (${d.users.length})</small><div class="admlist">${d.users.map(u => `<div class="admrow acc"><span><b>${esc(u.email || '(sans e-mail)')}${u.id === user.id ? ' (toi)' : ''}${u.admin ? ' · administrateur' : ''}</b><em>Inscrit ${dAgo(u.created)} · dernière connexion ${dAgo(u.last)} · ${u.docs} document${u.docs > 1 ? 's' : ''}${u.teams.length ? ' · ' + u.teams.map(t => esc(t.name) + (t.role === 'admin' ? ' (resp.)' : '')).join(', ') : ''}</em></span>${u.id === user.id || u.admin ? '' : `<button class="admdel" data-del="${esc(u.id)}" data-mail="${esc(u.email || '')}">Supprimer</button>`}</div>`).join('')}</div>`);
   };
+  // Messages reçus et sauvegardes
+  const loadMore = async () => {
+    const d1 = document.createElement('div'); box.prepend(d1);
+    const [f, b] = await Promise.all([sb.rpc('admin_feedback'), sb.functions.invoke('backup', { body: { op: 'list' } })]).catch(() => [{}, {}]);
+    const fl = Array.isArray(f.data) ? f.data : [], bl = (b.data && b.data.list) || null, last = bl && bl[0], late = !last || Date.now() - new Date(last.at) > 2 * DAY;
+    html(d1, `<small>Messages reçus (${fl.filter(x => !x.done).length} à lire)</small><div class="admlist">${fl.map(x => `<div class="admrow fbrow${x.done ? ' done' : ''}"><span><b>${x.kind === 'bug' ? '🐞' : '💡'} ${esc(x.msg)}</b><em>${esc([x.email, new Date(x.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), x.info].filter(Boolean).join(' · '))}</em></span><button type="button" data-fbd="${x.id}" data-v="${x.done ? '' : '1'}">${x.done ? 'Rouvrir' : 'Fait'}</button></div>`).join('') || '<p class="empty-st">Aucun message.</p>'}</div>
+      <small>Sauvegarde automatique</small><div class="admspace"><span>${bl ? (late ? '⚠️ ' : '✓ ') + (last ? 'Dernière : <b>' + dAgo(last.at) + '</b> (' + mo(last.size) + ') · ' + bl.length + ' gardée' + (bl.length > 1 ? 's' : '') : 'Aucune sauvegarde') : 'Indisponible pour l\'instant'}</span></div><div class="row2"><button type="button" class="alt" data-bk="run">Sauvegarder maintenant</button><button type="button" class="alt" data-bk="get"${last ? ` data-name="${esc(last.name)}"` : ' disabled'}>Télécharger</button></div>`);
+    d1.onclick = async e => {
+      const fd = e.target.closest('[data-fbd]'), bk = e.target.closest('[data-bk]');
+      if (fd) { fd.disabled = true; const { error } = await sb.from('feedback').update({ done: !!fd.dataset.v }).eq('id', +fd.dataset.fbd); if (error) toast('Erreur : ' + errText(error)); d1.remove(); loadMore(); }
+      if (bk) {
+        bk.disabled = true; const run = bk.dataset.bk === 'run'; if (run) bk.textContent = 'En cours…';
+        const { data, error } = await sb.functions.invoke('backup', { body: run ? { op: 'run' } : { op: 'get', name: bk.dataset.name } });
+        if (error || !data || data.error) toast('Sauvegarde impossible : ' + ((data && data.error) || errText(error)));
+        else if (run) toast('Sauvegarde faite et vérifiée : ' + data.count.docs + ' éléments'); else { const a = document.createElement('a'); a.href = data.url; a.download = bk.dataset.name.split('/').pop(); document.body.append(a); a.click(); a.remove(); }
+        if (run) { d1.remove(); loadMore(); } else bk.disabled = false;
+      }
+    };
+  };
   box.addEventListener('click', e => {
     const tb = e.target.closest('[data-team]');
     if (tb) { if (teamOf(tb.dataset.team)) { sh.remove(); manageTeam(tb.dataset.team); } else { toast('Équipe pas encore chargée : réessaie dans un instant.'); loadTeams(true); } return; }
@@ -2635,7 +2654,7 @@ async function adminSheet() {
       }, 'Supprimer définitivement');
     }, 'Continuer');
   });
-  load().then(loadErrors);
+  load().then(() => { loadMore(); return loadErrors(); });
 }
 function cloudSheet() {
   const s = document.createElement('div'); s.className = 'sheet';
@@ -2652,7 +2671,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
-    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="stage"><b>Mode scène</b><small>Composer mon écran : paroles, tonalité, structure, boutons…</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basses 4/5/6 cordes, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="vids"><b>Mes vidéos</b><small>Toutes les vidéos gardées sur cet appareil</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
+    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="stage"><b>Mode scène</b><small>Composer mon écran : paroles, tonalité, structure, boutons…</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basses 4/5/6 cordes, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="vids"><b>Mes vidéos</b><small>Toutes les vidéos gardées sur cet appareil</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="role"><b>Mon rôle</b><small>Musicien, directeur musical, choriste, lead</small><i>›</i></button><button type="button" data-nav="feedback"><b>Signaler ou proposer</b><small>Un problème, une idée</small><i>›</i></button><button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
   // Épuré : la notation et les rubriques d'abord ; icône, enregistrement, raccourci et micro dans « Plus de réglages »
   { const top = s.firstChild, nav = top.querySelector(':scope > .setnav'), nseg = top.querySelector('[data-n]').parentNode, nlab = nseg.previousElementSibling;
     const det = document.createElement('details'); det.className = 'setmore';
@@ -2688,7 +2707,7 @@ function cloudSheet() {
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
-    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, tuner: tunerSheet, notif: notifSheet, stage: stageLayoutSheet, vids: myVidsSheet })[b.dataset.nav](); return; }
+    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, role: roleSheet, feedback: feedbackSheet, tuner: tunerSheet, notif: notifSheet, stage: stageLayoutSheet, vids: myVidsSheet })[b.dataset.nav](); return; }
     if (b.classList.contains('forgot')) { forgotPassword(s.querySelector('.em').value.trim()); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
@@ -3081,13 +3100,33 @@ function teamForm(mode, code) {
       : await sb.rpc('join_team', { p_code: clean(sh.querySelector('.tc').value), p_member_name: name });
     if (error) { toast(/code_invalide/.test(error.message) ? 'Code inconnu : vérifie-le auprès du responsable.' : 'Erreur : ' + error.message); return; }
     sh.remove();
-    await loadTeams(true);
+    await loadTeams(true); roleTags(myRoles(), myRoles().includes('musicien') ? pref('instr', '').split(',').filter(Boolean) : []).catch(() => {});
     space = data.id; setPref('space', space); nav = []; render();
     toast(mode === 'create' ? 'Équipe « ' + data.name + ' » créée. Invite les membres depuis « Gérer l\'équipe ».' : 'Bienvenue dans « ' + data.name + ' » !');
     if (mode === 'create' && [...songs.values(), ...sets.values()].some(o => !o.team)) manageTeam(data.id, true);
   };
 }
 function inviteLink(t) { return location.origin + location.pathname + '#join=' + t.code; }
+// Invitation avec QR code (dessiné sur l'appareil, rien n'est envoyé ailleurs)
+let qrLibP = null;
+const qrLib = () => window.qrcode ? Promise.resolve(window.qrcode) : qrLibP || (qrLibP = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/qrcode.js?v=1'; s.onload = () => res(window.qrcode); s.onerror = () => { qrLibP = null; rej(new Error('qr')); }; document.head.append(s); }));
+async function qrSvg(txt) {
+  const q = (await qrLib())(0, 'M'); q.addData(txt); q.make();
+  const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`;
+  return `<svg viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code d'invitation"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+async function inviteShare(t) {
+  const text = `Rejoins l'équipe « ${t.name} » dans Sets & Notes : ouvre ce lien (ou entre le code ${t.code} dans « Rejoindre une équipe »).`;
+  try { if (navigator.share) { await navigator.share({ title: t.name, text, url: inviteLink(t) }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text + ' ' + inviteLink(t)); toast('Invitation copiée : colle-la dans un message.'); } catch (er) { toast('Code d\'invitation : ' + t.code); }
+}
+function inviteSheet(id) {
+  const t = teamOf(id); if (!t) return;
+  const sh = sheet(`<p>Inviter dans « ${esc(t.name)} »</p><div class="qrbox"><em>…</em></div><div class="code">${esc(t.code)}</div><small class="calsum">Fais scanner ce QR code avec l'appareil photo, ou donne le code.<br>App déjà installée ? « Mon espace » › « Rejoindre une équipe avec un code ».</small><button type="button" class="ok qrsh">Envoyer le lien</button><button class="cancel">Fermer</button>`);
+  sh.classList.add('qrsheet');
+  qrSvg(inviteLink(t)).then(v => { sh.querySelector('.qrbox').innerHTML = v; }).catch(() => { sh.querySelector('.qrbox').remove(); });
+  sh.querySelector('.qrsh').onclick = () => inviteShare(t);
+}
 function manageTeam(id, offerTransfer) {
   const t = teamOf(id); if (!t) return;
   const admin = t.role === 'admin';
@@ -3095,7 +3134,7 @@ function manageTeam(id, offerTransfer) {
   const sh = sheet(`<p></p>
     ${admin ? '<small>Nom de l\'équipe</small><input class="fld tn" autocomplete="off">' : ''}
     <small>Invitation : donne ce code ou partage le lien</small><div class="code"></div>
-    <div class="row2"><button class="alt share">Partager l'invitation</button>${admin ? '<button class="alt renew">Nouveau code</button>' : ''}</div>
+    <div class="row2"><button class="alt share">QR code et lien</button>${admin ? '<button class="alt renew">Nouveau code</button>' : ''}</div>
     <small>Membres (${ms.length})</small><div class="members"></div>
     ${t.sup ? '<small class="supnote">Tu gères cette équipe en tant qu\'administrateur de l\'app (tu n\'en es pas membre).</small>' : `<small>Mon prénom dans l'équipe</small><input class="fld yn" autocomplete="given-name">
     ${admin ? '<button class="alt tr">Transférer mes chants et sets perso dans l\'équipe</button>' : ''}
@@ -3118,9 +3157,7 @@ function manageTeam(id, offerTransfer) {
   sh.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.classList.contains('share')) {
-      const text = `Rejoins l'équipe « ${t.name} » sur l'app Sets : ouvre ce lien (ou entre le code ${t.code} dans « Rejoindre une équipe »).`;
-      if (navigator.share) navigator.share({ title: 'Invitation', text, url: inviteLink(t) }).catch(() => {});
-      else { try { await navigator.clipboard.writeText(text + ' ' + inviteLink(t)); toast('Invitation copiée'); } catch (er) { toast(inviteLink(t)); } }
+      inviteSheet(id);
     } else if (b.classList.contains('renew')) {
       const { data, error } = await sb.rpc('renew_team_code', { p_team: id });
       if (error) toast('Erreur : ' + error.message); else { sh.querySelector('.code').textContent = data; await loadTeams(); toast('Nouveau code : l\'ancien ne marche plus.'); }
@@ -3577,9 +3614,7 @@ $('#grid').addEventListener('click', async e => {
   if (tab !== 'members') return;
   const t = teamOf(space); if (!t) return;
   if (e.target.closest('.memshare')) {
-    const txt = 'Rejoins l\'équipe « ' + t.name + ' » dans Sets & Notes : ' + inviteLink(t) + ' (code ' + t.code + ')';
-    try { if (navigator.share) { await navigator.share({ title: t.name, text: txt }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
-    try { await navigator.clipboard.writeText(txt); toast('Invitation copiée : colle-la dans un message.'); } catch (er) { toast('Code d\'invitation : ' + t.code); }
+    inviteSheet(space);
     return;
   }
   if (e.target.closest('.memmanage')) { manageTeam(space); return; }
@@ -4222,6 +4257,11 @@ function saveAsTemplate(s) {
   setTimeout(() => inp.focus(), 60);
 }
 $('#grid').addEventListener('click', async e => {
+  const rl = e.target.closest('[data-rl]'); if (rl) { const st = sets.get(rl.dataset.of); if (st) { haptic(); roleLineTap(st, rl.dataset.rl); } return; }
+  if (e.target.closest('[data-demo]')) { demoCreate(); return; }
+  if (e.target.closest('[data-demox]')) { ask('Retirer le set d\'exemple et ses chants ?', () => { demoRemove(); }, 'Retirer'); return; }
+  if (e.target.closest('[data-roleask]')) { roleSheet(); return; }
+  if (e.target.closest('[data-rolex]')) { setPref('roleAsk', 'non'); renderTab(); return; }
   const pp = e.target.closest('[data-prep]'); if (pp) { const st = sets.get(pp.dataset.prep); if (st) { haptic(); prepSheet(st); } return; }
   const pl = e.target.closest('[data-play]');
   if (pl) { const st = sets.get(pl.dataset.play); if (st) { await go('set', { id: st.id }); openStage(st, 0); } return; }
@@ -4314,6 +4354,100 @@ function applySeason() {
   const on = pref('xmas', 'auto') !== 'off' && xmasTime();
   if (document.body.classList.contains('xmas') !== on) { document.body.classList.toggle('xmas', on); if (typeof syncBarColor === 'function') { barColor = ''; syncBarColor(); } }
 }
+// ---------- Mon rôle : l'accueil s'adapte ----------
+// Un ou plusieurs rôles, gardés sur l'appareil et dans un petit document perso (« role-<moi> »)
+// pour les retrouver partout. Dans les équipes, ils s'ajoutent à mes pastilles (onglet Membres).
+const MYROLES = [['musicien', '🎸', 'Musicien', 'Tonalités, structures, ta partie, audios à travailler'], ['dm', '🎼', 'Directeur musical', 'Ce qui manque au set, ordre, répétitions, mode scène'], ['choriste', '🎶', 'Choriste', 'Voix guides, qui dirige chaque chant, paroles'], ['lead', '🎤', 'Lead', 'Les chants que tu diriges, tes tonalités, mode scène']];
+const ROLE_TAG = { dm: 'Direction musicale', choriste: 'Choriste', lead: 'Lead' };
+const INSTRS = ['Piano', 'Clavier', 'Guitare', 'Guitare électrique', 'Basse', 'Batterie', 'Percussions', 'Violon', 'Saxophone', 'Trompette'];
+const roleDoc = () => user ? pnotes.get('role-' + user.id) : null;
+const myRoles = () => { const d = roleDoc(), v = d && d.roles != null ? d.roles : pref('roles', ''); return String(v).split(',').filter(x => MYROLES.some(r => r[0] === x)); };
+function setMyRoles(list) {
+  const v = list.join(','); setPref('roles', v); setPref('roleAsk', 'non');
+  if (!user) return;
+  const id = 'role-' + user.id; let o = pnotes.get(id);
+  if (!o) { o = { id, type: 'role', parentId: null, team: null, _ts: {}, ver: 0, seq: 0 }; pnotes.set(id, o); }
+  if (o.roles !== v) { sysEdit('pnote', o, { roles: v }); pushSoon(200); }
+}
+// Rôle choisi avant de se connecter : on le range dans le compte à la première occasion
+function roleLink() { if (user && !roleDoc() && pref('roles', '')) setMyRoles(pref('roles', '').split(',')); }
+// Mes pastilles dans mes équipes : on ajoute les rôles choisis et on retire ceux enlevés ; le reste est gardé
+async function roleTags(list, instr, before = []) {
+  setPref('instr', (instr || []).join(',')); // repris en rejoignant une équipe
+  if (!user || !sb) return;
+  for (const m of members.filter(x => x.user_id === user.id)) {
+    const old = m.tags || [], low = new Set(old.map(x => x.toLowerCase()));
+    const drop = before.filter(r => !list.includes(r) && ROLE_TAG[r]).map(r => ROLE_TAG[r].toLowerCase());
+    const add = [...list.map(r => ROLE_TAG[r]).filter(Boolean), ...(instr || [])].filter(x => !low.has(x.toLowerCase()));
+    const tags = [...old.filter(x => !drop.includes(x.toLowerCase())), ...add].slice(0, 12);
+    if (tags.join('|') === old.join('|')) continue;
+    const { error } = await sb.rpc('set_member_tags', { p_team: m.team_id, p_user: user.id, p_tags: tags });
+    if (!error) m.tags = tags;
+  }
+  setPref('teams', JSON.stringify({ teams, members }));
+}
+const roleChips = (sel, ins) => MYROLES.map(([k, i, n, t]) => `<button type="button" class="rolec${sel.has(k) ? ' on' : ''}" data-myrole="${k}" aria-pressed="${sel.has(k)}"><i>${i}</i><span><b>${n}</b><small>${t}</small></span></button>`).join('')
+  + (sel.has('musicien') ? `<small>Ton instrument (facultatif)</small><div class="chips">${INSTRS.map(x => `<button type="button" class="chip${ins.has(x) ? ' on' : ''}" data-instr="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '');
+function rolePick(box, sel, ins, onChange) {
+  const draw = () => html(box, roleChips(sel, ins)); draw();
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-myrole],[data-instr]'); if (!b) return;
+    const [s, k] = b.dataset.myrole ? [sel, b.dataset.myrole] : [ins, b.dataset.instr]; s.has(k) ? s.delete(k) : s.add(k); haptic(); draw(); if (onChange) onChange();
+  });
+}
+const myInstr = () => new Set([...pref('instr', '').split(','), ...members.filter(x => user && x.user_id === user.id).flatMap(m => m.tags || [])].filter(t => INSTRS.includes(t)));
+function roleSheet() {
+  const before = myRoles(), sel = new Set(before), ins = myInstr();
+  const sh = sheet('<p>Ton rôle</p><small class="calsum">Choisis un ou plusieurs rôles : l\'accueil et « Me préparer » s\'adaptent. Tu peux en changer quand tu veux.</small><div class="rolebox"></div><button class="ok rolego">Enregistrer</button><button class="cancel">Annuler</button>');
+  rolePick(sh.querySelector('.rolebox'), sel, ins);
+  sh.querySelector('.rolego').onclick = () => { const l = MYROLES.map(r => r[0]).filter(k => sel.has(k)); setMyRoles(l); roleTags(l, [...ins], before).then(() => { if (tab === 'members') renderTab(); }).catch(() => {}); sh.remove(); renderTab(); toast(l.length ? 'Accueil adapté à ton rôle' : 'Accueil standard'); };
+}
+const roleAskCard = () => myRoles().length || pref('roleAsk', '') === 'non' || !(songs.size || sets.size || space) ? '' : '<div class="roleask"><span><b>Quel est ton rôle ?</b><small>Musicien, directeur musical, choriste, lead : l\'accueil s\'adapte.</small></span><button type="button" class="ok" data-roleask>Choisir</button><button type="button" class="rax" data-rolex aria-label="Ne plus demander">✕</button></div>';
+const myNames = () => [...new Set([pref('myname', ''), ...members.filter(m => user && m.user_id === user.id).map(m => m.name || '')].map(x => fold(clean(x))).filter(Boolean))];
+const myLeadItems = s => { const n = myNames(); return itemsOf(s.id).filter(it => leadsOf(it).some(x => n.includes(fold(x)))); };
+const voiceAudios = it => itemAudios(it).filter(r => r.voice);
+// Lignes ajoutées sur le prochain set, selon le rôle
+function roleLines(s) {
+  const R = myRoles(), its = itemsOf(s.id), out = []; if (!R.length || !its.length) return '';
+  const row = (k, i, t, ok) => out.push(`<button type="button" class="hrole${ok ? ' ok' : ''}" data-rl="${k}" data-of="${esc(s.id)}"><i>${i}</i><span>${t}</span><em>›</em></button>`), pl = (n, w) => n + ' ' + w + (n > 1 ? 's' : '');
+  if (R.includes('dm')) {
+    const k = its.filter(it => !itemKey(it)).length, l = its.filter(it => !clean(it.lead || '')).length, st = its.filter(it => !(itemSt(it) || []).length).length;
+    const m = [k && k + ' sans tonalité', l && l + ' sans lead', st && st + ' sans structure'].filter(Boolean);
+    row('dm', '🎼', m.length ? 'À compléter : ' + m.join(' · ') : 'Tonalités, leads et structures : tout est rempli', !m.length);
+  }
+  if (R.includes('lead')) { const m = myLeadItems(s); row('lead', '🎤', m.length ? 'Tu diriges ' + pl(m.length, 'chant') + ' : ' + esc(m.map(itemTitle).join(', ')) : 'Aucun chant à ton nom pour l\'instant'); }
+  if (R.includes('choriste')) { const n = its.reduce((x, it) => x + voiceAudios(it).length, 0); row('choriste', '🎶', n ? 'Écouter ' + (n > 1 ? 'les ' + n + ' voix guides' : 'la voix guide') : 'Aucune voix guide pour ce set'); }
+  if (R.includes('musicien')) { const n = its.filter(it => !isReady(it)).length; row('musicien', '🎸', n ? pl(n, 'chant') + ' à travailler' : 'Tu connais tous les chants', !n); }
+  return '<div class="hroles">' + out.join('') + '</div>';
+}
+// Ce qui manque au set, chant par chant (directeur musical)
+function missSheet(s) {
+  const l = itemsOf(s.id).map((it, i) => ({ it, i, m: [!itemKey(it) && 'tonalité', !clean(it.lead || '') && 'lead', !(itemSt(it) || []).length && 'structure', !itemAudios(it).length && 'audio'].filter(Boolean) })).filter(x => x.m.length);
+  const sh = sheet(`<p>À compléter</p><small class="calsum">${l.length ? esc(clean(s.name || '') || 'Set sans nom') + ' · touche un chant pour l\'ouvrir' : 'Rien ne manque 👍'}</small><div class="prepsh">${l.map(x => `<div class="ppit" data-ms="${esc(x.it.id)}"><button type="button" class="ppgo"><b>${x.i + 1}. ${esc(itemTitle(x.it))}</b><small>Manque : ${x.m.join(', ')}</small></button></div>`).join('')}</div><button class="cancel">Fermer</button>`);
+  sh.addEventListener('click', async e => { const b = e.target.closest('[data-ms]'); if (!b) return; sh.remove(); await go('set', { id: s.id }); go('item', { id: s.id, item: b.dataset.ms }); });
+}
+function roleLineTap(s, k) {
+  if (k === 'dm') return missSheet(s);
+  if (k === 'lead') { const n = myLeadItems(s).flatMap(leadsOf).find(x => myNames().includes(fold(x))); setPref('prepWho', n || ''); return prepSheet(s); }
+  if (k === 'choriste') { const seen = new Set(), l = itemsOf(s.id).flatMap(it => voiceAudios(it).map(r => ({ id: r.id, t: itemTitle(it) + ' – ' + r.voice, d: r.d || 0, o: r.owner || r.uid || (user && user.id) }))).filter(x => !seen.has(x.id) && seen.add(x.id)); if (l.length) return playAll(0, l); toast('Une voix guide s\'enregistre depuis un chant : choisis Soprano, Alto, Ténor… avant d\'enregistrer.'); return; }
+  setPref('prepWho', ''); prepSheet(s);
+}
+// ---------- Set d'exemple (chants du domaine public), pour découvrir l'app ----------
+function demoCreate() {
+  if ([...sets.values()].some(x => x.demo && !x.deleted)) return;
+  const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7)); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  const L = [['Amazing Grace', 'John Newton', 'G', '72', '3/4', 'I C1 C2 C3 Fin', 'Lead 1', '{c: Couplet 1}\nA[G]mazing grace, how [C]sweet the [G]sound\nThat saved a wretch like [D]me\nI [G]once was lost, but [C]now am [G]found\nWas blind but [D]now I [G]see'],
+    ['À toi la gloire', 'Edmond Budry', 'D', '100', '4/4', 'I C1 R C2 R', 'Lead 2', ''], ['Douce nuit', 'Franz Gruber', 'C', '66', '3/4', 'I C1 C2 C3', 'Lead 1', '']];
+  const set = create('set', { name: 'Set d\'exemple', date: d.toISOString().slice(0, 10), time: '10:00', place: 'Église', notes: 'Un exemple pour découvrir : modifie-le ou retire-le quand tu veux.', demo: 1 });
+  L.forEach(([title, artist, key, bpm, sig, st, lead, cp], pos) => { const s = create('song', { title, artist, key, bpm, sig, dur: 0, style: '', struct: parseSt(st), links: '', notes: '', demo: 1, ...(cp ? { chordpro: cp } : {}) }); create('item', { setId: set.id, songId: s.id, title, key: null, struct: null, lead, note: pos ? '' : 'Commencer doucement', pos }); });
+  space = ''; setPref('space', ''); tab = 'sets'; setPref('tab', tab); nav = []; render(); toast('Set d\'exemple créé');
+}
+function demoRemove() {
+  const used = id => [...items.values()].some(i => i.songId === id && !(sets.get(i.setId) || {}).demo);
+  for (const x of [...sets.values()].filter(x => x.demo)) { for (const it of itemsOf(x.id)) remove('item', it); remove('set', x); }
+  for (const g of [...songs.values()].filter(x => x.demo && !used(x.id) && !recsOf(x.id).length)) remove('song', g); // gardé s'il sert ailleurs
+  render(); toast('Exemple retiré');
+}
 // ---------- « Me préparer » : ma page pour le prochain set ----------
 // Chants, tonalités, qui dirige, ma partie, audios à travailler et répétitions, sur une seule page.
 // « Je le connais » est rangé dans mes notes perso du chant du set (visible par moi seul, synchronisé).
@@ -4388,14 +4522,15 @@ function renderSets() {
     const d = dParse(s.date), its = itemsOf(s.id);
     const days = d ? Math.round((dParse(s.date) - dParse(today)) / 864e5) : null;
     const when = days == null ? 'Prochain set' : days === 0 ? 'Aujourd\'hui' : days === 1 ? 'Demain' : 'Dans ' + days + ' jours';
-    return `<div class="hero" data-set="${esc(s.id)}" role="button" tabindex="0"><div class="hl"><span>${when}</span>${d ? `<em>${esc([d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), s.time && s.time.replace(':', 'h'), s.place].filter(Boolean).join(' · '))}</em>` : ''}</div>`
+    const R = myRoles(), mine = R.includes('lead') ? myLeadItems(s) : [], prep1 = R.length && !R.includes('dm') && !R.includes('lead');
+    return `<div class="hero${prep1 ? ' prep1' : ''}" data-set="${esc(s.id)}" role="button" tabindex="0"><div class="hl"><span>${when}</span>${d ? `<em>${esc([d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), s.time && s.time.replace(':', 'h'), s.place].filter(Boolean).join(' · '))}</em>` : ''}</div>`
       + `<h2>${esc(clean(s.name || '') || 'Set sans nom')}</h2>`
-      + `<ol>${its.slice(0, 4).map(it => `<li><span>${esc(itemTitle(it))}</span>${itemKey(it) ? `<b>${esc(keyLabel(itemKey(it)))}</b>` : ''}</li>`).join('')}${its.length > 4 ? `<li class="more">+ ${its.length - 4} autre${its.length > 5 ? 's' : ''}</li>` : ''}${its.length ? '' : '<li class="more">Aucun chant pour l\'instant</li>'}</ol>`
-      + (its.length ? `<button class="hplay" data-play="${esc(s.id)}" type="button"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Mode scène</button>` : '') + (its.length ? `<button class="hprep" data-prep="${esc(s.id)}" type="button">Me préparer${prepTxt(s)}</button>` : '') + '</div>';
+      + `<ol>${its.slice(0, 4).map(it => `<li${mine.includes(it) ? ' class="mine"' : ''}><span>${esc(itemTitle(it))}${(R.includes('choriste') || R.includes('dm')) && clean(it.lead || '') ? ` <small>${esc(clean(it.lead))}</small>` : ''}</span>${itemKey(it) ? `<b>${esc(keyLabel(itemKey(it)))}</b>` : ''}</li>`).join('')}${its.length > 4 ? `<li class="more">+ ${its.length - 4} autre${its.length > 5 ? 's' : ''}</li>` : ''}${its.length ? '' : '<li class="more">Aucun chant pour l\'instant</li>'}</ol>` + roleLines(s)
+      + (its.length ? `<button class="hplay" data-play="${esc(s.id)}" type="button"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Mode scène</button>` : '') + (its.length ? `<button class="hprep" data-prep="${esc(s.id)}" type="button">Me préparer${prepTxt(s)}</button>` : '') + (s.demo ? '<button type="button" class="hdemo" data-demox>Retirer l\'exemple</button>' : '') + '</div>';
   };
   const first = !q && up[0];
-  html($('#grid'), verseCard(q) + (first ? hero(first) : '') + (up.length > (first ? 1 : 0) ? '<h4>À venir</h4>' + up.slice(first ? 1 : 0).map(s => card(s)).join('') : '') + (past.length ? '<h4>Passés</h4>' + past.map(s => card(s, true)).join('') : '')
-    || emptyHTML(q ? 'search' : 'sets', q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun set.<br>Touchez + pour préparer le premier.' : 'Aucun set dans l\'équipe pour l\'instant.'));
+  html($('#grid'), (q ? '' : roleAskCard()) + verseCard(q) + ((first ? hero(first) : '') + (up.length > (first ? 1 : 0) ? '<h4>À venir</h4>' + up.slice(first ? 1 : 0).map(s => card(s)).join('') : '') + (past.length ? '<h4>Passés</h4>' + past.map(s => card(s, true)).join('') : '')
+    || emptyHTML(q ? 'search' : 'sets', q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun set.<br>Touchez + pour préparer le premier.' : 'Aucun set dans l\'équipe pour l\'instant.') + (!q && !space ? '<button type="button" class="alt demobtn" data-demo>Créer un set d\'exemple</button>' : '')));
 }
 
 // ---------- Enregistrements d'une fiche (chant ou chant d'un set) ----------
@@ -9694,6 +9829,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [200, 'Choisis ton rôle (musicien, directeur musical, choriste, lead) : le prochain set s\'adapte. Invitation d\'équipe par QR code, set d\'exemple pour découvrir, et « Signaler ou proposer » dans les Réglages. La base est maintenant sauvegardée chaque nuit.'],
   [199, 'Audios : chaque compte a une place limitée dans le cloud (200 Mo). Quand elle est pleine, les nouveaux audios restent sur l\'appareil et repartent dans le cloud dès qu\'il y a de la place. Suivi dans Réglages › Données.'],
   [198, 'Audios : selon le compte, les anciens (plus de 3 mois) peuvent rester sur un seul appareil pour ne pas remplir le cloud, avec « Faire venir » pour les récupérer ailleurs. Rien ne quitte le cloud sans ton accord.'],
   [197, '« Me préparer » : sur le prochain set (onglet Sets), une page avec tes chants, les tonalités, ta partie, les audios à écouter à la suite et les répétitions. Coche ✓ les chants que tu connais, filtre par lead ou « À travailler ».'],
@@ -9894,21 +10030,67 @@ function newsCheck() {
   if (!fresh.length) return;
   sheet(`<p>Nouveautés</p><ul class="news">${fresh.map(([v, t]) => `<li><b>v${v}</b>${esc(t)}</li>`).join('')}</ul><button class="ok cancel">Super !</button>`).classList.add('newsheet');
 }
-const TOUR = [
-  ['🎵', 'Bienvenue', 'Sets & Notes réunit tes chants, tes sets de culte, tes répétitions et tes enregistrements, pour toi et ton équipe.'],
-  ['♪', 'Les chants', 'Onglet Chants : touche + pour créer une fiche (tonalité, structure, paroles et accords). Importe des fichiers ChordPro, OnSong, des partitions NoteWorthy (.nwc) ou une photo de grille. La recherche trouve les titres en premier, puis les paroles.'],
-  ['📅', 'Les sets', 'Onglet Sets : prépare la liste du culte (le prochain est mis en avant en haut), puis lance le mode scène (gros affichage) ou la répétition (boucle, vitesse, enregistrement par partie, accordeur, pense-bête).'],
-  ['✅', 'Mes répétitions', 'Bouton calendrier en haut à droite : note tes répétitions (date, heure, lieu, avec qui), liées à un set ou à une note. Partage-les sur WhatsApp avec un lien « Ajouter à Google Agenda ».'],
-  ['🎙', 'Enregistrer vite', 'Appui long sur +, ou le raccourci choisi dans les Réglages (bouton micro, deux doigts, secouer) : ça enregistre sans quitter l\'écran. Tu ranges ensuite dans « Enregistrements sauvages » (bouton 🎙 en haut de chaque page).'],
-  ['👥', 'En équipe', 'Crée une équipe depuis le sélecteur d\'espace, puis invite les musiciens avec le lien ou le code (onglet Membres).']
-];
+// Première visite : bienvenue, rôle, puis l'essentiel pour ce rôle, l'installation et un set d'exemple
+let instEv = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEv = e; });
+const TOUR_T = {
+  hello: ['🎵', 'Bienvenue', 'Sets & Notes réunit tes chants, tes sets de culte, tes répétitions et tes enregistrements, pour toi et ton équipe.'],
+  dm1: ['🎼', 'Préparer le set', 'Onglet Sets : + pour créer un set, y mettre les chants et indiquer qui dirige. L\'accueil te montre ce qui manque : tonalité, lead, structure.'],
+  dm2: ['🎛', 'Répéter et jouer', '« Répéter » : boucle, vitesse, enregistrement par partie. « Mode scène » : gros affichage, et « Diriger » fait suivre toute l\'équipe.'],
+  lead: ['🎤', 'Tes chants à diriger', 'Les chants à ton nom ressortent sur le prochain set. Mets le même prénom que dans l\'équipe pour que l\'app te reconnaisse. En mode scène, tu as les paroles et les tonalités en grand.'],
+  choriste: ['🎶', 'Tes voix', 'Sur le prochain set, écoute les voix guides à la suite (Soprano, Alto, Ténor…). « Me préparer » montre qui dirige et ce qu\'il te reste à apprendre.'],
+  musicien: ['🎸', 'Te préparer', '« Me préparer » réunit les chants du prochain set : tonalité, ta partie, audios à écouter. Coche ✓ ceux que tu connais. Accordeur dans les Réglages.'],
+  base: ['📅', 'Les sets et les chants', 'Onglet Chants : tes fiches (tonalité, structure, paroles, accords). Onglet Sets : la liste du culte, puis le mode scène ou la répétition.'],
+  team: ['👥', 'En équipe', 'Avec un code, un lien ou un QR code, tu rejoins ton équipe depuis « Mon espace » en haut de l\'écran. Le bouton calendrier garde tes répétitions.']
+};
 function tourSheet() {
-  let k = 0;
-  const sh = sheet('<div class="tour"><b class="ti"></b><p class="tt"></p><small class="tx"></small><div class="tdots"></div></div><button class="ok tnext">Suivant</button><button class="cancel">Passer</button>');
-  const draw = () => { const [i, t, x] = TOUR[k]; sh.querySelector('.ti').textContent = i; sh.querySelector('.tt').textContent = t; sh.querySelector('.tx').textContent = x; html(sh.querySelector('.tdots'), TOUR.map((_, j) => `<i class="${j === k ? 'on' : ''}"></i>`).join('')); sh.querySelector('.tnext').textContent = k === TOUR.length - 1 ? 'C\'est parti' : 'Suivant'; };
+  const before = myRoles(), sel = new Set(before), ins = myInstr(); let k = 0;
+  const steps = () => ['hello', 'role', ...(sel.has('dm') ? ['dm1', 'dm2'] : []), ...['lead', 'choriste', 'musicien'].filter(x => sel.has(x)), ...(sel.size ? [] : ['base']), 'team', 'end'];
+  const sh = sheet('<div class="tour"><b class="ti"></b><p class="tt"></p><small class="tx"></small><div class="tbox"></div><div class="tdots"></div></div><button class="ok tnext">Suivant</button><button class="cancel">Passer</button>');
+  const box = sh.querySelector('.tbox'); let end = false;
+  const finish = () => { if (end) return; end = true; const l = MYROLES.map(r => r[0]).filter(x => sel.has(x)); if (l.join() !== before.join() || l.length) { setMyRoles(l); roleTags(l, [...ins], before).catch(() => {}); } renderTab(); setTimeout(checkPendingJoin, 300); };
+  const draw = () => {
+    const S = steps(), id = S[k], last = k === S.length - 1, T = id === 'role' ? ['🙋', 'Ton rôle', 'Choisis-en un ou plusieurs : l\'app s\'adapte à toi.'] : id === 'end' ? ['📲', 'Dernière chose', installed() ? 'Tout est prêt.' : instEv ? 'Installe l\'app pour l\'ouvrir en plein écran, même sans Internet.' : isIOS() ? 'Ajoute l\'app à ton écran d\'accueil : bouton Partager de Safari, puis « Sur l\'écran d\'accueil ». Elle marchera même sans Internet.' : 'Ajoute l\'app à ton écran d\'accueil depuis le menu du navigateur : elle marchera même sans Internet.'] : TOUR_T[id];
+    sh.querySelector('.ti').textContent = T[0]; sh.querySelector('.tt').textContent = T[1]; sh.querySelector('.tx').textContent = T[2];
+    const nb = document.createElement('div'); nb.className = 'tbox' + (id === 'role' ? ' rolebox' : ''); sh.querySelector('.tbox').replaceWith(nb);
+    if (id === 'role') rolePick(nb, sel, ins, dots);
+    if (id === 'end') {
+      if (instEv && !installed()) { const b = document.createElement('button'); b.type = 'button'; b.className = 'alt tinst'; b.textContent = 'Installer l\'app'; b.onclick = async () => { const ev = instEv; instEv = null; b.remove(); try { await ev.prompt(); } catch (e) {} }; nb.append(b); }
+      if (!sets.size && !pref('pendingJoin', '')) { const b = document.createElement('button'); b.type = 'button'; b.className = 'alt tdemo'; b.textContent = 'Voir un set d\'exemple'; b.onclick = () => { finish(); sh.remove(); demoCreate(); }; nb.append(b); }
+    }
+    sh.querySelector('.tnext').textContent = last ? 'C\'est parti' : 'Suivant'; dots();
+  };
+  const dots = () => html(sh.querySelector('.tdots'), steps().map((_, j) => `<i class="${j === k ? 'on' : ''}"></i>`).join(''));
   draw();
-  sh.querySelector('.tnext').onclick = () => { if (k < TOUR.length - 1) { k++; draw(); haptic(); } else sh.remove(); };
+  sh.querySelector('.tnext').onclick = () => { if (k < steps().length - 1) { k++; draw(); haptic(); } else sh.remove(); };
+  new MutationObserver((m, o) => { if (!sh.isConnected) { o.disconnect(); finish(); } }).observe(document.body, { childList: true });
   setPref('toured', '1');
+}
+// ---------- Signaler un problème ou proposer une idée ----------
+function feedbackSheet() {
+  if (!user || !sb) { toast('Connecte-toi (Réglages) pour envoyer un message.'); return; }
+  const info = [APP_VER, devName(), navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 220), innerWidth + '×' + innerHeight, installed() ? 'installée' : 'navigateur', navigator.onLine ? 'en ligne' : 'hors ligne', 'page ' + (curView() || '?') + '/' + tab, syncErr && 'synchro : ' + syncErr].filter(Boolean).join(' · ').slice(0, 1400);
+  const sh = sheet(`<p>Signaler ou proposer</p><div class="seg fbk"><button type="button" data-k="bug" class="on">🐞 Problème</button><button type="button" data-k="idee">💡 Idée</button></div><textarea class="fld fbt" rows="5" maxlength="3000"></textarea><label class="rhauto"><input type="checkbox" class="fbi" checked> Joindre les infos techniques</label><small class="rqh fbinfo"></small><button class="ok fbgo">Envoyer</button><small class="rqh">Envoyé à l'administrateur de l'app, avec ton adresse e-mail pour te répondre.</small><button class="cancel">Annuler</button>`);
+  let k = 'bug'; const t = sh.querySelector('.fbt'), ck = sh.querySelector('.fbi');
+  const draw = () => { sh.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', b.dataset.k === k)); t.placeholder = k === 'bug' ? 'Que faisais-tu, et que s\'est-il passé ?' : 'Qu\'est-ce qui te manque ?'; sh.querySelector('.fbinfo').textContent = ck.checked ? info : ''; };
+  draw(); t.value = pref('fbDraft', ''); t.oninput = () => setPref('fbDraft', t.value); ck.onchange = draw;
+  sh.querySelector('.fbk').onclick = e => { const b = e.target.closest('[data-k]'); if (b) { k = b.dataset.k; draw(); } };
+  sh.querySelector('.fbgo').onclick = async e => {
+    const msg = t.value.trim(); if (msg.length < 3) { toast('Écris quelques mots.'); return; }
+    if (!navigator.onLine) { toast('Pas de connexion : ton message est gardé, réessaie plus tard.'); return; }
+    const b = e.currentTarget; b.disabled = true;
+    let error; try { ({ error } = await sb.from('feedback').insert({ kind: k, msg, info: ck.checked ? info : null })); } catch (x) { error = x; }
+    if (error) { b.disabled = false; toast(/trop_de/.test(error.message || '') ? 'Tu as déjà envoyé beaucoup de messages aujourd\'hui.' : 'Envoi impossible : ton message est gardé, réessaie.'); return; }
+    setPref('fbDraft', ''); sh.remove(); toast('Merci ! Ton message est envoyé.');
+  };
+}
+// L'administrateur est prévenu (au plus une fois par jour) : messages à lire, sauvegarde en retard
+async function adminDaily() {
+  if (!isAdmin || !sb || !navigator.onLine || Date.now() - +pref('admDay', '0') < DAY) return;
+  setPref('admDay', String(Date.now()));
+  const [f, b] = await Promise.all([sb.rpc('admin_feedback'), sb.functions.invoke('backup', { body: { op: 'list' } })]);
+  const n = (Array.isArray(f.data) ? f.data : []).filter(x => !x.done).length, l = b.data && b.data.list;
+  const late = l && (!l.length || Date.now() - new Date(l[0].at) > 2 * DAY);
+  if (n || late) actionToast([n && n + ' message' + (n > 1 ? 's' : '') + ' à lire', late && 'sauvegarde automatique en retard'].filter(Boolean).join(' · '), 'Voir', () => adminSheet(), 9000);
 }
 function helpSheet() {
   const sh = sheet(`<p>Aide et à propos</p><button class="alt htour">Revoir les premiers pas</button>
@@ -9938,9 +10120,12 @@ function helpSheet() {
       <li>Ce qui est dans une équipe est visible par ses membres ; seuls les responsables le modifient.</li>
       <li>Tes « notes perso » sur un chant d'équipe restent visibles par toi seul.</li>
       <li>Les données sont stockées chez Supabase (base) et Cloudflare (enregistrements), et sur ton appareil pour marcher sans Internet.</li>
+      <li>L'administrateur de l'app peut techniquement accéder aux données pour assurer le service et le dépannage.</li>
+      <li>La base est sauvegardée chaque nuit. Une donnée supprimée peut rester dans une ancienne sauvegarde jusqu'à un an.</li>
       <li>Tu peux télécharger une sauvegarde ou supprimer ton compte à tout moment (Réglages).</li></ul></details>
-    <small class="rqh">Sets & Notes · ${esc(((document.querySelector('.ver') || {}).textContent || '').replace(/[·\s]/g, ''))} · une question ? Demande au responsable de ton équipe.</small><button class="cancel">Fermer</button>`);
+    <small class="rqh">Sets & Notes · ${esc(((document.querySelector('.ver') || {}).textContent || '').replace(/[·\s]/g, ''))} · une question ? Demande au responsable de ton équipe.</small><button class="alt hfb">Signaler un problème ou une idée</button><button class="cancel">Fermer</button>`);
   sh.querySelector('.htour').onclick = () => { sh.remove(); tourSheet(); };
+  sh.querySelector('.hfb').onclick = () => { sh.remove(); feedbackSheet(); };
 }
 
 // ---------- Raccourci d'enregistrement choisi dans les Réglages ----------
@@ -10437,7 +10622,7 @@ if (sb) {
     }
     if ((user && user.id) === was) { syncUI(); return; }
     live();
-    if (user) { loadTeams(true).then(() => { checkPendingJoin(); }); sync(true); }
+    if (user) { loadTeams(true).then(() => { checkPendingJoin(); setTimeout(() => adminDaily().catch(() => {}), 5000); }); sync(true).then(() => roleLink()).catch(() => {}); }
     else { teams = []; members = []; space = ''; setPref('space', ''); refreshUI(true); }
     syncUI();
   });
