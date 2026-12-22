@@ -2349,3 +2349,5 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .fbrow em{overflow-wrap:anywhere}
 .tbox{margin:10px 0}
 .qrbox svg,.qrbox svg *{stroke:none!important}
+.sheet .admrow.fbrow{display:block}
+.sheet .fbrow [data-fbd]{display:inline-block;width:auto;height:34px;margin:8px 0 0;padding:0 14px;border-radius:10px;background:var(--card);color:var(--acc);font-size:14px;font-weight:600}
