@@ -27,11 +27,32 @@ Deno.serve(async (req) => {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return json({ error: "Connexion requise" }, 401);
 
-  let body: { op?: string; id?: string; owner?: string; set?: string } = {};
+  let body: { op?: string; id?: string; owner?: string; set?: string; size?: number; why?: string } = {};
   try { body = await req.json(); } catch { /* corps vide */ }
   const { op } = body;
   const aws = new AwsClient({ accessKeyId: KEY, secretAccessKey: SEC, service: "s3", region: "auto" });
   const base = `https://${ACC}.r2.cloudflarestorage.com/${BUCKET}`;
+
+  // Limite par compte en mode mixte (Mo, secret AUDIO_QUOTA_MB) ; les comptes « tout dans le cloud » n'en ont pas
+  const QUOTA = (+(Deno.env.get("AUDIO_QUOTA_MB") || "") || 200) * 1024 * 1024;
+  const mineBytes = async () => {
+    let n = 0, token = "";
+    for (let i = 0; i < 20; i++) {
+      const u = new URL(base); u.searchParams.set("list-type", "2"); u.searchParams.set("max-keys", "1000"); u.searchParams.set("prefix", user.id + "/");
+      if (token) u.searchParams.set("continuation-token", token);
+      const r = await aws.fetch(u.toString()); if (!r.ok) throw new Error("R2 " + r.status);
+      const xml = await r.text();
+      for (const m of xml.matchAll(/<Size>(\d+)<\/Size>/g)) n += +m[1];
+      const next = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/); if (!next) break; token = next[1];
+    }
+    return n;
+  };
+  const isFull = async () => { const { data, error } = await sb.rpc("my_cloud_full"); return error ? true : !!data; };
+  // Mon espace : ce que j'occupe et ma limite (null : pas de limite)
+  if (op === "mine") {
+    try { const [used, full] = await Promise.all([mineBytes(), isFull()]); return json({ used, limit: full ? null : QUOTA }); }
+    catch (e) { return json({ error: String((e as Error).message || e) }, 502); }
+  }
 
   // « full » : tous les audios de ce compte restent dans le cloud ; false : mode mixte (les anciens restent sur l'appareil)
   if (op === "status") { const { data, error } = await sb.rpc("my_cloud_full"); return json({ enabled: true, ...(error ? {} : { full: !!data }) }); }
@@ -92,6 +113,12 @@ Deno.serve(async (req) => {
   if (op === "put" || op === "delete") {
     if (owner !== user.id) return json({ error: "Seul l'auteur peut modifier ce fichier" }, 403);
     if (op === "delete") { const r = await aws.fetch(url, { method: "DELETE" }); return json({ ok: r.ok || r.status === 404 }); }
+    // Limite atteinte : l'audio reste sur l'appareil. Exceptions : documents joints aux sets (« doc »)
+    // et copies de passage pour « Faire venir » (« tmp », effacées après coup).
+    if (body.why !== "doc" && body.why !== "tmp" && !(await isFull())) {
+      try { const used = await mineBytes(); if (used + Math.max(0, +(body.size || 0) || 0) > QUOTA) return json({ error: "quota", used, limit: QUOTA }); }
+      catch (e) { return json({ error: String((e as Error).message || e) }, 502); }
+    }
   } else if (op === "get") {
     if (owner !== user.id) {
       // un enregistrement qu'on peut voir, ou un document joint à un set qu'on peut voir
