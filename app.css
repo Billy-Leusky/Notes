@@ -1,3 +1,4 @@
+/* Sets & Notes v203 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -588,7 +589,6 @@ button:active{opacity:.72}
 .stcptools .seg.small button{background:transparent;color:#eee}
 .stcptools .seg.small button.on{background:#636366;color:#fff;box-shadow:0 3px 8px rgba(0,0,0,.3)}
 .stcptools .cpctl button{background:rgba(118,118,128,.24);border:0;border-radius:8px}
-.stnext{-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
 #stage .stcp .dg{background:#1c1c1e;border:0}
 
 @media(prefers-reduced-motion:reduce){.view:not(.hidden),.sheet,.sheet>div,.toast,.updbar{animation:none}}
@@ -646,10 +646,10 @@ input[type=date].fld,.fld[type=date]{min-height:40px}
 #stage>*{position:relative}
 /* barre du haut : capsules en verre */
 .stbar{padding:8px 12px 4px;gap:8px}
-.stq{height:36px;padding:0 12px 0 8px;border-radius:18px;background:rgba(255,255,255,.08);color:#e9dfd0;font-weight:500;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.stq{height:36px;padding:0 12px 0 8px;border-radius:18px;background:rgba(255,255,255,.08);color:#e9dfd0;font-weight:500}
 .stset b{color:#f6efe4;font-size:15px;letter-spacing:-.01em}
 .stset span{color:rgba(246,239,228,.5);font-size:12px;font-weight:500}
-.stbtn{height:36px;border:0;border-radius:18px;background:rgba(255,255,255,.08);color:#e9dfd0;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);padding:0 14px}
+.stbtn{height:36px;border:0;border-radius:18px;background:rgba(255,255,255,.08);color:#e9dfd0;padding:0 14px}
 .stbtn.on{background:linear-gradient(135deg,#f0d29c,#c9964d);color:#2a1d10;box-shadow:0 4px 14px rgba(201,150,77,.35)}
 /* progression dans le set : un segment par chant, touchable */
 .stprog{display:flex;gap:4px;padding:4px 16px 6px}
@@ -684,8 +684,8 @@ input[type=date].fld,.fld[type=date]{min-height:40px}
 #stage .stcp .dg{background:rgba(255,255,255,.06);border-radius:14px}
 #stage .stcp .gdg .fd,#stage .stcp .pdg .k{fill:#e7c27f}
 /* barre du bas : verre, chant suivant en carte */
-.stnext{border-top:0;padding:10px 12px calc(12px + env(safe-area-inset-bottom));gap:10px;background:linear-gradient(to top,rgba(11,8,6,.95) 40%,rgba(11,8,6,0));-webkit-backdrop-filter:none;backdrop-filter:none}
-.stnext button{width:58px;height:58px;border-radius:29px;background:rgba(255,255,255,.1);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);font-size:30px;color:#fff;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.12)}
+.stnext{border-top:0;padding:10px 12px calc(12px + env(safe-area-inset-bottom));gap:10px;background:linear-gradient(to top,rgba(11,8,6,.95) 40%,rgba(11,8,6,0))}
+.stnext button{width:58px;height:58px;border-radius:29px;background:rgba(255,255,255,.1);font-size:30px;color:#fff;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.12)}
 .stnext #st-nextb:not(:disabled){background:linear-gradient(135deg,#f0d29c,#c9964d);color:#2a1d10;box-shadow:0 6px 20px rgba(201,150,77,.35)}
 .stnext button:active:not(:disabled){transform:scale(.92)}
 #st-next{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:58px;border-radius:16px;background:rgba(255,255,255,.06);padding:4px 10px;line-height:1.25;white-space:normal}
@@ -1519,7 +1519,7 @@ body:has(.sheet) .recfab{display:none}
 
 /* Écran d'ouverture */
 #splash{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg);pointer-events:none;animation:splashOut .4s 6s forwards}
-#splash.out{opacity:0;transition:opacity .35s ease}
+#splash.out{opacity:0;transition:opacity .18s ease}
 #splash div{display:flex;flex-direction:column;align-items:center;gap:14px;animation:splashIn .7s var(--ease) both}
 #splash i{width:72px;height:72px;border-radius:17px;background:url(icon-noir-180.png) center/cover;box-shadow:0 10px 30px rgba(125,84,32,.35)}
 #splash span{font:600 12px/1 var(--sys);letter-spacing:.38em;padding-left:.38em;background:var(--gold);-webkit-background-clip:text;background-clip:text;color:transparent}

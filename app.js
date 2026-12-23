@@ -1,3 +1,4 @@
+// Sets & Notes v203
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -20,6 +21,8 @@ function toast(m) {
   if (OK_RE.test(m)) t.innerHTML = '<svg class="tck" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9"/><path d="m6 10.5 2.7 2.6L14 7.6"/></svg>';
   t.append(m); document.body.append(t); setTimeout(() => t.remove(), 3500);
 }
+// Curseur dans le premier champ d'une nouvelle fiche, sauf si un autre champ a déjà été touché entre-temps
+const focusSoon = sel => setTimeout(() => { const a = document.activeElement; if (!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable) && a.getClientRects().length)) $(sel).focus(); }, 60);
 // Pages vides : petit dessin au trait doré + phrase
 const EILL = {
   notes: '<path class="f" d="M24 12h26l12 12v48H24z"/><path d="M24 12h26l12 12v48H24zM50 12v12h12M32 38h22M32 47h22M32 56h14"/>',
@@ -28,6 +31,7 @@ const EILL = {
   members: '<circle class="f" cx="34" cy="32" r="10"/><circle cx="34" cy="32" r="10"/><path d="M16 68c0-11 8-18 18-18s18 7 18 18M54 24a9 9 0 0 1 0 17M58 50c7 2 12 8 12 17"/>',
   search: '<circle class="f" cx="36" cy="36" r="18"/><circle cx="36" cy="36" r="18"/><path d="m50 50 18 18M28 36h16"/>'
 };
+const nsyncHTML = what => '<p class="empty-st nsync">☁️ Récupération ' + what + ' depuis le cloud…</p>';
 function emptyHTML(kind, text) {
   const [head, ...rest] = String(text).split('<br>');
   return `<div class="empty"><svg class="eill" viewBox="0 0 84 84" aria-hidden="true">${EILL[kind] || EILL.search}</svg><b>${head}</b>${rest.join('<br>')}</div>`;
@@ -102,16 +106,25 @@ async function tx(st, mode, fn) {
     }
   }
 }
-const allNotes = () => tx('notes', 'readonly', s => s.getAll());
-const putNote = n => tx('notes', 'readwrite', s => s.put(n));
-const delNote = id => tx('notes', 'readwrite', s => s.delete(id));
-const putAudio = a => tx('audio', 'readwrite', s => s.put(a));
+// Repères « quelque chose a changé » pour les notes et les fichiers audio de l'appareil : tant qu'ils
+// ne bougent pas, on ne relit pas tout (notes) et on ne revérifie pas tout (audios) à chaque synchro.
+let noteGen = 0, audGen = 0, noteMemo = null;
+const stMark = st => { if (st === 'notes') noteGen++; else if (st === 'audio') audGen++; };
 const getAudio = id => tx('audio', 'readonly', s => s.get(id));
-const delAudio = id => tx('audio', 'readwrite', s => s.delete(id));
 const all = st => tx(st, 'readonly', s => s.getAll());
 const get = (st, id) => tx(st, 'readonly', s => s.get(id));
-const put = (st, o) => tx(st, 'readwrite', s => s.put(o));
-const del = (st, id) => tx(st, 'readwrite', s => s.delete(id));
+const put = (st, o) => { stMark(st); return tx(st, 'readwrite', s => s.put(o)).finally(() => stMark(st)); };
+const del = (st, id) => { stMark(st); return tx(st, 'readwrite', s => s.delete(id)).finally(() => stMark(st)); };
+// Plusieurs écritures en une seule fois : bien plus rapide qu'une transaction par document
+const putMany = (st, puts, dels = []) => { stMark(st); return tx(st, 'readwrite', s => { for (const o of puts) s.put(o); for (const id of dels) s.delete(id); }).finally(() => stMark(st)); };
+const putNote = n => put('notes', n), delNote = id => del('notes', id), putAudio = a => put('audio', a), delAudio = id => del('audio', id);
+// Toutes les notes de l'appareil (relues seulement si l'une d'elles a changé)
+async function allNotes() {
+  if (noteMemo && noteMemo.gen === noteGen) return noteMemo.list;
+  const gen = noteGen, list = await all('notes');
+  if (gen === noteGen) noteMemo = { gen, list };
+  return list;
+}
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const fmt = s => { s = Math.round(s || 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -124,7 +137,7 @@ let touched = false, notes = [], cur = null, dirty = false, saveT, range = null,
 // ---------- Liste ----------
 const renderList = () => renderTab();
 const NOTE_FILTERS = [['', 'Toutes'], ['pin', '📌 Épinglées'], ['rec', '🎙 Avec audio'], ['week', 'Cette semaine']];
-const nowSyncing = () => { try { return !!(user && syncing); } catch (e) { return false; } };
+const nowSyncing = () => { try { return !!(user && (syncing || (!linked() && navigator.onLine))); } catch (e) { return false; } };
 async function renderNotes() {
   // épinglées d'abord, puis les plus récentes
   let fresh;
@@ -148,11 +161,12 @@ async function renderNotes() {
   const list = notes.filter(n => inFd(n) && ok(n) && (!q || ((n.title || '') + ' ' + (n.text || '')).toLowerCase().includes(q)));
   $('#count').textContent = notes.length + (notes.length > 1 ? ' notes' : ' note');
   const nin = inboxRecs().length;
-  html($('#grid'), (nin && !(fd && !q) ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc(n.text || '')}</span><small>${n.folder && (!fd || q) ? `<em class="nfl">📁 ${esc(n.folder)}</em> · ` : ''}${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
-    : (!q && !nf && !notes.length && nowSyncing() ? '<p class="empty-st nsync">☁️ Récupération de tes notes depuis le cloud…</p>' : emptyHTML(q || nf ? 'search' : 'notes', q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : fd && fd !== NOFOLDER ? 'Ce dossier est vide.<br>Touchez + pour y écrire une note, ou ⋯ pour y ranger des notes.' : 'Aucune note.<br>Touchez + pour commencer.'))));
+  html($('#grid'), (nin && !(fd && !q) ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc((n.text || '').slice(0, 400))}</span><small>${n.folder && (!fd || q) ? `<em class="nfl">📁 ${esc(n.folder)}</em> · ` : ''}${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
+    : (!q && !nf && !notes.length && nowSyncing() ? nsyncHTML('de tes notes') : emptyHTML(q || nf ? 'search' : 'notes', q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : fd && fd !== NOFOLDER ? 'Ce dossier est vide.<br>Touchez + pour y écrire une note, ou ⋯ pour y ranger des notes.' : 'Aucune note.<br>Touchez + pour commencer.'))));
 }
 // recherche : on attend une courte pause dans la frappe quand la liste est longue
-let qT = 0; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(renderList, songs.size > 300 ? 140 : 0); });
+// (d'autant plus courte que l'appareil est rapide)
+let qT = 0, qMs = 20; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(() => { const t = performance.now(); renderList(); qMs = performance.now() - t; }, songs.size > 300 ? Math.min(140, 40 + qMs * 2) : 0); });
 $('#nfold').addEventListener('click', e => {
   const fb = e.target.closest('[data-fd]'); if (fb) { setPref('noteFolder', fb.dataset.fd); haptic(); renderNotes(); return; }
   if (e.target.closest('[data-fdnew]')) { folderNameSheet('Nouveau dossier', '', name => { addFolder(name); setPref('noteFolder', name); renderNotes(); toast('Dossier « ' + name + ' » créé'); }); return; }
@@ -407,7 +421,7 @@ function noteSongSuggest() {
     if (q.length < 3 || q.length > 60) return hideSugg();
     const hits = [];
     for (const s of songs.values()) {
-      const t = fold(s.title || ''); if (!t) continue;
+      const t = foldTitle(s); if (!t) continue;
       const i = t.indexOf(q); if (i < 0) continue;
       hits.push([i === 0 ? 0 : 1, (s.team || null) === (space || null) ? 0 : 1, t.length, s]);
     }
@@ -575,7 +589,8 @@ function noteToSet() {
     const text = clean(r.map(n => n.textContent).join('')).replace(/^\s*(\d+[.)]|[-•*])\s*/, '');
     if (!text || text.length > 80) continue;
     const listy = /^\s*(\d+[.)]|[-•*])/.test(r.map(n => n.textContent).join('')) || (r[0].tagName === 'LI');
-    const song = chipEl && chipEl.dataset.song ? songs.get(chipEl.dataset.song) : [...songs.values()].find(s => fold(s.title || '') === fold(text) && (s.team || null) === (space || null)) || [...songs.values()].find(s => fold(s.title || '') === fold(text));
+    const ft = fold(text), same = chipEl && chipEl.dataset.song ? null : songsAZ().filter(s => foldTitle(s) === ft);
+    const song = same ? same.find(s => (s.team || null) === (space || null)) || same[0] : songs.get(chipEl.dataset.song);
     cand.push({ title: chipEl ? clean(chipEl.textContent) : text, song: song || null, on: !!(chipEl || listy || song) });
   }
   if (!cand.length) { toast('Aucun chant trouvé dans la note : écris un titre par ligne.'); return; }
@@ -598,7 +613,7 @@ function noteToSet() {
     for (const c of cand.filter(x => x.on)) {
       let s = c.song;
       // le set est dans un autre espace que la fiche : on reprend la fiche de même titre de cet espace, sinon on en crée une copie
-      if (s && (s.team || null) !== team) s = [...songs.values()].find(x => (x.team || null) === team && fold(x.title || '') === fold(s.title || '')) || create('song', { title: s.title, artist: s.artist || '', key: s.key || '', bpm: s.bpm || '', sig: s.sig || '', dur: s.dur || 0, style: s.style || '', struct: s.struct || [], links: '', notes: '', chordpro: s.chordpro || '' }, team);
+      if (s && (s.team || null) !== team) s = songsAZ().find(x => (x.team || null) === team && foldTitle(x) === foldTitle(s)) || create('song', { title: s.title, artist: s.artist || '', key: s.key || '', bpm: s.bpm || '', sig: s.sig || '', dur: s.dur || 0, style: s.style || '', struct: s.struct || [], links: '', notes: '', chordpro: s.chordpro || '' }, team);
       // pas de fiche : titre provisoire dans le set (rien n'est ajouté à la bibliothèque)
       if (!s) made++;
       create('item', { setId: set.id, songId: s ? s.id : null, title: clean(s ? s.title : c.title), key: null, struct: null, lead: '', note: '', pos: pos++ }, team);
@@ -1567,7 +1582,8 @@ function startMeter(stream) {
     meter = { ctx, raf: 0 }; loop();
   } catch (e) { meter = null; }
 }
-function stopMeter() { if (!meter) return; cancelAnimationFrame(meter.raf); try { meter.ctx.close(); } catch (e) {} meter = null; $('#lvl').classList.remove('hot'); }
+const acClose = c => { try { if (c && c.state !== 'closed') c.close().catch(() => {}); } catch (e) {} }; // moteur son libéré (sans erreur s'il l'est déjà)
+function stopMeter() { if (!meter) return; cancelAnimationFrame(meter.raf); acClose(meter.ctx); meter = null; $('#lvl').classList.remove('hot'); }
 function recBackup(r, blob) {
   const id = '__rc-' + r.key + '-' + String(r.n++).padStart(6, '0');
   r.saved.push(id);
@@ -1646,7 +1662,13 @@ function stopRec() {
 // modifient deux chants différents du même set, ou ajoutent chacune un enregistrement, ne se
 // gênent pas. Une suppression est une « pierre tombale » (deleted) : le serveur garde le contenu 20 jours
 // (corbeille, restaurable avec restore_doc), puis l'efface.
-const sb = SB_URL && SB_KEY && window.supabase ? window.supabase.createClient(SB_URL, SB_KEY) : null;
+// Sans jeton valide (réseau coupé au moment de le renouveler), la bibliothèque enverrait les demandes SANS compte : le
+// serveur répondrait « rien » ou « refusé », et l'app croirait avoir quitté l'équipe ou perdu un droit. On les arrête ici.
+const sbFetch = (u, o = {}) => {
+  let anon = false; try { const url = String((u && u.url) || u); anon = (!!user || url.includes('/rpc/cas_doc')) && new Headers(o.headers).get('Authorization') === 'Bearer ' + SB_KEY && !url.includes('/auth/v1/'); } catch (e) {}
+  return anon ? Promise.reject(new TypeError('Failed to fetch : connexion au compte en attente')) : fetch(u, o);
+};
+const sb = SB_URL && SB_KEY && window.supabase ? window.supabase.createClient(SB_URL, SB_KEY, { global: { fetch: sbFetch } }) : null;
 // Signalement automatique des erreurs de l'app (table app_errors, lisible par l'administrateur seul) :
 // 5 au plus par séance, sans doublon ; les coupures réseau et refus de micro, normaux, sont ignorés.
 const APP_VER = ((document.querySelector('.ver') || {}).textContent || '').replace(/[·\s]/g, '');
@@ -1664,12 +1686,21 @@ addEventListener('unhandledrejection', e => { const r = e.reason; reportError(r 
 const KIND_STORE = { note: 'notes', song: 'songs', set: 'sets', item: 'items', rec: 'recs', pnote: 'pnotes', rsvp: 'rsvps' };
 const META = ['id', 'team', 'ver', 'dirty', 'deleted', 'seq', 'uid', 'base'];
 const MEM = { song: songs, set: sets, item: items, rec: recDocs, pnote: pnotes, rsvp: rsvps };
-let user = null, clockOff = 0, syncing = null, syncT, pushT, pushing = null, pushAgain = false;
+// Le compte est gardé sur l'appareil : reconnu dès l'ouverture, même hors ligne, sans attendre que le réseau renouvelle son
+// jeton (il expire au bout d'une heure). Les échanges avec le serveur, eux, commencent quand le jeton est valide (linked).
+const AUTH_KEY = 'sb-' + SB_URL.replace(/^https?:\/\/([^./]+).*$/, '$1') + '-auth-token';
+const savedUser = () => { try { const s = JSON.parse(localStorage.getItem(AUTH_KEY)); return (s && s.refresh_token && s.user && s.user.id && s.user) || null; } catch (e) { return null; } };
+let user = sb && !/[#&]lire=/.test(location.hash) ? savedUser() : null, authFor = null, leaving = false, linkCbs = [];
+const linked = () => !!user && authFor === user.id;
+const linkWait = (ms = 6000) => linked() || !user || !navigator.onLine ? Promise.resolve(linked()) : new Promise(r => { const t = setTimeout(() => r(false), ms); linkCbs.push(() => { clearTimeout(t); r(true); }); });
+let clockOff = 0, syncing = null, syncT, pushT, pushing = null, pushAgain = false;
 let lastSync = 0, syncErr = '', audioErr = '';
 const now = () => Date.now() + clockOff;
 const dataOf = o => { const d = {}; for (const k in o) if (!META.includes(k)) d[k] = o[k]; return d; };
 const memOf = (kind, id) => kind === 'note' ? (cur && cur.id === id ? cur : null) : (MEM[kind] && MEM[kind].get(id)) || null;
-const recIdsOf = html => { const t = document.createElement('template'); t.innerHTML = html || ''; return [...t.content.querySelectorAll('.rec')].map(r => r.dataset.id); };
+const recIdsOf = html => { if (!html || !/\brec\b/.test(html)) return []; const t = document.createElement('template'); t.innerHTML = html; return [...t.content.querySelectorAll('.rec')].map(r => r.dataset.id); };
+const recMemo = new WeakMap(); // même note, même texte : on ne le relit pas
+const recsInNote = n => { let m = recMemo.get(n); if (!m || m.h !== n.html) { m = { h: n.html, ids: recIdsOf(n.html) }; recMemo.set(n, m); } return m.ids; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // Contenu d'un document (sans métadonnées ni horodatages)
 const fieldsOf = o => { const d = {}; for (const k in o) if (!META.includes(k) && k !== '_ts') d[k] = o[k]; return d; };
@@ -1709,7 +1740,8 @@ function mergeFields(o, r, kind) {
   }
   // Transfert vers une équipe pas encore envoyé : on le garde (et il reste à envoyer)
   if (o.team && o.team !== r.team) differs = true; else o.team = r.team;
-  o._ts = ts; o.base = fieldsOf(r); o.ver = r.ver; o.uid = r.uid;
+  o._ts = ts; o.ver = r.ver; o.uid = r.uid;
+  if (differs) o.base = fieldsOf(r); else delete o.base;
   return differs;
 }
 const errText = e => (e && ((e.name && e.name !== 'Error' ? e.name + ' : ' : '') + (e.message || e.code || ''))) || String(e);
@@ -1718,6 +1750,8 @@ const errText = e => (e && ((e.name && e.name !== 'Error' ? e.name + ' : ' : '')
 // Les modifications sont enregistrées sur l'appareil après 250 ms (au plus tard 1 s pendant une
 // saisie continue), puis envoyées aussitôt.
 const pend = new Map(); let pendT, pendSince = 0;
+// Suppressions faites ici et pas encore confirmées par le serveur (retirées de la mémoire, gardées sur l'appareil)
+const tombs = new Map(); // identifiant → { kind, o }
 // =====================================================================
 // =====================  Annuler la dernière action  ==================
 // =====================================================================
@@ -1852,18 +1886,30 @@ function storeLocal(kind, o) {
   clearTimeout(pendT);
   pendT = setTimeout(flush, Date.now() - pendSince > 1000 ? 0 : 250);
 }
+let flushWait = 0;
 async function flush() {
   clearTimeout(pendT); pendSince = 0;
-  const ps = [...pend.values()]; pend.clear();
+  if (!pend.size) return;
+  const ps = [...pend.values()], by = new Map(); pend.clear();
   for (const [kind, o] of ps) {
-    if (o.deleted && !o.ver) await del(KIND_STORE[kind], o.id); // jamais envoyé : rien à propager
-    else await put(KIND_STORE[kind], o);
+    const st = KIND_STORE[kind]; if (!by.has(st)) by.set(st, [[], []]);
+    if (o.deleted && !o.ver && !sending.has(o.id)) { by.get(st)[1].push(o.id); tombs.delete(o.id); } // jamais envoyé : rien à propager
+    else by.get(st)[0].push(o);
   }
-  if (ps.length) pushSoon();
+  try { await Promise.all([...by].map(([st, [puts, dels]]) => putMany(st, puts, dels))); flushWait = 0; }
+  catch (e) {
+    // Écriture impossible (appareil plein…) : tout reste en mémoire, part quand même dans le cloud, et on réessaie
+    console.warn('écriture sur l\'appareil', e);
+    if (!flushWait && e && e.name === 'QuotaExceededError') toast('Le stockage de cet appareil est plein : libère de la place (Réglages › Données).');
+    for (const x of ps) { const k = x[0] + ':' + x[1].id; if (!pend.has(k)) pend.set(k, x); }
+    flushWait = Math.min(60000, (flushWait || 2500) * 2); clearTimeout(pendT); pendT = setTimeout(flush, flushWait);
+  }
+  pushSoon();
 }
 // Modifie des champs d'un document (chaque champ modifié est horodaté)
 function edit(kind, o, fields) {
   undoRecord('edit', kind, o, fields);
+  if (!o.dirty && o.ver) o.base = fieldsOf(o); // première modification : on garde la version commune avec le serveur (pour fusionner)
   const t = now(); o._ts = { ...(o._ts || {}) };
   for (const k in fields) { o[k] = fields[k]; o._ts[k] = t; }
   if (o.team && user) { o._by = user.id; o._ts._by = t; }
@@ -1883,7 +1929,7 @@ function create(kind, fields, team = null) {
 function remove(kind, o) {
   undoRecord('remove', kind, o);
   o.deleted = true; o.dirty = true; o.seq = (o.seq || 0) + 1;
-  if (MEM[kind]) MEM[kind].delete(o.id);
+  if (MEM[kind]) { MEM[kind].delete(o.id); tombs.set(o.id, { kind, o }); }
   if (kind === 'rec') laterDelAudio(o.id); // gardé 20 jours (corbeille), puis effacé
   storeLocal(kind, o);
 }
@@ -1898,10 +1944,11 @@ async function r2Call(body) {
   return data;
 }
 async function r2On() {
-  if (!sb || !user) return false;
+  if (!sb || !user || !(await linkWait())) return false;
   if (r2State === true || (r2State === false && Date.now() - r2Checked < 10 * 60000)) return r2State;
-  try { const d = await r2Call({ op: 'status' }); r2State = !!(d && d.enabled); if (d && typeof d.full === 'boolean') setPref('cloudFull-' + user.id, d.full ? '1' : '0'); } catch (e) { r2State = false; }
-  r2Checked = Date.now();
+  let back = 0;
+  try { const d = await r2Call({ op: 'status' }); r2State = !!(d && d.enabled); if (d && typeof d.full === 'boolean') setPref('cloudFull-' + user.id, d.full ? '1' : '0'); } catch (e) { r2State = false; back = 9.5 * 60000; } // pas de réponse : on redemande dans 30 s
+  r2Checked = Date.now() - back;
   return r2State;
 }
 function cloudRemove(ids) {
@@ -1927,7 +1974,7 @@ async function cleanAudioLater() {
   let l = []; try { l = JSON.parse(pref('audioLater', '[]')); } catch (e) {}
   if (!l.length) return;
   const used = new Set(recDocs.keys());
-  for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) used.add(id);
+  for (const n of await allNotes()) if (!n.deleted) for (const id of recsInNote(n)) used.add(id);
   const keep = [];
   for (const x of l) {
     if (used.has(x.id)) continue; // revenu (annulation, corbeille) : on le garde
@@ -1939,7 +1986,7 @@ async function cleanAudioLater() {
 }
 // Une fois par jour : on vide ce qui est dans la corbeille depuis plus de 20 jours
 async function purgeTrash() {
-  if (!sb || !user || Date.now() - +pref('lastPurge', '0') < DAY) return;
+  if (!sb || !linked() || Date.now() - +pref('lastPurge', '0') < DAY) return;
   setPref('lastPurge', String(Date.now()));
   cleanAudioLater().catch(() => {});
   try { if (await r2On()) await r2Call({ op: 'purge' }); } catch (e) { console.warn('corbeille', e); }
@@ -2005,20 +2052,24 @@ const changedKinds = new Set(); let refreshT;
 // appliquées après la réponse du serveur (sinon notre propre envoi, revenu par le temps réel
 // avant la confirmation, serait pris pour une modification d'ailleurs et fusionné deux fois).
 const sending = new Map();
-async function applyRow(row) {
+// « lot » (facultatif) : les écritures sur l'appareil sont regroupées, une seule par type et par page reçue
+async function applyRow(row, lot) {
   const kind = row.kind, st = KIND_STORE[kind]; if (!st || !row.id) return false;
-  dataGen++;
+  if (kind === 'note') noteGen++; // une autre fenêtre de l'app a pu l'écrire : on relira
   if (sending.has(row.id)) { sending.get(row.id).push(row); return false; }
   // Mot en cours de composition (clavier de téléphone) : on applique après sa validation
   if (composing) { deferred.push(row); return false; }
-  let o = memOf(kind, row.id) || await get(st, row.id);
+  // Tout est en mémoire sauf les notes (lues sur l'appareil) et ce qui vient d'être supprimé ici
+  let o = memOf(kind, row.id) || (kind === 'note' ? await get(st, row.id) : (tombs.get(row.id) || {}).o);
   if (o && o.ver >= row.updated && !(row.deleted && !o.deleted)) return false; // déjà à jour
+  if (row.deleted ? !o : o && o.deleted && o.dirty) return false; // supprimé ailleurs et jamais eu ici, ou supprimé ici (la suppression va partir)
+  dataGen++;
   const r = normalize(row);
   if (r.deleted) {
-    if (o) for (const id of kind === 'rec' ? [o.id] : kind === 'note' ? recIdsOf(o.html) : []) laterDelAudio(id);
+    for (const id of kind === 'rec' ? [o.id] : kind === 'note' ? recIdsOf(o.html) : []) laterDelAudio(id);
     if (MEM[kind]) MEM[kind].delete(row.id);
-    pend.delete(kind + ':' + row.id);
-    await del(st, row.id);
+    tombs.delete(row.id); pend.delete(kind + ':' + row.id);
+    if (lot && MEM[kind]) lot.of(st).del.add(row.id); else await del(st, row.id);
     if (kind === 'note' && cur && cur.id === row.id) { cur = null; showList(); toast('Cette note a été supprimée sur un autre appareil.'); }
     changedKinds.add(kind); clearTimeout(refreshT); refreshT = setTimeout(refreshUI, 30);
     return true;
@@ -2028,7 +2079,7 @@ async function applyRow(row) {
   else if (o && MEM[kind] && MEM[kind].get(row.id)) o = MEM[kind].get(row.id);
   let n;
   if (!o || !o.dirty) {
-    n = { ...r, base: fieldsOf(r), dirty: false, seq: o ? o.seq || 0 : 0 };
+    n = { ...r, dirty: false, seq: o ? o.seq || 0 : 0 };
     if (o) { for (const k of Object.keys(o)) if (!(k in n)) delete o[k]; Object.assign(o, n); n = o; }
   } else {
     n = o;
@@ -2039,11 +2090,23 @@ async function applyRow(row) {
   // Mise à jour de l'éditeur tout de suite, sans attente depuis la capture de la frappe :
   // sinon une touche tapée pendant l'attente serait effacée par la mise à jour.
   if (kind === 'note' && cur === n) refreshNoteEditor();
-  await put(st, n);
+  if (lot && MEM[kind]) lot.of(st).put.add(n); else await put(st, n);
   if (kind === 'rec' || (kind === 'pnote' && n.type === 'aud') || (kind === 'note' && recIdsOf(n.html).length)) audioSoon();
   changedKinds.add(kind);
   clearTimeout(refreshT); refreshT = setTimeout(refreshUI, 30);
   return true;
+}
+// Une page de documents reçus : appliqués un par un en mémoire, écrits sur l'appareil en une fois.
+// Les notes sont écrites aussitôt (elles ne sont pas gardées en mémoire).
+async function applyRows(rows) {
+  const by = new Map(), lot = { of: st => { if (!by.has(st)) by.set(st, { put: new Set(), del: new Set() }); return by.get(st); } };
+  try { for (const row of rows) await applyRow(row, lot); }
+  finally {
+    for (const [st, l] of by) {
+      const M = MEM[Object.keys(KIND_STORE).find(k => KIND_STORE[k] === st)];
+      await putMany(st, [...l.put].filter(o => M.get(o.id) === o), [...l.del].filter(id => !M.has(id) && !tombs.has(id)));
+    }
+  }
 }
 // Note ouverte modifiée ailleurs (et pas en cours d'écriture ici) : on met à jour sans fermer
 // Saisie en cours de composition (clavier Android, suggestions, accents) : on attend la fin du mot
@@ -2096,14 +2159,15 @@ function placeCaretAt(pos) {
 }
 
 // ---------- Envoi ----------
-function pushSoon(ms = 120) { if (!sb || !user) return; clearTimeout(pushT); pushT = setTimeout(push, ms); }
+function pushSoon(ms = 120) { if (!sb || !linked()) return; clearTimeout(pushT); pushT = setTimeout(push, ms); }
 function push() {
-  if (!sb || !user || !navigator.onLine) return Promise.resolve();
+  if (!sb || !linked() || !navigator.onLine) return Promise.resolve();
   if (pushing) { pushAgain = true; return pushing; }
   pushing = (async () => {
     await flush();
     const todo = [];
-    for (const [kind, st] of Object.entries(KIND_STORE)) for (const o of await all(st)) if (o.dirty) todo.push([kind, memOf(kind, o.id) || o]);
+    for (const kind of Object.keys(KIND_STORE)) for (const o of kind === 'note' ? await allNotes() : MEM[kind].values()) if (o.dirty) todo.push([kind, memOf(kind, o.id) || o]);
+    for (const { kind, o } of tombs.values()) todo.push([kind, o]);
     // nombre d'audios à envoyer (affiché : « envoi des enregistrements 3/12 »)
     { let n = 0; for (const [kind, o] of todo) if (kind === 'rec' && !o.deleted && o.owner === user.id) { const a = await getAudio(o.id); if (a && !a.up) n++; } upProg.n = n; upProg.done = 0; syncUI(); }
     // envoi en parallèle (6 à la fois) : un gros import (des centaines de chants) part bien plus vite
@@ -2125,8 +2189,8 @@ async function sendOne(kind, o) {
       for (let attempt = 0; attempt < 6 && o.dirty; attempt++) {
         if (kind === 'note' && cur === o) captureNote();
         if (kind === 'rec' && !o.owner) edit('rec', o, { owner: user.id });
-        const seq = o.seq;
         await uploadAudio(kind, o);
+        const seq = o.seq, gone = !!o.deleted;
         const t0 = Date.now();
         sending.set(o.id, []);
         let res, error;
@@ -2137,7 +2201,7 @@ async function sendOne(kind, o) {
         if (error) {
           await replay();
           // Refus (droits) : on abandonne la modification locale et on reprend la version du serveur
-          if (/row-level security|permission|42501|23505|duplicate key/i.test(error.message + ' ' + error.code)) { await discard(kind, o); break; }
+          if (linked() && /row-level security|permission|42501|23505|duplicate key/i.test(error.message + ' ' + error.code) && !/denied for function/i.test(error.message || '')) { await discard(kind, o); break; }
           throw error;
         }
         const row = res.row;
@@ -2145,9 +2209,9 @@ async function sendOne(kind, o) {
         const off = row.updated - Math.round((t0 + Date.now()) / 2);
         if (Math.abs(off - clockOff) > 1500) clockOff = off;
         if (res.ok) {
-          if (o.deleted || row.deleted) { if (MEM[kind]) MEM[kind].delete(o.id); await del(KIND_STORE[kind], o.id); o.dirty = false; break; }
-          o.ver = row.updated; o.base = fieldsOf(normalize(row)); o.uid = row.user_id;
-          if (o.seq === seq) o.dirty = false;
+          if (gone || row.deleted) { if (MEM[kind] && MEM[kind].delete(o.id)) dataGen++; tombs.delete(o.id); await del(KIND_STORE[kind], o.id); o.dirty = false; break; }
+          o.ver = row.updated; o.uid = row.user_id;
+          if (o.seq === seq) { o.dirty = false; delete o.base; } else o.base = fieldsOf(normalize(row)); // modifié (ou supprimé) pendant l'envoi : on renvoie
           await put(KIND_STORE[kind], o);
         } else {
           await applyRow(row); // conflit : fusion avec la version du serveur, puis nouvel essai
@@ -2161,7 +2225,8 @@ async function discard(kind, o) {
   o.dirty = false; o.ver = 0;
   const { data } = await sb.from('docs').select('id,kind,team_id,user_id,data,updated,deleted').eq('id', o.id).maybeSingle();
   if (data) await applyRow(data);
-  else { if (MEM[kind]) MEM[kind].delete(o.id); await del(KIND_STORE[kind], o.id); refreshUI(); }
+  else { if (MEM[kind] && MEM[kind].delete(o.id)) dataGen++; await del(KIND_STORE[kind], o.id); refreshUI(); }
+  tombs.delete(o.id);
 }
 const upProg = { n: 0, done: 0 };
 async function uploadAudio(kind, o) {
@@ -2186,30 +2251,74 @@ async function uploadAudio(kind, o) {
 }
 
 // ---------- Réception (rattrapage) ----------
-// Au démarrage, au retour dans l'app et toutes les 60 s : on récupère seulement ce qui a changé
+// Au démarrage, au retour dans l'app et régulièrement : on récupère seulement ce qui a changé
 // depuis la dernière fois. Le reste du temps, le temps réel apporte les modifications.
-// Récupération complète (à l'ouverture) : d'abord les notes, sets, enregistrements… (quelques centaines),
-// ENSUITE le répertoire de chants (plusieurs milliers). Sinon, sur un appareil dont le stockage a été
-// vidé, les notes n'arrivaient qu'après tous les chants — et jamais si l'app était fermée avant.
+const DOC_COLS = 'id,kind,team_id,user_id,data,updated,deleted';
 async function pullPages(since, filter, onPage) {
   let last = 0;
-  for (let guard = 0; guard < 50; guard++) {
-    const { data, error } = await filter(sb.from('docs').select('id,kind,team_id,user_id,data,updated,deleted').gte('updated', since)).order('updated').limit(500);
-    if (error) throw error;
-    for (const row of data) await applyRow(row);
-    if (data.length) { since = last = data[data.length - 1].updated; if (onPage) onPage(since); }
+  const ask = t => { const p = (async () => { const { data, error } = await filter(sb.from('docs').select(DOC_COLS).gte('updated', t)).order('updated').limit(500); if (error) throw error; return data; })(); p.catch(() => {}); return p; };
+  let next = ask(since);
+  for (let guard = 0; guard < 100; guard++) {
+    const data = await next, end = data.length ? data[data.length - 1].updated : 0;
+    if (data.length === 500) next = ask(since = end > since ? end : since + 1); // la page suivante arrive pendant qu'on range celle-ci
+    await applyRows(data);
+    if (data.length) { last = end; if (onPage) onPage(last); }
     if (data.length < 500) break;
   }
   return last;
 }
+// Documents précis, demandés par leur identifiant (3 demandes à la fois)
+async function pullIds(ids) {
+  const parts = []; for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
+  let k = 0;
+  await Promise.all(Array.from({ length: Math.min(3, parts.length) }, async () => {
+    while (k < parts.length) { const { data, error } = await sb.from('docs').select(DOC_COLS).in('id', parts[k++]); if (error) throw error; await applyRows(data); }
+  }));
+}
+// Contrôle léger (à l'ouverture, puis toutes les 30 min) : pour chaque type, le serveur donne le nombre de
+// documents et une empreinte de leurs dates (quelques octets). C'est pareil ici → rien à télécharger.
+// Sinon on demande la liste « identifiant : date » des types qui diffèrent, puis seulement les documents
+// manquants, anciens ou supprimés. Avant (jusqu'à la v202), toute la base était retéléchargée à chaque ouverture.
+// Réponse : true = à jour · false = presque tout manque (appareil neuf) · null = contrôle indisponible.
+const SUM_MOD = 1000000007; let checkedAt = 0;
+async function localVers() { // type → identifiant → version du serveur connue ici
+  const out = {};
+  for (const kind of Object.keys(KIND_STORE)) { const m = out[kind] = new Map(); for (const o of kind === 'note' ? await allNotes() : MEM[kind].values()) if (o.ver) m.set(o.id, o.ver); }
+  for (const { kind, o } of tombs.values()) if (o.ver) out[kind].set(o.id, o.ver); // suppression pas encore envoyée
+  return out;
+}
+const sumVers = l => { const out = {}; for (const kind in l) { let n = 0; for (const v of l[kind].values()) n += v % SUM_MOD; out[kind] = [l[kind].size, n]; } return out; };
+async function checkDocs(key) {
+  const d = await sb.rpc('docs_digest'); if (!d || d.error || !d.data || !d.data.k) return null;
+  const srv = d.data.k, loc = await localVers(), sum = sumVers(loc), skip = 'pullSkip:' + user.id;
+  const diff = Object.keys(KIND_STORE).filter(k => String(srv[k] || [0, 0]) !== String(sum[k]));
+  const done = () => { checkedAt = Date.now(); if (d.data.u > +pref(key, 0)) setPref(key, d.data.u); return true; };
+  if (!diff.length || pref(skip, '') === JSON.stringify([srv, sum])) return done(); // identique (ou écart déjà vérifié, ex. document disparu du serveur)
+  const nSrv = Object.values(srv).reduce((n, x) => n + x[0], 0), nLoc = Object.values(sum).reduce((n, x) => n + x[0], 0);
+  if (nSrv - nLoc > 300 && nLoc < nSrv * .4) return false;
+  const m = await sb.rpc('docs_manifest', { p_kinds: diff }); if (!m || m.error || !m.data) return null;
+  const need = [];
+  for (const k of diff) { const s = m.data[k] || {}; for (const id in s) if (loc[k].get(id) !== s[id]) need.push(id); for (const id of loc[k].keys()) if (!(id in s)) need.push(id); }
+  await pullIds(need);
+  const sum2 = sumVers(await localVers());
+  setPref(skip, diff.some(k => String(srv[k] || [0, 0]) !== String(sum2[k])) ? JSON.stringify([srv, sum2]) : '');
+  return done();
+}
 async function pull(full) {
-  const key = 'pull:' + user.id;
-  if (!full) { await pullPages(+pref(key, 0), q => q, t => setPref(key, t)); return; }
-  const a = await pullPages(0, q => q.neq('kind', 'song'));
+  const key = 'pull:' + user.id, since = +pref(key, 0);
+  if (since || !full) await pullPages(since, q => q, t => setPref(key, t));
+  if (!full && Date.now() - checkedAt < 30 * 60000) return;
+  const ok = await checkDocs(key).catch(e => { console.warn('contrôle', e); return null; });
+  if (ok || (ok === null && !full)) return;
+  // Appareil neuf (ou vidé) : d'abord les notes, sets, enregistrements… (quelques centaines), ENSUITE le
+  // répertoire de chants (plusieurs milliers) : sinon les notes n'arrivaient qu'après tous les chants.
+  const live1 = q => ok === false ? q.eq('deleted', false) : q; // sans les documents supprimés
+  const a = await pullPages(0, q => live1(q).neq('kind', 'song'));
   changedKinds.add('note'); refreshUI(); // les notes s'affichent sans attendre les chants
-  const b = await pullPages(0, q => q.eq('kind', 'song'));
+  const b = await pullPages(0, q => live1(q).eq('kind', 'song'));
   const m = a && b ? Math.min(a, b) : a || b; // la suite reprendra à partir de là
   if (m) setPref(key, m);
+  if (ok === false) await checkDocs(key).catch(() => {}); // contrôle final
 }
 // Audios introuvables dans le cloud : prochains essais espacés (1 min, 2, 4… jusqu'à 6 h), gardés
 // d'un lancement de l'app à l'autre pour ne pas redemander le même fichier en boucle.
@@ -2219,10 +2328,11 @@ const audioWait = n => Math.min(6 * 3600000, 60000 * 2 ** (n - 1));
 // L'appareil qui a enregistré signale que l'audio est dans le cloud (les autres le téléchargent alors)
 function markCloud(id) { const r = recDocs.get(id); if (r && !r.cloud && !r.deleted && (!r.owner || (user && r.owner === user.id))) sysEdit('rec', r, { cloud: 1 }); audioFail.delete(id); }
 // Un enregistrement reçu en temps réel : on télécharge son audio aussitôt
-function audioSoon() { if (!sb || !user) return; clearTimeout(audioT); audioT = setTimeout(() => fetchMissingAudio().then(() => audioMix()).catch(() => {}), 300); }
+function audioSoon() { if (!sb || !linked()) return; clearTimeout(audioT); audioT = setTimeout(() => fetchMissingAudio().then(() => audioMix()).catch(() => {}), 300); }
 // Télécharge un enregistrement sur cet appareil (Cloudflare d'abord, sinon l'ancien stockage Supabase)
 async function fetchAudioFile(id, owner) {
   if (await getAudio(id)) return true;
+  if (!(await linkWait())) throw new Error('pas de connexion');
   { const ev = evicted(); if (ev.delete(id)) setEvicted(ev); } // écouté : il redevient un audio gardé
   let data = null;
   if (await r2On()) {
@@ -2240,7 +2350,7 @@ async function fetchAudioFile(id, owner) {
 // relit et on compare la taille), puis seulement on retire la copie Supabase. Une fois par jour
 // tant qu'il en reste ; sans risque si c'est interrompu (on reprend au même point).
 async function migrateToR2(force) {
-  if (!sb || !user || !navigator.onLine || !(await r2On())) return null;
+  if (!sb || !linked() || !navigator.onLine || !(await r2On())) return null;
   if (!force && Date.now() - +pref('r2migr-' + user.id, '0') < 86400000) return null;
   const { data: files, error } = await sb.storage.from('audio').list(user.id, { limit: 1000 });
   if (error) return null;
@@ -2317,7 +2427,7 @@ async function audioWant(id, on) {
 async function mixOld(recent) {
   if (!mixOn()) return [];
   const mine = await myAudioIds(), keep = cloudUseful(), lim = Date.now() - MIX_DAYS * DAY, inNote = new Map(), out = [];
-  for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) inNote.set(id, n);
+  for (const n of await allNotes()) if (!n.deleted) for (const id of recsInNote(n)) inNote.set(id, n);
   for (const a of await all('audio')) {
     if (!a.up || a.backup || a.prog || !a.blob || !mine.has(a.id) || keep.has(a.id)) continue;
     const m = aMeta(a.id), r = recDocs.get(a.id), n = inNote.get(a.id); if (m && (m.loc || m.keep === 'cloud')) continue;
@@ -2347,7 +2457,7 @@ async function audioToCloud(id, choice) {
 }
 let mixBusy = false;
 async function audioMix() {
-  if (!sb || !user || mixBusy || !navigator.onLine || !(await r2On())) return;
+  if (!sb || !linked() || mixBusy || !navigator.onLine || !(await r2On())) return;
   mixBusy = true;
   try {
     const useful = cloudUseful(), mine = await myAudioIds();
@@ -2435,7 +2545,7 @@ const setEvicted = s => { try { localStorage.setItem('evicted', JSON.stringify([
 // Ce qui doit être sur le cloud : les audios de mes notes et de mes enregistrements (sets, chants…)
 async function myAudioIds() {
   const ids = new Set();
-  for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) ids.add(id);
+  for (const n of await allNotes()) if (!n.deleted) for (const id of recsInNote(n)) ids.add(id);
   for (const r of recDocs.values()) if (!r.deleted && !r.video && (r.owner || r.uid) === user.id) ids.add(r.id);
   return ids;
 }
@@ -2443,7 +2553,7 @@ async function myAudioIds() {
 // jusqu'à ce que ça réussisse ; les autres appareils peuvent alors les récupérer.
 let upPendingBusy = false;
 async function uploadPendingAudio() {
-  if (!sb || !user || upPendingBusy) return 0;
+  if (!sb || !linked() || upPendingBusy) return 0;
   upPendingBusy = true; let n = 0;
   try {
     const mine = await myAudioIds(); await r2On();
@@ -2474,25 +2584,29 @@ async function audioSyncState() {
   return { here: local.size, toSend, missing };
 }
 // Un audio précis est demandé (écoute) : même s'il avait été effacé pour la place, on le récupère
-function wantAudio(id) { const ev = evicted(); if (ev.delete(id)) setEvicted(ev); audioFail.delete(id); return fetchMissingAudio(); }
+function wantAudio(id) { const ev = evicted(); if (ev.delete(id)) setEvicted(ev); audioFail.delete(id); return linkWait().then(() => fetchMissingAudio()); }
 // Un seul passage à la fois : un appel pendant un passage en relance un (un seul) juste après
 let fmaRun = null, fmaAgain = false;
 function fetchMissingAudio() {
+  if (!linked()) return Promise.resolve(1);
   if (fmaRun) { fmaAgain = true; return fmaRun; }
   return fmaRun = (async () => {
-    try { do { fmaAgain = false; await fetchMissingAudio1(); } while (fmaAgain); } finally { fmaRun = null; }
+    let left = 0;
+    try { do { fmaAgain = false; left = await fetchMissingAudio1(); } while (fmaAgain); } finally { fmaRun = null; }
+    return left; // encore attendus (nouvel essai plus tard)
   })();
 }
 async function fetchMissingAudio1() {
   const want = new Map();
-  for (const n of await all('notes')) if (!n.deleted) for (const id of recIdsOf(n.html)) want.set(id, user.id);
+  for (const n of await allNotes()) if (!n.deleted) for (const id of recsInNote(n)) want.set(id, user.id);
   for (const r of recDocs.values()) if (!r.video && !r.deleted) want.set(r.id, r.owner || r.uid || user.id);
   const ev = evicted();
   const have = new Set(await tx('audio', 'readonly', s => s.getAllKeys())); // une seule lecture au lieu d'une par enregistrement
+  let left = 0;
   for (const [id, owner] of want) {
     if (ev.has(id) || have.has(id)) continue; // effacé pour la place : revient seulement si on l'écoute
     // absent du cloud : nouvel essai après 1 min, puis 2, 4, 8… (au plus 30 min)
-    const fl = audioFail.get(id); if (fl && Date.now() - fl.t < audioWait(fl.n)) continue;
+    const fl = audioFail.get(id); if (fl && Date.now() - fl.t < audioWait(fl.n)) { left++; continue; }
     // enregistrement fait ailleurs et pas encore envoyé par cet appareil : on attend son signal
     const rd = recDocs.get(id); if (rd && rd.dev && rd.dev !== myDev && !rd.cloud) continue;
     const am = aMeta(id); if (am && am.loc && !(am.cloud && am['w_' + myDev])) continue; // resté sur un appareil : vient seulement si on le demande
@@ -2513,32 +2627,46 @@ async function fetchMissingAudio1() {
         if (am && am['w_' + myDev]) { audioWant(id, false); toast('🎧 « ' + (am.title || 'Audio') + ' » est arrivé sur cet appareil'); }
         if (document.querySelector(`.rec[data-id="${CSS.escape(id)}"]`)) loadAudio(id);
       }
-    } catch (e) { const fl = audioFail.get(id); audioFail.set(id, { t: Date.now(), n: Math.min(10, ((fl && fl.n) || 0) + 1) }); audioFailSave(); audioErr = errText(e); console.warn('audio', id, e); }
+    } catch (e) { left++; const fl = audioFail.get(id); audioFail.set(id, { t: Date.now(), n: Math.min(10, ((fl && fl.n) || 0) + 1) }); audioFailSave(); audioErr = errText(e); console.warn('audio', id, e); }
   }
+  return left;
 }
-function syncSoon(ms = 300) { if (!sb || !user) return; clearTimeout(syncT); syncT = setTimeout(() => sync(), ms); }
+// Audios à chaque synchro : si rien n'a bougé (documents, notes, fichiers) depuis un passage complet et sans
+// reste, on ne revérifie pas tout ; au plus tard toutes les 20 min quand même (délais, place dans le cloud…).
+let audSeen = '', audAt = 0;
+async function audioPass(full) {
+  const sig = () => [user.id, dataGen, noteGen, audGen, mixOn(), pref('audDevOnly', '0')].join();
+  if (!full && audSeen && audSeen === sig() && Date.now() - audAt < 20 * 60000) return;
+  await audioMix().catch(e => { audioErr = audioErr || errText(e); console.warn('audios mixtes', e); });
+  await uploadPendingAudio(); const left = await fetchMissingAudio();
+  audSeen = audioErr || left ? '' : sig(); audAt = Date.now();
+}
+let pulledAt = 0; // dernière réception complète
+function syncSoon(ms = 300) { if (!sb || !linked()) return; clearTimeout(syncT); syncT = setTimeout(() => sync(), ms); }
 let wantFull = false;
 function sync(full) {
-  if (!sb || !user || !navigator.onLine) { syncUI(); return Promise.resolve(); }
+  if (!sb || !linked() || !navigator.onLine) { syncUI(); return Promise.resolve(); }
   // Une synchro est déjà en cours : on en relance une complète juste après si besoin
   // (ex. on vient de rejoindre une équipe : il faut récupérer tous ses documents)
   if (syncing) { if (full) wantFull = true; return syncing.then(() => { if (wantFull) { wantFull = false; return sync(true); } }); }
   audioErr = '';
-  syncing = (async () => { await push(); await pull(full); await push(); await audioMix().catch(e => console.warn('audios mixtes', e)); await uploadPendingAudio(); await fetchMissingAudio(); mixDaily().catch(() => {}); await autoOffline().catch(() => {}); vtRun().catch(() => {}); lastSync = Date.now(); syncErr = ''; purgeTrash(); migrateToR2().catch(() => {}); })()
+  syncing = (async () => { await push(); await pull(full); await push(); pulledAt = lastSync = Date.now(); syncErr = ''; await audioPass(full); mixDaily().catch(() => {}); await autoOffline().catch(() => {}); vtRun().catch(() => {}); lastSync = Date.now(); purgeTrash(); migrateToR2().catch(() => {}); })()
     .catch(e => { syncErr = errText(e); console.warn('sync', e); })
-    .finally(() => { syncing = null; syncUI(); if (!notes.length && tab === 'notes' && $('#grid .nsync')) renderNotes(); });
+    .finally(() => { syncing = null; syncUI(); if ($('#grid .nsync')) renderTab(); });
   syncUI();
   return syncing;
 }
 function syncUI() {
   const c = $('#cloud');
   c.classList.toggle('on', !!user); c.classList.toggle('busy', !!(syncing || pushing)); c.classList.toggle('err', !!(user && syncErr));
-  $('#sync').textContent = !user ? '' : upProg.n ? '· envoi des enregistrements ' + Math.min(upProg.n, upProg.done + 1) + '/' + upProg.n : syncErr ? '· erreur de synchro' : !navigator.onLine ? '· hors ligne' : lastSync ? '· synchronisé' : '';
+  $('#sync').textContent = !user ? '' : upProg.n ? '· envoi des enregistrements ' + Math.min(upProg.n, upProg.done + 1) + '/' + upProg.n : syncErr ? '· erreur de synchro' : !navigator.onLine ? '· hors ligne' : !linked() && performance.now() > 8000 ? '· connexion en attente' : lastSync ? '· synchronisé' : '';
 }
+setTimeout(syncUI, 8500); // toujours pas relié au compte (réseau trop faible) : on le dit
 
 // ---------- Temps réel ----------
-let rt = null, rowQ = Promise.resolve();
+let rt = null, rtOk = false, rowQ = Promise.resolve();
 function live() {
+  rtOk = false;
   if (rt) { try { sb.removeChannel(rt); } catch (e) {} rt = null; }
   if (!user) return;
   try {
@@ -2551,7 +2679,7 @@ function live() {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'team_members' }, () => loadTeams(true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'teams' }, () => loadTeams())
-      .subscribe(st => { if (st === 'SUBSCRIBED') syncSoon(50); });
+      .subscribe(st => { rtOk = st === 'SUBSCRIBED'; if (rtOk) syncSoon(50); });
   } catch (e) { rt = null; console.warn('temps réel indisponible', e); } // la synchro classique continue
 }
 
@@ -2727,8 +2855,11 @@ function cloudSheet() {
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
     if (b.dataset.n) { notation = b.dataset.n; setPref('notation', notation); markN(); render(); return; }
     if (b.dataset.rq) { setPref('recMode', b.dataset.rq); markN(); toast(b.dataset.rq === 'music' ? 'Son naturel : idéal pour la musique' : 'Anti-bruit : idéal pour la voix parlée'); return; }
-    if (b.classList.contains('now')) { s.remove(); await sync(true); toast(syncErr ? 'Erreur de synchro : ' + syncErr : 'Tout est synchronisé'); return; }
-    if (b.classList.contains('out')) { await flush(); await sb.auth.signOut(); s.remove(); toast('Déconnecté. Tes données perso restent sur cet appareil.'); return; }
+    if (b.classList.contains('now')) { s.remove(); await linkWait(); await sync(true); toast(syncErr ? 'Erreur de synchro : ' + syncErr : navigator.onLine && linked() ? 'Tout est synchronisé' : 'Pas de connexion : la synchro partira toute seule au retour d\'Internet.'); return; }
+    if (b.classList.contains('out')) {
+      b.disabled = leaving = true; await flush(); const r = navigator.onLine ? await sb.auth.signOut({ scope: 'local' }) : { error: 1 }; // cet appareil seulement
+      if (r && r.error) { try { localStorage.removeItem(AUTH_KEY); } catch (e) {} setPref('space', ''); location.reload(); return; } // sans Internet : déconnecté quand même sur cet appareil
+      s.remove(); toast('Déconnecté. Tes données perso restent sur cet appareil.'); return; }
     const email = s.querySelector('.em').value.trim(), password = s.querySelector('.pw').value;
     if (!email || password.length < 6) { toast('E-mail et mot de passe (6 caractères min.) requis'); return; }
     b.disabled = true;
@@ -2988,41 +3119,29 @@ function sheet(html) {
   document.body.append(s); return s;
 }
 // Remplace le contenu d'un élément seulement s'il a changé (pas de clignotement)
-function html(el, s) { if (el.__h !== s) { el.__tok = null; if (el.__io) { el.__io.disconnect(); el.__io = null; } el.innerHTML = s; el.__h = s; } }
-// Longue liste (ex. 2 000 chants) : seules les 60 premières lignes sont créées ; les suivantes
-// s'ajoutent quand on approche du bas en défilant. Le navigateur n'a ainsi jamais des milliers
-// d'éléments à mettre en page (ouverture, retour et recherche restent rapides).
+function html(el, s) { if (el.__h !== s) { el.__tok = el.__view = null; el.__i = 0; if (el.__io) { el.__io.disconnect(); el.__io = null; } el.innerHTML = s; el.__h = s; } }
+// Longue liste (ex. 2 000 chants) : seules les 24 premières lignes sont créées tout de suite ; les
+// suivantes s'ajoutent par paquets quand on approche du bas en défilant. Le navigateur n'a ainsi
+// jamais des milliers d'éléments à mettre en page (ouverture, retour et recherche restent rapides).
 // Variante paresseuse : n lignes, rowAt(i) fabrique le HTML d'une ligne ; sig = repère léger qui
 // change quand la liste change (évite de fabriquer le HTML de milliers de lignes jamais affichées).
-function htmlRowsLazy(el, n, rowAt, empty, sig) {
-  if (n <= 120) return html(el, n ? Array.from({ length: n }, (_, i) => rowAt(i)).join('') : empty);
+// view = ce qui est demandé (recherche, tri, thème…) : pareil → on reste au même endroit, sinon on repart du haut.
+function htmlRowsLazy(el, n, rowAt, empty, sig, view) {
+  if (el.__view !== view) { el.__rows = 0; if (el.__y) el.scrollTop = el.__y = 0; }
+  if (n <= 120) { html(el, n ? Array.from({ length: n }, (_, i) => rowAt(i)).join('') : empty); el.__view = view; el.__i = n; return; }
   if (el.__h === sig) return;
   if (el.__io) { el.__io.disconnect(); el.__io = null; }
   const take = (a, b) => { let h = ''; for (let k = a; k < Math.min(b, n); k++) h += rowAt(k); return h; };
-  el.innerHTML = take(0, 60) + '<div class="morerows" aria-hidden="true"></div>'; el.__h = sig;
-  const tok = el.__tok = {}; let i = 60;
+  let i = el.__i = Math.min(n, 24 + (el.__rows || 0)); // déjà descendu dans la liste : assez de lignes pour ne pas sauter
+  el.innerHTML = take(0, i) + '<div class="morerows" aria-hidden="true"></div>'; el.__h = sig; el.__view = view;
+  const tok = el.__tok = {}, sent = el.lastElementChild;
   const io = el.__io = new IntersectionObserver(ents => {
-    if (el.__tok !== tok || !ents.some(e => e.isIntersecting)) return;
-    const sent = el.querySelector(':scope > .morerows'); if (!sent) return;
-    sent.insertAdjacentHTML('beforebegin', take(i, i + 80)); i += 80;
+    if (el.__tok !== tok || !sent.isConnected || !ents.some(e => e.isIntersecting)) return;
+    sent.insertAdjacentHTML('beforebegin', take(i, i + 80)); i = el.__i = Math.min(n, i + 80);
     if (i >= n) { sent.remove(); io.disconnect(); el.__io = null; }
+    else { io.unobserve(sent); io.observe(sent); } // toujours en vue (défilement très rapide) : on continue
   }, { root: getComputedStyle(el).overflowY !== 'visible' ? el : null, rootMargin: '0px 0px 900px 0px' });
-  io.observe(el.querySelector(':scope > .morerows'));
-}
-function htmlRows(el, rows, empty) {
-  const full = rows.length ? rows.join('') : empty;
-  if (rows.length <= 120) return html(el, full);
-  if (el.__h === full) return;
-  if (el.__io) { el.__io.disconnect(); el.__io = null; }
-  el.innerHTML = rows.slice(0, 60).join('') + '<div class="morerows" aria-hidden="true"></div>'; el.__h = full;
-  const tok = el.__tok = {}; let i = 60;
-  const io = el.__io = new IntersectionObserver(ents => {
-    if (el.__tok !== tok || !ents.some(e => e.isIntersecting)) return;
-    const sent = el.querySelector(':scope > .morerows'); if (!sent) return;
-    sent.insertAdjacentHTML('beforebegin', rows.slice(i, i + 80).join('')); i += 80;
-    if (i >= rows.length) { sent.remove(); io.disconnect(); el.__io = null; }
-  }, { root: el.scrollHeight > el.clientHeight || getComputedStyle(el).overflowY !== 'visible' ? el : null, rootMargin: '0px 0px 900px 0px' });
-  io.observe(el.querySelector(':scope > .morerows'));
+  io.observe(sent);
 }
 // Écrit une valeur dans un champ seulement si elle a changé (le curseur ne saute pas pendant la saisie)
 function setV(sel, v) {
@@ -3068,21 +3187,34 @@ const myRole = team => !team ? 'admin' : (teamOf(team) || {}).role || '';
 const canEdit = team => myRole(team) === 'admin';
 const inSpace = o => (o.team || '') === space;
 const memberName = (team, id) => { const m = members.find(x => x.team_id === team && x.user_id === id); return (m && m.name) || 'un membre'; };
-async function loadTeams(membership) {
-  if (!sb || !user) return;
+// Une lecture à la fois : une réponse ancienne ne doit jamais remplacer une plus récente (une équipe tout juste rejointe
+// passerait pour quittée, et ses documents seraient retirés). Terminé dès que les équipes sont connues ; la synchro suit.
+let teamsAt = 0, teamsRun = null, teamsWait = null;
+function loadTeams(membership) {
+  if (!sb || !linked()) return Promise.resolve();
+  if (teamsRun) {
+    if (!teamsWait) teamsWait = { p: teamsRun.then(() => { const m = teamsWait.m; teamsWait = null; return loadTeams(m); }) };
+    teamsWait.m = teamsWait.m || membership; return teamsWait.p;
+  }
+  return teamsRun = readTeams(membership).catch(e => console.warn('équipes', e)).then(() => { teamsRun = null; });
+}
+async function readTeams(membership) {
+  const me = user.id;
   const [{ data: ms, error: e1 }, { data: ts, error: e2 }] = await Promise.all([
     sb.from('team_members').select('team_id,user_id,role,name,joined_at,tags,can_lead'), sb.from('teams').select('id,name,code')]);
   if (e1 || e2) { console.warn('équipes', e1 || e2); return; }
-  const had = teams.map(t => t.id).sort().join();
+  const had = teams.map(t => t.id).sort().join(), was = JSON.stringify([teams, members, isAdmin, space]); teamsAt = Date.now();
   // administrateur de l'app : il voit toutes les équipes, comme responsable (sup = sans en être membre)
-  try { const r = await sb.rpc('am_i_admin'); isAdmin = !r.error && r.data === true; setPref('isAdmin', isAdmin ? '1' : ''); } catch (e) {}
+  try { const r = await sb.rpc('am_i_admin'); if (!r.error) { isAdmin = r.data === true; setPref('isAdmin', isAdmin ? '1' : ''); } } catch (e) {} // sans réponse : inchangé
+  if (!user || user.id !== me) return; // déconnecté entre-temps
   members = ms; teams = ts.map(t => { const m = ms.find(x => x.team_id === t.id && x.user_id === user.id); return { ...t, role: m ? m.role : isAdmin ? 'admin' : undefined, sup: !m && isAdmin }; }).filter(t => t.role);
   setPref('teams', JSON.stringify({ teams, members }));
   if (space && !teamOf(space)) { space = ''; setPref('space', ''); }
   // Équipes quittées : on retire leurs documents de cet appareil
-  for (const kind of ['song', 'set', 'item', 'rec', 'pnote', 'rsvp']) for (const o of [...MEM[kind].values()]) if (o.team && !teamOf(o.team)) { MEM[kind].delete(o.id); del(KIND_STORE[kind], o.id); }
-  if (membership && had !== teams.map(t => t.id).sort().join()) { live(); await sync(true); }
-  refreshUI(true);
+  let left = 0;
+  for (const kind of Object.keys(MEM)) { const out = [...MEM[kind].values()].filter(o => o.team && !teamOf(o.team)); left += out.length; for (const o of out) MEM[kind].delete(o.id); if (out.length) { dataGen++; putMany(KIND_STORE[kind], [], out.map(o => o.id)).catch(() => {}); } }
+  if (membership && had !== teams.map(t => t.id).sort().join()) { live(); sync(true).then(() => refreshUI(true)); left = 1; }
+  if (left || was !== JSON.stringify([teams, members, isAdmin, space])) refreshUI(true);
 }
 function spaceName(id) { return id ? (teamOf(id) || {}).name || 'Équipe' : 'Mon espace'; }
 function spaceSheet() {
@@ -3107,12 +3239,12 @@ function teamForm(mode, code) {
   const yn = sh.querySelector('.yn'); yn.value = pref('myname', '');
   if (code) sh.querySelector('.tc').value = code;
   sh.querySelector('.go').onclick = async () => {
-    const name = clean(yn.value); if (!name) { toast('Indique ton prénom'); return; }
-    setPref('myname', name);
+    const name = clean(yn.value), go = sh.querySelector('.go'); if (!name) { toast('Indique ton prénom'); return; }
+    setPref('myname', name); go.disabled = true;
     const { data, error } = mode === 'create'
       ? await sb.rpc('create_team', { p_name: clean(sh.querySelector('.tn').value), p_member_name: name })
       : await sb.rpc('join_team', { p_code: clean(sh.querySelector('.tc').value), p_member_name: name });
-    if (error) { toast(/code_invalide/.test(error.message) ? 'Code inconnu : vérifie-le auprès du responsable.' : 'Erreur : ' + error.message); return; }
+    if (error) { go.disabled = false; toast(/code_invalide/.test(error.message) ? 'Code inconnu : vérifie-le auprès du responsable.' : 'Erreur : ' + errText(error)); return; }
     sh.remove();
     await loadTeams(true); roleTags(myRoles(), myRoles().includes('musicien') ? pref('instr', '').split(',').filter(Boolean) : []).catch(() => {});
     space = data.id; setPref('space', space); nav = []; render();
@@ -3183,7 +3315,7 @@ function manageTeam(id, offerTransfer) {
       ask('Retirer ce membre de l\'équipe ?', async () => {
         const { error } = await sb.from('team_members').delete().eq('team_id', id).eq('user_id', b.dataset.u);
         if (error) toast('Erreur : ' + error.message); else { sh.remove(); await loadTeams(); manageTeam(id); }
-      });
+      }, 'Retirer');
     } else if (b.classList.contains('tr')) {
       sh.remove(); transferToTeam(id);
     } else if (b.classList.contains('leave')) {
@@ -3193,12 +3325,11 @@ function manageTeam(id, offerTransfer) {
         const { error } = await sb.from('team_members').delete().eq('team_id', id).eq('user_id', user.id);
         if (error) { toast('Erreur : ' + error.message); return; }
         sh.remove(); space = ''; setPref('space', ''); await loadTeams(); nav = []; render();
-      });
+      }, 'Quitter l\'équipe');
     }
   });
-  if (offerTransfer) setTimeout(() => ask('Transférer tes chants et sets perso dans l\'équipe « ' + t.name + ' » ? Toute l\'équipe pourra les voir.', () => transferToTeam(id)), 300);
+  if (offerTransfer) setTimeout(() => ask('Transférer tes chants et sets perso dans l\'équipe « ' + t.name + ' » ? Toute l\'équipe pourra les voir.', () => transferToTeam(id), 'Transférer'), 300);
 }
-// La fenêtre de confirmation « ask » dit « Supprimer » : on en fait une variante neutre ici
 function transferToTeam(id) {
   let n = 0;
   for (const kind of ['song', 'set', 'item', 'rec']) for (const o of MEM[kind].values()) if (!o.team) { o.team = id; edit(kind, o, {}); n++; }
@@ -3299,12 +3430,26 @@ function refreshStyles() {
   const s = new Set([...STYLES, ...[...songs.values()].map(x => clean(x.style || '')).filter(Boolean)]);
   html($('#styles'), [...s].map(v => `<option value="${esc(v)}">`).join(''));
 }
+const fatDocs = []; // fiches encore gardées en double sur l'appareil (jusqu'à la v202)
 async function loadDocs() {
-  for (const kind of ['song', 'set', 'item', 'rec', 'pnote', 'rsvp']) {
+  const kinds = Object.keys(MEM), lists = await Promise.all(kinds.map(k => all(KIND_STORE[k])));
+  kinds.forEach((kind, i) => {
     MEM[kind].clear();
-    for (const o of await all(KIND_STORE[kind])) if (!o.deleted) MEM[kind].set(o.id, o);
-  }
-  refreshStyles();
+    for (const o of lists[i]) {
+      if (o.deleted) { if (o.dirty) tombs.set(o.id, { kind, o }); continue; } // suppression à envoyer
+      if (o.base && !o.dirty) { delete o.base; fatDocs.push([kind, o]); }
+      MEM[kind].set(o.id, o);
+    }
+  });
+  dataGen++; refreshStyles();
+}
+// Une seule fois après la mise à jour, quand l'app est au repos : ces fiches sont réécrites sans leur double
+// (moitié moins de place, ouverture plus rapide). Une fiche modifiée ici garde sa version commune, elle.
+async function slimDocs() {
+  const by = new Map(); for (const [kind, o] of fatDocs.splice(0)) if (MEM[kind].get(o.id) === o) { if (!by.has(kind)) by.set(kind, []); by.get(kind).push(o); }
+  for (const [kind, l] of by) for (let i = 0; i < l.length; i += 250) { await putMany(KIND_STORE[kind], l.slice(i, i + 250).filter(o => MEM[kind].get(o.id) === o)); await new Promise(r => setTimeout(r, 60)); }
+  noteGen++;
+  await tx('notes', 'readwrite', s => { s.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; const n = c.value; if (n.base && !n.dirty) { delete n.base; c.update(n); } c.continue(); }; });
 }
 // Conversion des données de l'ancienne version (une seule fois)
 async function migrateLocal() {
@@ -3363,7 +3508,7 @@ function showView(v) { VIEWS.forEach(x => $('#' + x).classList.toggle('hidden', 
 // En-tête de l'accueil qui se compacte quand on fait défiler la liste (avec une marge pour éviter
 // les allers-retours) ; une seule lecture par image.
 { let ticking = false, cpt = false; const g = $('#grid');
-  g.addEventListener('scroll', () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { ticking = false; const y = g.scrollTop; const want = cpt ? y > 6 : y > 56; if (want !== cpt) { cpt = want; $('#list').classList.toggle('compact', cpt); } }); }, { passive: true }); }
+  g.addEventListener('scroll', () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { ticking = false; if (!g.clientHeight) return; const y = g.__y = g.scrollTop; g.__rows = y ? Math.ceil((g.__i || 0) * (y + g.clientHeight) / g.scrollHeight) : 0; const want = cpt ? y > 6 : y > 56; if (want !== cpt) { cpt = want; $('#list').classList.toggle('compact', cpt); } }); }, { passive: true }); }
 const topNav = () => nav[nav.length - 1];
 const scrollerOf = v => $('#' + v + ' .scroller') || $('#' + v + ' .stmain');
 async function go(v, params) {
@@ -3599,7 +3744,7 @@ function renderTab() {
   $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note', members: 'Inviter' }[tab]);
   $('#new').classList.toggle('hidden', tab === 'members' || (tab !== 'notes' && !canEdit(space || null)));
   // grand bouton d'import : seulement tant que la bibliothèque est petite ; ensuite « ⇪ Importer » dans la barre de tri
-  $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null) || [...songs.values()].filter(x => !x.deleted).length >= 8);
+  $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null) || songs.size >= 8);
   if (tab !== 'songs' && tab !== 'notes') $('#tagbar').classList.add('hidden');
   $('#grid').classList.toggle('rows', tab !== 'notes');
   setTimeout(drawOtherHits);
@@ -4186,9 +4331,9 @@ document.querySelector('.tabs').addEventListener('click', () => { if (document.b
 async function otherHits(q) {
   if (!q) return '';
   const f = fold(q), out = [];
-  if (tab !== 'songs') { const n = [...songs.values()].filter(s => inSpace(s) && songMatch(s, f) !== null).length; if (n) out.push(['songs', '♪', n + ' chant' + (n > 1 ? 's' : '')]); }
-  if (tab !== 'sets') { const n = [...sets.values()].filter(x => inSpace(x) && !x.template && fold([x.name, ...itemsOf(x.id).map(itemTitle)].join(' ')).includes(f)).length; if (n) out.push(['sets', '📅', n + ' set' + (n > 1 ? 's' : '')]); }
-  if (tab !== 'notes') { const n = (await allNotes()).filter(x => !x.deleted && fold((x.title || '') + ' ' + (x.text || '')).includes(f)).length; if (n) out.push(['notes', '📝', n + ' note' + (n > 1 ? 's' : '')]); }
+  if (tab !== 'songs') { let n = 0; for (const s of songs.values()) if (inSpace(s) && songMatch(s, f) !== null) n++; if (n) out.push(['songs', '♪', n + ' chant' + (n > 1 ? 's' : '')]); }
+  if (tab !== 'sets') { const n = [...sets.values()].filter(x => inSpace(x) && !x.template && foldOf(x, [x.name, ...itemsOf(x.id).map(itemTitle)].join(' ')).includes(f)).length; if (n) out.push(['sets', '📅', n + ' set' + (n > 1 ? 's' : '')]); }
+  if (tab !== 'notes') { const n = (await allNotes()).filter(x => !x.deleted && foldOf(x, (x.title || '') + ' ' + (x.text || '')).includes(f)).length; if (n) out.push(['notes', '📝', n + ' note' + (n > 1 ? 's' : '')]); }
   return out.length ? `<div class="xsearch"><small>Aussi :</small>${out.map(([t, i, l]) => `<button type="button" data-xt="${t}">${i} ${l}</button>`).join('')}</div>` : '';
 }
 async function drawOtherHits() {
@@ -4285,47 +4430,71 @@ $('#grid').addEventListener('click', async e => {
 // comparateur préparé une seule fois (bien plus rapide que localeCompare à chaque comparaison)
 const titleColl = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
 const cmpTitle = (a, b) => titleColl.compare(a.title || '', b.title || '');
-// ---------- Recherche dans les paroles ----------
+// ---------- Recherche dans les titres et les paroles ----------
 // Sans tenir compte des accents ni des majuscules (« seche tout rivie » trouve « Séché tout riviè »).
 const fold = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'").replace(/\s+/g, ' ');
-const lyrIdx = new Map();
-const metaIdx = new Map();
-// Prépare les paroles de tous les chants en arrière-plan (petits morceaux quand l'app est au
-// repos), pour que la première recherche dans les paroles soit immédiate.
-function warmLyrics() {
-  const all = [...songs.values()]; let i = 0;
-  const idle = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 8 }), 60));
-  const step = dl => { const end = performance.now() + Math.min(10, Math.max(4, dl.timeRemaining())); while (i < all.length && performance.now() < end) lyricsOf(all[i++]); if (i < all.length) idle(step); };
-  setTimeout(() => idle(step), 2500);
+const foldMemo = new WeakMap(); // texte replié d'un objet, refait seulement si le texte a changé
+const foldOf = (o, t) => { const e = foldMemo.get(o); if (e && e.t === t) return e.f; const f = fold(t); foldMemo.set(o, { t, f }); return f; };
+// Tous les chants dans l'ordre des titres : triés une seule fois tant que rien ne change
+let azList = [], azGen = -1;
+function songsAZ() {
+  if (azGen === dataGen) return azList;
+  const had = new Set(azList.map(s => s.id)), l = azList.map(s => songs.get(s.id)).filter(Boolean);
+  for (const s of songs.values()) if (!had.has(s.id)) l.push(s);
+  azList = l.sort(cmpTitle); azGen = dataGen; return azList;
 }
-function lyricsOf(s) {
-  const src = s.chordpro || '';
-  let e = lyrIdx.get(s.id); if (e && e.src === src) return e;
-  const lines = src.split('\n').filter(l => !/^\s*\{/.test(l)).map(l => l.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim()).filter(l => l && !/^[|.\s%x×\d:()]+$/i.test(l));
-  e = { src, lines, norm: lines.map(fold), all: fold(lines.join(' ')) }; lyrIdx.set(s.id, e); return e;
+// Index par chant : titre, infos (artiste, style, thèmes) et paroles « repliés ». Les lignes de paroles ne sont
+// recalculées que pour les résultats affichés.
+const srchIdx = new Map();
+function songIdx(s) {
+  let e = srchIdx.get(s.id); if (e && e.gen === dataGen) return e;
+  const raw = [s.title, s.artist, s.style, ...(s.tags || [])].join(' ');
+  if (!e || e.raw !== raw) { e = { gen: 0, raw, meta: fold(raw), title: fold(s.title || ''), src: e ? e.src : null, lyr: e ? e.lyr : '' }; srchIdx.set(s.id, e); }
+  e.gen = dataGen; return e;
 }
-// Résultat : null (pas trouvé), true (titre, artiste, thème…) ou la ligne de paroles trouvée
+const foldTitle = s => songIdx(s).title;
+const lyrLines = src => src.split('\n').filter(l => !/^\s*\{/.test(l)).map(l => l.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim()).filter(l => l && !/^[|.\s%x×\d:()]+$/i.test(l));
+function songLyr(s, e = songIdx(s)) { const src = s.chordpro || ''; if (e.src !== src) { e.lyr = src ? fold(lyrLines(src).join(' ')) : ''; e.src = src; } return e.lyr; }
+// Prépare les paroles en arrière-plan (petits morceaux quand l'app est au repos), seulement quand on peut en avoir
+// besoin : onglet Chants ouvert, ou champ de recherche touché. La première recherche est ainsi immédiate.
+let warmOn = false, warmGen = -1;
+function warmLyrics(ms = 0) {
+  if (warmOn || warmGen === dataGen) return; warmOn = true;
+  let all = null, i = 0, g = 0;
+  const idle = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 8 }), 50));
+  const step = dl => {
+    if (!all) { all = songsAZ(); g = dataGen; }
+    const end = performance.now() + Math.min(10, Math.max(4, dl.timeRemaining()));
+    while (i < all.length && performance.now() < end) songLyr(all[i++]);
+    if (i < all.length) idle(step); else { warmOn = false; warmGen = g; }
+  };
+  setTimeout(() => idle(step), ms);
+}
+$('#q').addEventListener('focus', () => warmLyrics());
+let qWords = { q: null, w: [] };
+const wordsOf = q => { if (qWords.q !== q) qWords = { q, w: q.split(' ').filter(Boolean) }; return qWords.w; };
+// Résultat : null (pas trouvé), true (titre, artiste, thème…) ou 'lyr' (trouvé dans les paroles, voir hitLine)
 function songMatch(s, q) {
   if (!q) return true;
-  const words = q.split(' ').filter(Boolean);
-  const raw = [s.title, s.artist, s.style, ...(s.tags || [])].join(' ');
-  let mc = metaIdx.get(s.id); if (!mc || mc.raw !== raw) { mc = { raw, f: fold(raw) }; metaIdx.set(s.id, mc); }
-  const meta = mc.f;
-  if (words.every(w => meta.includes(w))) return true;
-  const L = lyricsOf(s);
-  if (!L.lines.length) return null;
-  if (!L.all.includes(q) && !words.every(w => L.all.includes(w))) return null;
-  let i = L.norm.findIndex(n => n.includes(q)); if (i < 0) i = L.norm.findIndex(n => n.includes(words[0]));
-  return i < 0 ? L.lines[0] : L.lines[i];
+  const w = wordsOf(q), e = songIdx(s);
+  if (w.every(x => e.meta.includes(x))) return true;
+  const l = songLyr(s, e);
+  return l && (l.includes(q) || w.every(x => l.includes(x))) ? 'lyr' : null;
+}
+// La ligne de paroles qui contient le texte cherché
+function hitLine(s, q) {
+  const l = lyrLines(s.chordpro || ''), n = l.map(fold);
+  let i = n.findIndex(x => x.includes(q)); if (i < 0) i = n.findIndex(x => x.includes(wordsOf(q)[0]));
+  return l[Math.max(0, i)] || '';
 }
 // Ordre des résultats d'une recherche : titre qui commence par le texte cherché, puis titre qui
 // le contient, puis artiste/style/étiquettes, puis les paroles seulement.
 function searchRank(s, q, m) {
   if (!q || m === null) return 9;
   if (m !== true) return 3;
-  const t = fold(s.title || ''), words = q.split(' ').filter(Boolean);
+  const t = foldTitle(s);
   if (t.startsWith(q)) return 0;
-  if (t.includes(q) || words.every(w => t.includes(w))) return 1;
+  if (t.includes(q) || wordsOf(q).every(w => t.includes(w))) return 1;
   return 2;
 }
 // Met en évidence le texte cherché dans la ligne (en ignorant les accents)
@@ -4335,31 +4504,42 @@ function markHit(line, q) {
   if (k < 0 || fold(line).length !== line.length) return esc(line); // positions sûres seulement si même longueur
   return esc(line.slice(0, k)) + '<mark>' + esc(line.slice(k, k + len)) + '</mark>' + esc(line.slice(k + len));
 }
+// Chants de cet espace, triés, avec les thèmes et le nombre de fois joués : refait seulement si quelque chose a changé
+let songsB = { k: '' }, songsLast = null;
+function songsBase() {
+  const sort = pref('songSort', 'az'), k = [dataGen, space, sort, todayISO()].join('|');
+  if (songsB.k === k) return songsB;
+  const mine = songsAZ().filter(inSpace), plays = playCounts(space || null), used = new Map(); let nfav = 0;
+  for (const x of mine) { if (x.fav) nfav++; for (const g of x.tags || []) used.set(g, (used.get(g) || 0) + 1); }
+  // déjà dans l'ordre des titres : les autres tris partent de là (à égalité, l'ordre des titres reste)
+  const tsOf = x => { let m = 0; for (const t of Object.values(x._ts || {})) if (typeof t === 'number' && t > m) m = t; return m; };
+  const keyIdx = k => { const r = /m$/.test(k || '') ? k.slice(0, -1) : k; const i = ROOTS.indexOf(r); return i < 0 ? 99 : i * 2 + (/m$/.test(k || '') ? 1 : 0); };
+  const val = sort === 'recent' ? x => -tsOf(x) : sort === 'played' ? x => -(plays.get(x.id) || 0) : sort === 'key' ? x => keyIdx(x.key) : null;
+  if (val) { const v = new Map(mine.map(x => [x, val(x)])); mine.sort((a, b) => v.get(a) - v.get(b)); }
+  return songsB = { k, mine, plays, used, nfav, sort };
+}
 function renderSongs() {
-  const q = fold($('#q').value.trim());
-  const mine = [...songs.values()].filter(inSpace);
-  // Thèmes présents dans cet espace : barre de filtres
-  const used = new Map(); for (const x of mine) for (const g of x.tags || []) used.set(g, (used.get(g) || 0) + 1);
-  const nfav = mine.filter(x => x.fav).length;
+  const q = fold($('#q').value.trim()), B = songsBase(), { mine, plays, used, nfav, sort } = B; warmLyrics(1500);
   let tf = pref('tagFilter', ''); if (tf && tf !== '★' && !used.has(tf)) tf = ''; if (tf === '★' && !nfav) tf = '';
-  const sort = pref('songSort', 'az');
   // barre : tri, sélection, favoris, thèmes
   html($('#tagbar'), (mine.length > 1 ? `<button data-sort="1" class="sortb">↕ ${SORTS[sort] || SORTS.az}</button><button data-selm="1" class="selb">☑ Sélectionner</button>` : '') + (mine.length >= 8 && canEdit(space || null) ? '<button data-bimp="1" class="selb" title="Importer des fichiers ChordPro, NWC (ou .zip)">⇪ Importer</button>' : '')
     + (used.size || nfav ? `<button data-tf="" class="${tf ? '' : 'on'}">Tous</button>` : '') + (nfav ? `<button data-tf="★" class="${tf === '★' ? 'on' : ''}">★ Favoris <i>${nfav}</i></button>` : '')
     + [...used].sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([g, n]) => `<button data-tf="${esc(g)}" class="${g === tf ? 'on' : ''}">${esc(g)} <i>${n}</i></button>`).join(''));
   $('#tagbar').classList.toggle('hidden', mine.length < 2 && !used.size);
-  const hits = new Map(), plays = playCounts(space || null);
-  const tsOf = x => Math.max(0, ...Object.values(x._ts || {}).filter(v => typeof v === 'number'));
-  const keyIdx = k => { const r = /m$/.test(k || '') ? k.slice(0, -1) : k; const i = ROOTS.indexOf(r); return i < 0 ? 99 : i * 2 + (/m$/.test(k || '') ? 1 : 0); };
-  const cmp = sort === 'recent' ? (a, b) => tsOf(b) - tsOf(a) : sort === 'played' ? (a, b) => (plays.get(b.id) || 0) - (plays.get(a.id) || 0) || cmpTitle(a, b) : sort === 'key' ? (a, b) => keyIdx(a.key) - keyIdx(b.key) || cmpTitle(a, b) : cmpTitle;
-  const rank = new Map();
-  let list = mine.sort(cmp).filter(s => { if (tf === '★' ? !s.fav : tf && !(s.tags || []).includes(tf)) return false; const m = songMatch(s, q); if (m === null) return false; if (m !== true) hits.set(s.id, m); if (q) rank.set(s.id, searchRank(s, q, m)); return true; });
-  if (q) list = list.sort((a, b) => rank.get(a.id) - rank.get(b.id));
+  // Chaque lettre de plus part des résultats précédents (ils ne peuvent que diminuer)
+  const L = songsLast, from = L && L.B === B && L.tf === tf && L.q && q.startsWith(L.q) ? L.list : mine, found = [], by = [[], [], [], []], lyr = new Set();
+  for (const s of from) {
+    if (tf === '★' ? !s.fav : tf && !(s.tags || []).includes(tf)) continue;
+    const m = songMatch(s, q); if (m === null) continue;
+    found.push(s); if (q) by[searchRank(s, q, m)].push(s); if (m === 'lyr') lyr.add(s.id);
+  }
+  songsLast = { B, tf, q, list: found };
+  const list = q ? by.flat() : found;
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
   songListIds = list.map(s => s.id);
   const sig = 'songs|' + dataGen + '|' + space + '|' + q + '|' + tf + '|' + sort + '|' + notation + '|' + document.body.classList.contains('selmode') + '|' + [...selSet].join(',') + '|' + list.length;
-  htmlRowsLazy($('#grid'), list.length, k => { const s = list[k]; return `<button class="songc${selSet.has(s.id) ? ' sel' : ''}" data-song="${esc(s.id)}"><span class="art${s.key ? keyTone(s.key) : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${s.fav ? '<em class="favs">★</em>' : ''}${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${plays.get(s.id) ? `<em class="plays">▶ ${plays.get(s.id)}×</em>` : ''}${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || (plays.get(s.id) ? '' : '—'))}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${hits.has(s.id) ? `<span class="lyhit">« ${markHit(hits.get(s.id), q)} »</span>` : ''}</span></button>`; },
-    emptyHTML(q || tf ? 'search' : 'songs', q ? 'Aucun résultat' : tf ? 'Aucun chant ici' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'), sig);
+  htmlRowsLazy($('#grid'), list.length, k => { const s = list[k]; return `<button class="songc${selSet.has(s.id) ? ' sel' : ''}" data-song="${esc(s.id)}"><span class="art${s.key ? keyTone(s.key) : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${s.fav ? '<em class="favs">★</em>' : ''}${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${plays.get(s.id) ? `<em class="plays">▶ ${plays.get(s.id)}×</em>` : ''}${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || (plays.get(s.id) ? '' : '—'))}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${lyr.has(s.id) ? `<span class="lyhit">« ${markHit(hitLine(s, q), q)} »</span>` : ''}</span></button>`; },
+    !q && !tf && nowSyncing() ? nsyncHTML(space ? 'des chants de l\'équipe' : 'de tes chants') : emptyHTML(q || tf ? 'search' : 'songs', q ? 'Aucun résultat' : tf ? 'Aucun chant ici' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'), sig, 'songs|' + space + '|' + q + '|' + tf + '|' + sort);
 }
 // ---------- Temps de l'année chrétienne : couleurs de saison et verset du jour ----------
 // Thème de Noël : automatiquement du 1er décembre au 6 janvier (Épiphanie), sauf s'il est désactivé
@@ -4544,7 +4724,7 @@ function renderSets() {
   };
   const first = !q && up[0];
   html($('#grid'), (q ? '' : roleAskCard()) + verseCard(q) + ((first ? hero(first) : '') + (up.length > (first ? 1 : 0) ? '<h4>À venir</h4>' + up.slice(first ? 1 : 0).map(s => card(s)).join('') : '') + (past.length ? '<h4>Passés</h4>' + past.map(s => card(s, true)).join('') : '')
-    || emptyHTML(q ? 'search' : 'sets', q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun set.<br>Touchez + pour préparer le premier.' : 'Aucun set dans l\'équipe pour l\'instant.') + (!q && !space ? '<button type="button" class="alt demobtn" data-demo>Créer un set d\'exemple</button>' : '')));
+    || (!q && nowSyncing() ? nsyncHTML(space ? 'des sets de l\'équipe' : 'de tes sets') : '') || emptyHTML(q ? 'search' : 'sets', q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun set.<br>Touchez + pour préparer le premier.' : 'Aucun set dans l\'équipe pour l\'instant.') + (!q && !space ? '<button type="button" class="alt demobtn" data-demo>Créer un set d\'exemple</button>' : '')));
 }
 
 // ---------- Enregistrements d'une fiche (chant ou chant d'un set) ----------
@@ -4818,7 +4998,7 @@ function renderSong(t) {
   drawSongStats(s); drawVersions(s); songArr.draw(); songFolds(s);
   const used = [...sets.values()].filter(x => !x.template && itemsOf(x.id).some(i => i.songId === s.id)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   html($('#s-used'), used.length ? used.map(x => `<button data-goset="${esc(x.id)}">${esc((dShort(x.date) ? dShort(x.date) + ' · ' : '') + (clean(x.name || '') || 'Set sans nom'))} ›</button>`).join('') : '<span>Dans aucun set pour l\'instant.</span>');
-  if (t.focus) { t.focus = false; setTimeout(() => $('#s-title').focus(), 60); }
+  if (t.focus) { t.focus = false; focusSoon('#s-title'); }
 }
 function drawLinks(s) {
   html($('#s-linkview'), (s.links || '').split(/\s+/).filter(u => /^https?:\/\/\S+$/i.test(u))
@@ -4887,7 +5067,7 @@ function renderSet(t) {
   $('#set [data-back] span').textContent = s.template ? 'Modèles' : $('#set [data-back] span').textContent;
   $('#set-mod').textContent = modLine(s);
   drawItems(s); drawRecapCard(s);
-  if (t.focus) { t.focus = false; setTimeout(() => $('#set-name').focus(), 60); }
+  if (t.focus) { t.focus = false; focusSoon('#set-name'); }
   drawOfflineBtn(sets.get(t.id)); drawProgRow(s);
 }
 const ARROW = d => `<svg viewBox="0 0 24 24"><path d="${d ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'}"/></svg>`;
@@ -5041,11 +5221,11 @@ bindSet('#set-place', v => ({ place: v }));
 $('#set-add').onclick = () => { const s = curSet(); if (s && canEdit(s.team)) songPicker(s); };
 function songPicker(set) {
   const sh = sheet('<p>Ajouter un chant</p><input class="fld pq" placeholder="Rechercher ou taper un nouveau titre…" autocomplete="off"><div class="pick"></div><button class="cancel">Fermer</button>');
-  const q = sh.querySelector('.pq'), box = sh.querySelector('.pick');
+  const q = sh.querySelector('.pq'), box = sh.querySelector('.pick'); warmLyrics();
   const draw = () => {
     const v = clean(q.value).toLowerCase(), inSet = new Set(itemsOf(set.id).map(i => i.songId));
-    const list = [...songs.values()].filter(s => (s.team || '') === (set.team || '') && clean(s.title || '') && (!v || songMatch(s, fold(v)) !== null)).sort(cmpTitle);
-    if (v) { const fv = fold(v), rk = new Map(list.map(s => [s.id, searchRank(s, fv, songMatch(s, fv))])); list.sort((a, b) => rk.get(a.id) - rk.get(b.id)); }
+    const fv = fold(v), rk = new Map(), list = songsAZ().filter(s => { if ((s.team || '') !== (set.team || '') || !clean(s.title || '')) return false; const m = songMatch(s, fv); if (m === null) return false; if (v) rk.set(s.id, searchRank(s, fv, m)); return true; });
+    if (v) list.sort((a, b) => rk.get(a.id) - rk.get(b.id));
     box.innerHTML = (v && !list.some(s => clean(s.title).toLowerCase() === v) ? `<button class="create">+ Créer le chant « ${esc(clean(q.value))} »</button>` : '')
       + (v ? `<button class="tmpadd">＋ Ajouter « ${esc(clean(q.value))} » sans fiche<small>Titre provisoire : rien n'est ajouté à ta bibliothèque. Tu pourras le relier plus tard.</small></button>` : '')
       // au plus 80 lignes : une grande bibliothèque (2 000 chants) reste fluide à chaque lettre tapée
@@ -5151,22 +5331,25 @@ function setAudioList(set) {
 }
 // « Prêt pour dimanche » : à chaque synchro, les enregistrements des sets des 3 prochains jours sont
 // téléchargés sur l'appareil tout seuls (même ceux effacés pour la place), pour jouer sans Internet.
-let autoOffBusy = false;
+let autoOffBusy = false, offSeen = '';
 const soonSets = () => {
   const iso = k => { const d = new Date(); d.setDate(d.getDate() + k); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
   const a = iso(0), b = iso(3);
   return [...sets.values()].filter(x => !x.deleted && !x.template && x.date && x.date >= a && x.date <= b);
 };
 async function autoOffline() {
-  if (!sb || !user || !navigator.onLine || autoOffBusy || pref('autoOff', '1') !== '1') return 0;
-  autoOffBusy = true; let n = 0;
+  if (!sb || !linked() || !navigator.onLine || autoOffBusy || pref('autoOff', '1') !== '1') return 0;
+  const sig = () => [todayISO(), dataGen, audGen].join();
+  if (offSeen === sig()) return 0; // déjà vérifié, et rien n'a bougé depuis
+  autoOffBusy = true; let n = 0, left = 0;
   try {
     for (const set of soonSets()) await progPrefetch(set);
     for (const set of soonSets()) for (const r of setAudioList(set)) {
       if (r.deleted || await getAudio(r.id)) continue;
-      const fl = audioFail.get(r.id); if (fl && Date.now() - fl.t < 10 * 60000) continue;
-      try { if (await fetchAudioFile(r.id, r.owner || r.uid || user.id)) n++; } catch (e) { audioFail.set(r.id, { t: Date.now(), n: Math.min(6, ((fl && fl.n) || 0) + 1) }); }
+      const fl = audioFail.get(r.id); if (fl && Date.now() - fl.t < 10 * 60000) { left++; continue; }
+      try { if (await fetchAudioFile(r.id, r.owner || r.uid || user.id)) n++; else left++; } catch (e) { left++; audioFail.set(r.id, { t: Date.now(), n: Math.min(6, ((fl && fl.n) || 0) + 1) }); }
     }
+    offSeen = left ? '' : sig();
     if (n) { try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {} const cs = curSet(); if (cs) drawOfflineBtn(cs); }
   } finally { autoOffBusy = false; }
   return n;
@@ -5201,6 +5384,7 @@ async function offlineSheet(set) {
     if (!navigator.onLine) { toast('Pas de connexion : réessaie quand tu auras Internet.'); return; }
     if (!user) { toast('Connecte-toi pour télécharger les enregistrements de l\'équipe.'); return; }
     go.disabled = true; go.textContent = 'Téléchargement…';
+    if (!(await linkWait())) { go.disabled = false; go.textContent = 'Réessayer'; toast('Pas de connexion : réessaie quand tu auras Internet.'); return; }
     try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
     let st = await setOfflineState(set), fail = 0;
     for (const r of st.recs) {
@@ -5280,14 +5464,14 @@ function drawTmp({ it }) {
 function findSongSheet(head, q0, team, onPick) {
   const sh = sheet(`<p></p><input class="fld pq" placeholder="Rechercher un chant…" autocomplete="off"><div class="pick"></div><button class="cancel">Fermer</button>`);
   sh.querySelector('p').textContent = head;
-  const q = sh.querySelector('.pq'), box = sh.querySelector('.pick'); q.value = q0 || '';
+  const q = sh.querySelector('.pq'), box = sh.querySelector('.pick'); q.value = q0 || ''; warmLyrics();
   const mine = s => (s.team || null) === (team === undefined ? (space || null) : (team || null)) ? 0 : 1;
   const draw = () => {
-    const fv = fold(clean(q.value)), all = [...songs.values()].filter(s => !s.deleted && clean(s.title || '') && (team === undefined || (s.team || null) === (team || null)));
+    const fv = fold(clean(q.value)), all = songsAZ().filter(s => !s.deleted && clean(s.title || '') && (team === undefined || (s.team || null) === (team || null)));
     // d'abord titre / paroles, puis mot par mot : un titre approximatif retrouve quand même le chant
-    let list = all.filter(s => !fv || songMatch(s, fv) !== null);
-    if (fv && !list.length) { const ws = fv.split(' ').filter(w => w.length > 2); list = all.filter(s => ws.some(w => fold(s.title).includes(w))); }
-    if (fv) { const rk = new Map(list.map(s => [s.id, searchRank(s, fv, songMatch(s, fv))])); list.sort((a, b) => mine(a) - mine(b) || (rk.get(a.id) ?? 9) - (rk.get(b.id) ?? 9)); } else list.sort((a, b) => mine(a) - mine(b) || cmpTitle(a, b));
+    const rk = new Map(); let list = all.filter(s => { const m = songMatch(s, fv); if (m === null) return false; rk.set(s.id, searchRank(s, fv, m)); return true; });
+    if (fv && !list.length) { const ws = fv.split(' ').filter(w => w.length > 2); list = all.filter(s => ws.some(w => foldTitle(s).includes(w))); }
+    list.sort((a, b) => mine(a) - mine(b) || (rk.get(a.id) ?? 9) - (rk.get(b.id) ?? 9)); // à égalité : ordre des titres
     box.innerHTML = list.slice(0, 60).map(s => `<button data-pick="${esc(s.id)}"><b>${esc(clean(s.title))}</b>${s.artist ? `<small>${esc(s.artist)}</small>` : ''}${team === undefined && s.team ? `<small>${esc(spaceName(s.team))}</small>` : ''}${s.key ? `<span class="key${keyTone(s.key)}">${esc(keyLabel(s.key))}</span>` : ''}</button>`).join('') || '<p class="empty-st">Aucun chant trouvé : essaie un autre mot du titre ou des paroles.</p>';
   };
   q.addEventListener('input', draw); draw();
@@ -5423,7 +5607,7 @@ $('#it-del').onclick = () => {
     for (const r of recsOf(c.it.id)) remove('rec', r);
     remove('item', c.it);
     nav.pop(); render();
-  });
+  }, 'Retirer du set');
 };
 // =====================================================================
 // =====================  Vidéos (gardées sur l'appareil)  =============
@@ -5617,7 +5801,7 @@ async function vrecOpen(parentId, team, title, opts) {
   const caps = () => { try { const t = rawV(); return t && t.getCapabilities ? t.getCapabilities() : {}; } catch (e) { return {}; } };
   function camExtras() {
     // vumètre : crête du son du micro
-    try { if (actx) actx.close(); } catch (e) {}
+    acClose(actx);
     actx = null; an = null;
     try {
       if (stream.getAudioTracks().length) {
@@ -5780,7 +5964,7 @@ function rtcCfg() {
   const ttl = turnInfo.st === 'ok' ? 3 * 3600e3 : 10 * 60e3;
   if (!turnP || Date.now() - turnAt > ttl) {
     turnAt = Date.now();
-    turnP = (sb && user ? sb.functions.invoke('turn-creds', { body: {} }) : Promise.reject(new Error('compte')))
+    turnP = (sb && linked() ? sb.functions.invoke('turn-creds', { body: {} }) : Promise.reject(new Error('compte')))
       .then(async ({ data, error }) => { let d = data || {}; if (error && error.context && error.context.json) { try { d = await error.context.json(); error = null; } catch (e) {} } if (error || !d.ok) { turnInfo = { st: d.reason || 'erreur', used: d.used, cap: d.cap }; return null; } turnInfo = { st: 'ok', used: d.used, cap: d.cap }; return d.iceServers; })
       .catch(() => { turnInfo = { st: 'erreur' }; return null; });
   }
@@ -5806,7 +5990,7 @@ async function relayBytes(pc, memo) {
 }
 const camOn = new Map(); // évènement → Set de fonctions
 function camJoin() {
-  if (!sb || !user) return Promise.reject(new Error('compte'));
+  if (!sb || !linked()) return Promise.reject(new Error('compte'));
   camUsers++;
   if (camReady) return camReady;
   camReady = new Promise((res, rej) => {
@@ -6267,7 +6451,7 @@ async function vtSheet(firstId, preIds) {
   draw();
 }
 async function vtRun(force) {
-  if (vtBusy || !user || !sb || !navigator.onLine) return; vtBusy = true;
+  if (vtBusy || !linked() || !sb || !navigator.onLine) return; vtBusy = true;
   let retry = false;
   try { await vtUpload(); } catch (e) { console.warn('envoi vidéo', e); vtBar(''); retry = true; }
   try { await vtReceive(force); } catch (e) { console.warn('réception vidéo', e); vtBar(''); retry = true; vtPolled = 0; }
@@ -6855,33 +7039,46 @@ async function openShared(token) {
 // =====================================================================
 // ==========  Fonctionnement sans Internet (service worker)  ==========
 // =====================================================================
-// L'app elle-même est gardée sur l'appareil : elle s'ouvre même sans réseau. Les modifications
-// faites hors ligne sont envoyées au retour du réseau.
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(e => console.warn('hors ligne indisponible', e));
-// Nouvelle version en ligne ? (l'app installée sur l'écran d'accueil peut rester ouverte des jours)
+// L'app elle-même est gardée sur l'appareil : elle s'ouvre aussitôt, sans attendre le réseau (voir sw.js).
+// Les modifications faites hors ligne sont envoyées au retour du réseau.
+const SW = 'serviceWorker' in navigator && /^https?:$/.test(location.protocol) ? navigator.serviceWorker : null;
+if (SW) SW.register('sw.js').catch(e => console.warn('hors ligne indisponible', e));
 const APP_V = +((document.querySelector('.ver') || {}).textContent || '').replace(/\D/g, '') || 0;
+// Nouvelle version (déjà téléchargée en entier par sw.js) : si on n'a encore rien touché depuis l'ouverture,
+// elle s'affiche toute seule ; sinon une barre la propose (l'app installée peut rester ouverte des jours).
+let handled = false; // quelque chose a été touché depuis l'ouverture
+for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { handled = true; }, { once: true, capture: true, passive: true });
+function newVersion(v, hard) {
+  if (!(v > APP_V) || document.querySelector('.updbar')) return;
+  let once = true; try { once = sessionStorage.getItem('autoUpd') !== String(v); if (once) sessionStorage.setItem('autoUpd', String(v)); } catch (e) { once = false; }
+  if (once && !hard && !handled && !document.hidden && performance.now() < 20000 && !rec && !playing && !nav.length && !document.querySelector('.sheet')) { location.reload(); return; }
+  const bar = document.createElement('div'); bar.className = 'updbar';
+  bar.innerHTML = `<span>Nouvelle version disponible (v${v})</span><button type="button">Mettre à jour</button>`;
+  bar.querySelector('button').onclick = async () => {
+    await flush();
+    if (hard) { try { for (const k of await caches.keys()) if (/^sets-v/.test(k)) await caches.delete(k); } catch (e) {} } // la copie gardée est restée ancienne : on repart du réseau
+    location.reload();
+  };
+  document.body.append(bar);
+}
+if (SW) {
+  SW.addEventListener('message', e => { if (e.data && e.data.type === 'version') newVersion(e.data.v); });
+  setTimeout(() => { if (SW.controller) SW.controller.postMessage({ type: 'version?' }); }, 1500);
+}
 let lastCheck = 0;
 async function checkUpdate() {
   if (!/^https?:$/.test(location.protocol) || !navigator.onLine || Date.now() - lastCheck < 60000 || document.querySelector('.updbar')) return;
   lastCheck = Date.now();
   try {
-    const t = await (await fetch('index.html?check=' + Date.now(), { cache: 'no-store' })).text();
-    const v = +((t.match(/· v(\d+)/) || [])[1] || 0);
-    if (v > APP_V) {
-      const bar = document.createElement('div'); bar.className = 'updbar';
-      bar.innerHTML = `<span>Nouvelle version disponible (v${v})</span><button type="button">Mettre à jour</button>`;
-      bar.querySelector('button').onclick = async () => {
-        try { const r = await navigator.serviceWorker.getRegistration(); if (r) await r.update(); } catch (e) {}
-        location.reload();
-      };
-      document.body.append(bar);
-    }
+    const r = SW && await SW.getRegistration(); if (r) r.update().catch(() => {}); // sw.js a changé → il télécharge la nouvelle version, puis nous prévient
+    const t = await (await fetch('index.html?check=' + Date.now(), { cache: 'no-store' })).text(), v = +((t.match(/· v(\d+)/) || [])[1] || 0);
+    if (v > APP_V) { if (r && r.active) setTimeout(() => newVersion(v, true), 60000); else newVersion(v); } // pas prévenu au bout d'une minute : on la propose quand même
   } catch (e) {}
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkUpdate(); applySeason(); } });
 addEventListener('online', checkUpdate);
 setInterval(checkUpdate, 15 * 60000);
-setTimeout(checkUpdate, 3000);
+setTimeout(checkUpdate, 1200);
 
 
 // =====================================================================
@@ -9077,7 +9274,7 @@ function applyCpText(s, raw, how) {
   const text = toChordPro(String(raw || '').replace(/\r/g, ''));
   if (!clean(text)) { toast('Rien à importer : le texte est vide.'); return; }
   const go2 = () => { const fill = cpFill(s, text); edit('song', s, fill); render(); toast(how + (Object.keys(fill).length > 1 ? ' (fiche complétée)' : '')); };
-  if (clean(s.chordpro || '')) ask('Remplacer les paroles et accords actuels ?', go2); else go2();
+  if (clean(s.chordpro || '')) ask('Remplacer les paroles et accords actuels ?', go2, 'Remplacer'); else go2();
 }
 $('#s-cpfile').addEventListener('change', async () => {
   const f = $('#s-cpfile').files && $('#s-cpfile').files[0]; $('#s-cpfile').value = '';
@@ -9611,13 +9808,12 @@ function inboxToSetItem(r) {
 // Lier à un chant : l'enregistrement rejoint les enregistrements de la fiche
 function inboxToSong(r) {
   const sh = sheet('<p>Lier à un chant</p><input class="fld ibq" placeholder="Chercher un chant (titre, paroles…)" autocomplete="off" enterkeyhint="search"><div class="ibres"></div><button class="cancel">Annuler</button>');
-  const q = sh.querySelector('.ibq');
+  const q = sh.querySelector('.ibq'); warmLyrics();
   const draw = () => {
     // même recherche que partout : titre d'abord, puis artiste/thème, puis paroles ; mon espace en premier
     const f = fold(q.value.trim());
-    const res = [...songs.values()].filter(s => (!s.team || teamOf(s.team)) && clean(s.title || '') && (!f || songMatch(s, f) !== null));
-    const rk = f ? new Map(res.map(s => [s.id, searchRank(s, f, songMatch(s, f))])) : null;
-    res.sort((a, b) => ((a.team || null) === (space || null) ? 0 : 1) - ((b.team || null) === (space || null) ? 0 : 1) || (rk ? rk.get(a.id) - rk.get(b.id) : 0) || cmpTitle(a, b));
+    const rk = new Map(), res = songsAZ().filter(s => { if ((s.team && !teamOf(s.team)) || !clean(s.title || '')) return false; const m = songMatch(s, f); if (m === null) return false; rk.set(s.id, searchRank(s, f, m)); return true; });
+    res.sort((a, b) => ((a.team || null) === (space || null) ? 0 : 1) - ((b.team || null) === (space || null) ? 0 : 1) || rk.get(a.id) - rk.get(b.id)); // à égalité : ordre des titres
     html(sh.querySelector('.ibres'), (res.slice(0, 60).map(s => `<button type="button" data-s="${esc(s.id)}"><b>${esc(clean(s.title || ''))}</b><small>${esc([s.key && keyLabel(s.key), s.artist, s.team ? spaceName(s.team) : 'Mon espace'].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="empty-st">Aucun chant trouvé.</p>')
       + (res.length > 60 ? `<p class="empty-st pmore">+ ${res.length - 60} autres : tape quelques lettres du titre.</p>` : ''));
   };
@@ -9671,12 +9867,12 @@ document.addEventListener('keydown', e => {
 // Thème forcé : on bascule les règles « mode sombre » de la feuille de style (clair = jamais,
 // sombre = toujours, auto = selon le téléphone), sans dupliquer le CSS.
 let darkRules = null;
-function applyTheme() {
+function applyTheme(first) {
   const t = pref('theme', '');
-  if (!darkRules) { darkRules = []; for (const sh of document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } for (const r of rules || []) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) darkRules.push([r, r.media.mediaText]); } }
-  for (const [r, orig] of darkRules) { try { r.media.mediaText = t === 'dark' ? 'all' : t === 'light' ? 'not all' : orig; } catch (e) {} }
+  if (t && !darkRules) { darkRules = []; for (const sh of document.styleSheets) { let rules; try { rules = sh.cssRules; } catch (e) { continue; } for (const r of rules || []) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) darkRules.push([r, r.media.mediaText]); } }
+  for (const [r, orig] of darkRules || []) { try { r.media.mediaText = t === 'dark' ? 'all' : t === 'light' ? 'not all' : orig; } catch (e) {} }
   document.documentElement.style.colorScheme = t || '';
-  barColor = ''; syncBarColor();
+  if (!first) { barColor = ''; syncBarColor(); }
 }
 function applyTextSize() { const z = +pref('textSize', '1'); document.body.style.zoom = z === 1 ? '' : String(z); }
 // Écran allumé : « scène » (par défaut) | « travail » (répétition et notes aussi) | « toujours »
@@ -9834,7 +10030,7 @@ function accountSheet() {
       const { error } = await sb.rpc('delete_my_account');
       if (error) { toast(/dernier_responsable/.test(errText(error)) ? 'Tu es le dernier responsable d\'une équipe : nomme d\'abord un autre responsable (onglet Membres).' : /compte_administrateur/.test(errText(error)) ? 'Le compte administrateur de l\'app ne peut pas être supprimé ici.' : 'Erreur : ' + errText(error)); return; }
       document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove());
-      await sb.auth.signOut();
+      leaving = true; await sb.auth.signOut(); try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
       for (const st of ['songs', 'sets', 'items', 'recs', 'pnotes', 'rsvps', 'notes', 'audio']) { try { for (const o of await all(st)) await del(st, o.id); } catch (e) {} }
       location.reload();
     };
@@ -9843,6 +10039,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [203, 'L\'app s\'ouvre aussitôt, même avec un réseau faible ou sans Internet, et ne télécharge plus que ce qui a changé au lieu de tout reprendre à chaque ouverture. La recherche est immédiate, et l\'app utilise bien moins de mémoire et de batterie. Ton compte est reconnu même hors ligne, et « Se déconnecter » ne concerne plus que l\'appareil que tu utilises.'],
   [202, 'Un enregistrement continue quand tu quittes la note : le petit lecteur reste en haut, et « Y aller » te ramène bien à l\'enregistrement.'],
   [200, 'Choisis ton rôle (musicien, directeur musical, choriste, lead) : le prochain set s\'adapte. Invitation d\'équipe par QR code, set d\'exemple pour découvrir, et « Signaler ou proposer » dans les Réglages. La base est maintenant sauvegardée chaque nuit.'],
   [199, 'Audios : chaque compte a une place limitée dans le cloud (200 Mo). Quand elle est pleine, les nouveaux audios restent sur l\'appareil et repartent dans le cloud dès qu\'il y a de la place. Suivi dans Réglages › Données.'],
@@ -9994,7 +10191,7 @@ async function notifSheet() {
   draw();
 }
 // Abonnement remis à jour à chaque ouverture (fuseau, appareil réabonné par le navigateur)
-async function pushRefresh() { if (!user || !sb || pref('nfOn', '') !== '1' || !pushOk() || Notification.permission !== 'granted') return; const sub = await pushSub(); if (sub) pushSave(sub, { reh: pref('nfReh', '1') === '1', set: pref('nfSet', '1') === '1' }); }
+async function pushRefresh() { if (!sb || !(await linkWait(20000)) || pref('nfOn', '') !== '1' || !pushOk() || Notification.permission !== 'granted') return; const sub = await pushSub(); if (sub) pushSave(sub, { reh: pref('nfReh', '1') === '1', set: pref('nfSet', '1') === '1' }); }
 // Toucher une notification : ouvre le set, ou Mes répétitions
 function openFromNotif(o) {
   if (o === 'vt') { vtPolled = 0; vtRun(true); return; }
@@ -10525,7 +10722,7 @@ function tunerSheet() {
   const stop = () => {
     if (!T.on) return; T.on = false; cancelAnimationFrame(T.raf);
     try { T.stream && T.stream.getTracks().forEach(x => x.stop()); } catch (e) {}
-    try { T.ctx && T.ctx.close(); } catch (e) {} // micro et moteur son libérés (écouteurs Bluetooth)
+    acClose(T.ctx); // micro et moteur son libérés (écouteurs Bluetooth)
     T.ctx = T.stream = null; audioSess('playback'); $t('.tmic').textContent = '🎤 Activer le micro'; keepAwake(awakeWanted()); reset('Touche « Activer le micro »');
   };
   $t('.tmic').onclick = async () => {
@@ -10543,7 +10740,7 @@ function tunerSheet() {
     } catch (e) { toast('Accès au micro refusé ou indisponible.'); stop(); }
   };
   // fermer la fenêtre coupe le micro
-  new MutationObserver((ms, ob) => { if (!sh.isConnected) { stop(); try { T.rctx && T.rctx.close(); } catch (e) {} ob.disconnect(); } }).observe(document.body, { childList: true });
+  new MutationObserver((ms, ob) => { if (!sh.isConnected) { stop(); acClose(T.rctx); ob.disconnect(); } }).observe(document.body, { childList: true });
   return sh;
 }
 // Cadran : angle −90° (gauche, −50 cents) à +90° (droite, +50 cents), centre (160,160)
@@ -10615,11 +10812,11 @@ frFields(document);
 new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) frFields(n); }).observe(document.body, { childList: true });
 undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
-applyTheme(); applyTextSize();
-applySeason(); render(); recFabSync(); warmLyrics(); syncBarColor(); rehBadge(); wildBadge(); setTimeout(() => recoverRec().catch(() => {}), 3000);
-{ const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }
+applyTheme(true); applyTextSize();
+applySeason(); render(); recFabSync(); requestAnimationFrame(() => setTimeout(syncBarColor)); setTimeout(() => slimDocs().catch(e => console.warn('allègement', e)), 9000); rehBadge(); wildBadge(); setTimeout(() => recoverRec().catch(() => {}), 3000);
+{ const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 220); } }
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
-if (!pref('toured', '') && !songs.size && !sets.size && !(await all('notes')).length && !roToken) setTimeout(tourSheet, 600);
+if (!pref('toured', '') && !songs.size && !sets.size && !(await allNotes()).length && !roToken) setTimeout(tourSheet, 600);
 else if (!roToken) {
   const ouv = (location.hash.match(/ouvrir=([^&]+)/) || [])[1];
   if (ouv) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} setTimeout(() => openFromNotif(decodeURIComponent(ouv)), 600); }
@@ -10630,20 +10827,38 @@ openRecLink(); // ouverte par le raccourci « Note vocale »
 if (sb) {
   sb.auth.onAuthStateChange((ev, session) => {
     if (ev === 'PASSWORD_RECOVERY') setTimeout(() => newPasswordSheet('Choisis ton nouveau mot de passe'), 300);
-    const was = user && user.id; user = session ? session.user : null;
+    // Jeton pas encore renouvelé (réseau absent ou trop lent) : le compte reste reconnu, les échanges reprendront tout seuls
+    if (!session && ev !== 'SIGNED_OUT' && savedUser()) { syncUI(); return; }
+    const was = user && user.id, before = authFor; user = session ? session.user : null; const id = authFor = user ? user.id : null;
     // Lien d'invitation ouvert sans être connecté : on explique et on ouvre la connexion
     if (!user && pref('pendingJoin', '') && !document.querySelector('.sheet:not(.ytminimode):not(.floatmini)')) {
       setTimeout(() => { cloudSheet(); toast('Pour rejoindre l\'équipe, crée ton compte (ou connecte-toi). L\'invitation s\'ouvrira ensuite.'); }, 400);
     }
-    if ((user && user.id) === was) { syncUI(); return; }
+    if (id === was && id === before) { syncUI(); return; }
     live();
-    if (user) { loadTeams(true).then(() => { checkPendingJoin(); setTimeout(() => adminDaily().catch(() => {}), 5000); }); sync(true).then(() => roleLink()).catch(() => {}); }
-    else { teams = []; members = []; space = ''; setPref('space', ''); refreshUI(true); }
+    if (user) {
+      for (const f of linkCbs.splice(0)) f();
+      if (id !== was) refreshUI(true);
+      loadTeams(true).then(() => { checkPendingJoin(); setTimeout(() => adminDaily().catch(() => {}), 5000); }); sync(true).then(() => roleLink()).catch(() => {});
+    } else {
+      // déconnexion voulue ; sinon (jeton refusé), l'équipe reste affichée : ce qui est sur l'appareil doit rester utilisable
+      if (leaving) { teams = []; members = []; space = ''; setPref('space', ''); }
+      else if (was) toast('Ta connexion a expiré sur cet appareil : reconnecte-toi (☁️). Rien n\'est perdu.');
+      leaving = false;
+      refreshUI(true);
+    }
     syncUI();
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(100); loadTeams(); } });
-  addEventListener('online', () => syncSoon(100)); addEventListener('offline', syncUI);
-  setInterval(() => { if (!document.hidden) sync(); }, 60000);
+  let day0 = todayISO();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    noteGen++; syncSoon(100);
+    if (!rtOk || Date.now() - teamsAt > 5 * 60000) loadTeams();
+    if (day0 !== todayISO()) { day0 = todayISO(); refreshUI(true); } // nouveau jour : « Aujourd'hui », « Demain »…
+  });
+  addEventListener('online', () => { if (user && !linked()) sb.auth.getSession().catch(() => {}); syncSoon(100); }); addEventListener('offline', syncUI);
+  // Chaque minute ; toutes les 3 min seulement quand le temps réel est branché (il apporte tout aussitôt)
+  setInterval(() => { if (!document.hidden && (!rtOk || syncErr || audioErr || Date.now() - pulledAt > 170000)) sync(); }, 60000);
 } else checkPendingJoin();
 document.addEventListener('click', e => { if (e.target.closest('[data-nretry]')) { haptic(); renderTab(); } });
 syncUI();

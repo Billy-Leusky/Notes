@@ -413,3 +413,35 @@ alter table public.push_log enable row level security;
 -- select cron.schedule('push-rappels', '*/15 * * * *', $$ select net.http_post(url := '<URL du projet>/functions/v1/push',
 --   headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-key', (select decrypted_secret from vault.decrypted_secrets where name = 'push_cron_key')),
 --   body := '{}'::jsonb, timeout_milliseconds := 30000); $$);
+
+-- v203 : contrôle léger de la synchro (lecture seule, limité à ce que la personne a le droit de voir : security invoker).
+-- docs_digest : pour chaque type, nombre de documents et empreinte de leurs dates ; identique sur l'appareil → rien à télécharger.
+-- docs_manifest : « identifiant : date » des types qui diffèrent, pour ne demander que les documents manquants ou anciens.
+create or replace function public.docs_digest() returns jsonb language sql stable set search_path to '' as $$
+  select jsonb_build_object(
+    'k', coalesce(jsonb_object_agg(x.kind, jsonb_build_array(x.n, x.s)) filter (where x.n > 0), '{}'::jsonb),
+    'u', coalesce(max(x.u), 0))
+  from (
+    select d.kind,
+           count(*) filter (where not d.deleted) as n,
+           coalesce(sum(d.updated % 1000000007) filter (where not d.deleted), 0) as s,
+           max(d.updated) as u
+    from public.docs d
+    group by d.kind
+  ) x
+$$;
+create or replace function public.docs_manifest(p_kinds text[]) returns jsonb language sql stable set search_path to '' as $$
+  select coalesce(jsonb_object_agg(x.kind, x.l), '{}'::jsonb)
+  from (
+    select d.kind, jsonb_object_agg(d.id, d.updated) as l
+    from public.docs d
+    where not d.deleted and d.kind = any (p_kinds)
+    group by d.kind
+  ) x
+$$;
+revoke all on function public.docs_digest() from public, anon;
+revoke all on function public.docs_manifest(text[]) from public, anon;
+grant execute on function public.docs_digest() to authenticated, service_role;
+grant execute on function public.docs_manifest(text[]) to authenticated, service_role;
+-- Rappels et abonnement d'agenda : ne lisent que le type demandé
+create index if not exists docs_kind_idx on public.docs using btree (kind) where (not deleted);
