@@ -235,12 +235,13 @@ async function openNote(n) {
     if (old.dataset.marks) { c.dataset.marks = old.dataset.marks; }
     old.replaceWith(c); if (c.dataset.marks) drawTicks(c);
     const a = await getAudio(c.dataset.id);
-    if (a) { const bl = await playableBlob(a); urls[c.dataset.id] = URL.createObjectURL(bl); memBlob(c.dataset.id, bl); }
+    if (a) { const bl = await playableBlob(a); if (!urls[c.dataset.id]) urls[c.dataset.id] = URL.createObjectURL(bl); memBlob(c.dataset.id, bl); }
   }
 }
 function showList() {
-  stopPlay();
-  Object.values(urls).forEach(u => URL.revokeObjectURL(u)); urls = {}; blobs = {};
+  // Un enregistrement en cours continue (mini-lecteur en haut) : on garde seulement son fichier
+  const keep = {}; for (const id in urls) if (mini.a && mini.a.src === urls[id]) keep[id] = urls[id]; else URL.revokeObjectURL(urls[id]);
+  urls = keep; blobs = {};
   nav = []; render();
 }
 function sched() { dirty = touched = true; clearTimeout(saveT); saveT = setTimeout(save, 400); }
@@ -1199,9 +1200,12 @@ function chipDraw(k, a, d0) {
 }
 // La note ou le set a été redessiné (retour depuis le mini-lecteur, synchro…) : la nouvelle puce
 // du même enregistrement reprend la lecture en cours, au même endroit
+const shown = el => !!el && el.isConnected && (el.classList.contains('sheet') || el.offsetParent !== null);
+const chipOf = id => [...document.querySelectorAll(`.rec[data-id="${CSS.escape(id)}"]`)].find(shown);
 function chipSync() {
-  if (!playing || playing.chip.isConnected) return;
-  const k = document.querySelector(`.rec[data-id="${CSS.escape(playing.chip.dataset.id)}"]`); if (!k) return;
+  if (!playing || shown(playing.chip)) return;
+  const k = chipOf(playing.chip.dataset.id) || (playing.chip.isConnected ? null : document.querySelector(`.rec[data-id="${CSS.escape(playing.chip.dataset.id)}"]`)); if (!k) return;
+  if (playing.chip.isConnected) resetChip(playing.chip); // puce d'un écran quitté (caché, mais encore en mémoire)
   playing.chip = k; playing.a.__ui = k; chipDraw(k, playing.a);
 }
 setInterval(chipSync, 600);
@@ -1275,19 +1279,28 @@ function miniDraw() {
   bar.querySelector('.mntm').textContent = fmt(a.currentTime || 0) + (d ? ' / ' + fmt(d) : '');
   bar.querySelector('.mnpp').innerHTML = a.paused ? I.play : PAUSE_I;
   bar.querySelector('.mnfill').style.width = (d ? a.currentTime / d * 100 : 0) + '%';
-  bar.querySelector('.mngo').classList.toggle('hidden', !a.__where && !(a.__ui && a.__ui.isConnected));
+  bar.querySelector('.mngo').classList.toggle('hidden', !a.__where && !shown(a.__ui));
 }
 addEventListener('scroll', () => { if (mini.a) miniDraw(); }, { capture: true, passive: true });
 new MutationObserver(() => { if (mini.a) miniDraw(); }).observe(document.body, { childList: true });
 async function miniGo() {
   const a = mini.a; if (!a) return;
   const flash = el => { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400); };
-  if (a.__ui && a.__ui.isConnected) { if (a.__ui.classList.contains('sheet')) document.body.append(a.__ui); else flash(a.__ui); return; }
+  // un écran quitté reste en mémoire, caché : on n'y « va » que s'il est vraiment affiché
+  if (shown(a.__ui)) { if (a.__ui.classList.contains('sheet')) document.body.append(a.__ui); else flash(a.__ui); return; }
   const w = a.__where; if (!w) return;
+  const n = w.note && notes.find(x => x.id === w.note && !x.deleted); if (w.note && !n) { toast('Cette note n\'existe plus.'); return; }
   document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove());
-  if (w.inbox) { inboxSheet(); } else if (w.note) { const n = await get('notes', w.note); if (n && !n.deleted) { tab = 'notes'; nav = []; openNote(n); } }
-  else { tab = w.tab; nav = w.nav; render(true); }
-  setTimeout(() => { const c = document.querySelector(`.rec[data-id="${CSS.escape(w.id)}"]`); if (c) { if (playing && playing.a === a) { playing.chip = c; a.__ui = c; chipDraw(c, a); } flash(c); } miniDraw(); }, 350);
+  if (!$('#editor').classList.contains('hidden')) { await save(); await flush(); cur = null; } // note ouverte : gardée avant de partir
+  const t = topNav(); if (t && t.v === 'stage') closeStage();
+  if (w.inbox) inboxSheet();
+  else if (n) { tab = 'notes'; setPref('tab', tab); nav = []; await Promise.race([openNote(n), new Promise(r => setTimeout(r, 1500))]); }
+  else { tab = w.tab; setPref('tab', tab); nav = JSON.parse(JSON.stringify(w.nav)); render(true); }
+  setTimeout(() => {
+    const c = chipOf(w.id) || document.querySelector(`.rec[data-id="${CSS.escape(w.id)}"]`);
+    if (c) { const dt = c.closest('details'); if (dt) dt.open = true; if (playing && playing.a === a) { playing.chip = c; a.__ui = c; chipDraw(c, a); } flash(c); }
+    miniDraw();
+  }, 350);
 }
 // Glisser sur la barre (ou sur le titre) du mini-lecteur pour avancer / reculer
 function miniSeek(a, t, fin) {
@@ -1364,6 +1377,7 @@ function mediaSess(a, title, ex) {
   } catch (e) {}
 }
 function togglePlay(c) {
+  if (playing && playing.chip !== c && playing.chip.dataset.id === c.dataset.id) chipSync();
   if (playing && playing.chip === c) { playing.a.paused ? playing.a.play() : playing.a.pause(); return; }
   stopPlay();
   const url = urls[c.dataset.id];
@@ -9829,6 +9843,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [202, 'Un enregistrement continue quand tu quittes la note : le petit lecteur reste en haut, et « Y aller » te ramène bien à l\'enregistrement.'],
   [200, 'Choisis ton rôle (musicien, directeur musical, choriste, lead) : le prochain set s\'adapte. Invitation d\'équipe par QR code, set d\'exemple pour découvrir, et « Signaler ou proposer » dans les Réglages. La base est maintenant sauvegardée chaque nuit.'],
   [199, 'Audios : chaque compte a une place limitée dans le cloud (200 Mo). Quand elle est pleine, les nouveaux audios restent sur l\'appareil et repartent dans le cloud dès qu\'il y a de la place. Suivi dans Réglages › Données.'],
   [198, 'Audios : selon le compte, les anciens (plus de 3 mois) peuvent rester sur un seul appareil pour ne pas remplir le cloud, avec « Faire venir » pour les récupérer ailleurs. Rien ne quitte le cloud sans ton accord.'],
