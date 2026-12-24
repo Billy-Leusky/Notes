@@ -445,3 +445,22 @@ grant execute on function public.docs_digest() to authenticated, service_role;
 grant execute on function public.docs_manifest(text[]) to authenticated, service_role;
 -- Rappels et abonnement d'agenda : ne lisent que le type demandé
 create index if not exists docs_kind_idx on public.docs using btree (kind) where (not deleted);
+
+-- Corbeille : effacement après 20 jours réparé (migration « corbeille_effacement_repare »).
+-- Chaque DELETE doit avoir un WHERE : le serveur refuse les autres quand l'appel vient de l'API.
+create or replace function private.purge_trash() returns jsonb language plpgsql security definer set search_path to '' as $function$
+declare r jsonb; f jsonb;
+begin
+  with gone as (
+    delete from public.docs where deleted and deleted_at is not null
+      and deleted_at < floor(extract(epoch from now()) * 1000) - 20::bigint * 86400000
+    returning id, kind, user_id, data
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'owner', coalesce(data->>'owner', user_id::text),
+    'html', case when kind = 'note' then data->>'html' end,
+    'prog', case when kind = 'set' and jsonb_typeof(data->'prog') = 'object' then data->'prog' end,
+    'docs', case when kind = 'set' and jsonb_typeof(data->'docs') = 'array' then data->'docs' end)), '[]'::jsonb) into r from gone;
+  with gone2 as (delete from private.files_to_purge where id is not null returning kind, id, owner, html)
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'owner', owner::text, 'html', html)), '[]'::jsonb) into f from gone2;
+  return r || f;
+end $function$;
