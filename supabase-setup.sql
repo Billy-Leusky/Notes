@@ -464,3 +464,38 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'owner', owner::text, 'html', html)), '[]'::jsonb) into f from gone2;
   return r || f;
 end $function$;
+
+-- =====================================================================
+-- v205 : documents joints aux notes (migration « documents_des_notes_corbeille »)
+-- =====================================================================
+-- data.docs d'une note : [{ f: fichier, n: nom, t: type, s: taille, v: version, o: auteur }]. private.note_files(data)
+-- en donne les fichiers. Ils sont annoncés à la fonction « audio-url » comme des enregistrements
+-- (<auteur de la note>/<fichier>) par private.purge_trash() (note supprimée depuis plus de 20 jours) et,
+-- via private.files_to_purge, par public.delete_my_account(). Le reste de ces deux fonctions est inchangé.
+create or replace function private.note_files(d jsonb) returns setof text language sql immutable set search_path to '' as $function$
+  select x->>'f' from jsonb_array_elements(case when jsonb_typeof(d->'docs') = 'array' then d->'docs' else '[]'::jsonb end) x
+  where x->>'f' ~ '^[A-Za-z0-9]{6,40}$'
+$function$;
+revoke all on function private.note_files(jsonb) from public, anon, authenticated;
+create or replace function private.purge_trash() returns jsonb language plpgsql security definer set search_path to '' as $function$
+declare r jsonb; f jsonb; n jsonb;
+begin
+  with gone as (
+    delete from public.docs where deleted and deleted_at is not null
+      and deleted_at < floor(extract(epoch from now()) * 1000) - 20::bigint * 86400000
+    returning id, kind, user_id, data
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'owner', coalesce(data->>'owner', user_id::text),
+    'html', case when kind = 'note' then data->>'html' end,
+    'prog', case when kind = 'set' and jsonb_typeof(data->'prog') = 'object' then data->'prog' end,
+    'docs', case when kind = 'set' and jsonb_typeof(data->'docs') = 'array' then data->'docs' end)), '[]'::jsonb),
+    coalesce((select jsonb_agg(jsonb_build_object('id', nf, 'kind', 'rec', 'owner', g.user_id::text)) from gone g cross join lateral private.note_files(g.data) nf where g.kind = 'note'), '[]'::jsonb)
+  into r, n from gone;
+  with gone2 as (delete from private.files_to_purge where id is not null returning kind, id, owner, html)
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'owner', owner::text, 'html', html)), '[]'::jsonb) into f from gone2;
+  return r || n || f;
+end $function$;
+-- Dans public.delete_my_account(), juste avant « delete from auth.users » :
+--   insert into private.files_to_purge (kind, id, owner) select distinct 'rec', nf, me from public.docs d
+--     cross join lateral private.note_files(d.data) nf where d.user_id = me and d.team_id is null and d.kind = 'note'
+--     on conflict do nothing;

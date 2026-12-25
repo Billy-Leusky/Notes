@@ -1,4 +1,4 @@
-// Sets & Notes v204
+// Sets & Notes v205
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -158,10 +158,10 @@ async function renderNotes() {
   const fchip = (k, label, n) => `<button type="button" data-fd="${esc(k)}" class="${k === fd ? 'on' : ''}">${label} <i>${n}</i></button>${k && k === fd ? `<button type="button" class="fdm" data-fdm aria-label="Gérer le dossier" title="Gérer le dossier">⋯</button>` : ''}`;
   const fbar = notes.length || fds.length ? `${fchip('', '🗂 Tout', notes.length)}${fds.map(f => fchip(f, '📁 ' + esc(f), notes.filter(n => n.folder === f).length)).join('')}${fds.length && unfiled ? fchip(NOFOLDER, 'Sans dossier', unfiled) : ''}<button type="button" class="fdnew" data-fdnew aria-label="Nouveau dossier">＋ Dossier</button>` : '';
   html($('#nfold'), fbar); $('#nfold').classList.toggle('hidden', !fbar);
-  const list = notes.filter(n => inFd(n) && ok(n) && (!q || ((n.title || '') + ' ' + (n.text || '')).toLowerCase().includes(q)));
+  const list = notes.filter(n => inFd(n) && ok(n) && (!q || ((n.title || '') + ' ' + (n.text || '') + ' ' + docsOf(n).map(d => d.n).join(' ')).toLowerCase().includes(q)));
   $('#count').textContent = notes.length + (notes.length > 1 ? ' notes' : ' note');
   const nin = inboxRecs().length;
-  html($('#grid'), (nin && !(fd && !q) ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc((n.text || '').slice(0, 400))}</span><small>${n.folder && (!fd || q) ? `<em class="nfl">📁 ${esc(n.folder)}</em> · ` : ''}${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
+  html($('#grid'), (nin && !(fd && !q) ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc((n.text || '').slice(0, 400))}</span><small>${n.folder && (!fd || q) ? `<em class="nfl">📁 ${esc(n.folder)}</em> · ` : ''}${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${docsOf(n).length ? '📎 ' + docsOf(n).length + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
     : (!q && !nf && !notes.length && nowSyncing() ? nsyncHTML('de tes notes') : emptyHTML(q || nf ? 'search' : 'notes', q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : fd && fd !== NOFOLDER ? 'Ce dossier est vide.<br>Touchez + pour y écrire une note, ou ⋯ pour y ranger des notes.' : 'Aucune note.<br>Touchez + pour commencer.'))));
 }
 // recherche : on attend une courte pause dans la frappe quand la liste est longue
@@ -242,6 +242,7 @@ async function openNote(n) {
   for (const k of body.querySelectorAll('.nkey')) { k.contentEditable = 'false'; k.textContent = keyLabel(k.dataset.k); } // notation Do/C à jour
   for (const c of body.querySelectorAll('.nsong')) { c.contentEditable = 'false'; nsongRefresh(c); }
   hideSugg(); setTimeout(noteBarSync, 50);
+  noteDocClose(); drawNoteDocs(); noteDocsSoon();
   const nv = $('#n-vcam'); nv.__sig = null; html(nv, ''); renderVids(nv, n.id);
   for (const old of body.querySelectorAll('.rec')) {
     // Reconstruit le lecteur (met aussi à jour les anciens enregistrements sans titre)
@@ -255,7 +256,7 @@ async function openNote(n) {
 function showList() {
   // Un enregistrement en cours continue (mini-lecteur en haut) : on garde seulement son fichier
   const keep = {}; for (const id in urls) if (mini.a && mini.a.src === urls[id]) keep[id] = urls[id]; else URL.revokeObjectURL(urls[id]);
-  urls = keep; blobs = {};
+  urls = keep; blobs = {}; noteDocClose();
   nav = []; render();
 }
 function sched() { dirty = touched = true; clearTimeout(saveT); saveT = setTimeout(save, 400); }
@@ -302,7 +303,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sav
 $('#back').onclick = async () => {
   if (rec) await stopRec();
   await save(); await flush(); // écrit tout de suite sur l'appareil : la liste relit la bonne version
-  if (cur && !clean(cur.title || '') && !(cur.text || '').trim() && !cur.recs && !$('#title').value.trim() && !body.textContent.trim() && !body.querySelector('.rec')) await removeNote(cur, []);
+  if (cur && !clean(cur.title || '') && !(cur.text || '').trim() && !cur.recs && !docsOf(cur).length && !$('#title').value.trim() && !body.textContent.trim() && !body.querySelector('.rec')) await removeNote(cur, []);
   cur = null; showList(); syncSoon(300);
 };
 $('#del').onclick = () => ask('Supprimer cette note ?', async () => {
@@ -519,8 +520,9 @@ function noteBarSync() { $('#n-play').classList.toggle('hidden', noteRecs().leng
 $('#n-more').onclick = () => {
   if (!cur) return;
   captureNote();
-  const sh = sheet(`<p>Note</p><button class="alt npin">${cur.pinned ? 'Désépingler' : '📌 Épingler en haut de la liste'}</button><button class="alt nfd">📁 Dossier : ${cur.folder ? esc(cur.folder) : 'aucun'}</button><button class="alt nset">Transformer en set</button>${noteRecs().length ? '<button class="alt nplay">▶ Écouter tous les enregistrements</button>' : ''}<button class="cancel">Fermer</button>`);
+  const sh = sheet(`<p>Note</p><button class="alt npin">${cur.pinned ? 'Désépingler' : '📌 Épingler en haut de la liste'}</button><button class="alt nfd">📁 Dossier : ${cur.folder ? esc(cur.folder) : 'aucun'}</button><button class="alt ndoc">📎 ${docsOf(cur).length ? 'Documents (' + docsOf(cur).length + ')' : 'Ajouter une image, un PDF…'}</button><button class="alt nset">Transformer en set</button>${noteRecs().length ? '<button class="alt nplay">▶ Écouter tous les enregistrements</button>' : ''}<button class="cancel">Fermer</button>`);
   sh.querySelector('.npin').onclick = () => { edit('note', cur, { pinned: !cur.pinned }); sh.remove(); toast(cur.pinned ? 'Note épinglée' : 'Note désépinglée'); haptic(); };
+  sh.querySelector('.ndoc').onclick = () => { sh.remove(); if (docsOf(cur).length) noteDocsSheet(cur); else noteDocAdd(); };
   sh.querySelector('.nset').onclick = () => { sh.remove(); noteToSet(); };
   sh.querySelector('.nfd').onclick = () => { sh.remove(); const n = cur; folderPick(n, () => { if (n.folder) setPref('noteFolder', n.folder); }); };
   if (sh.querySelector('.nplay')) sh.querySelector('.nplay').onclick = () => { sh.remove(); playAll(); };
@@ -1744,6 +1746,13 @@ function merge3(base, local, remote) {
 // Textes libres fusionnés caractère par caractère ; les champs courts (titre de chant, artiste,
 // style, lead…) gardent la valeur la plus récente (fusionner « Pop » et « Gospel » n'aurait pas de sens).
 const MERGE_TEXT = { note: ['title', 'html', 'text'], song: ['notes', 'links', 'chordpro'], set: ['notes'], item: ['note', 'chordpro'], pnote: ['text'] };
+// Documents d'une note : ajouts et retraits faits de chaque côté sont tous gardés
+function mergeDocs(b, l, r) {
+  const A = x => Array.isArray(x) ? x.filter(d => d && d.f) : [], by = x => new Map(A(x).map(d => [d.f, d])), B = by(b), L = by(l), R = by(r), out = [];
+  for (const [f, d] of R) { const m = L.get(f); if (m) out.push({ ...(same(B.get(f), d) ? m : d), o: m.o || d.o }); else if (!B.has(f)) out.push(d); }
+  for (const [f, d] of L) if (!R.has(f) && !B.has(f)) out.push(d);
+  return out;
+}
 function mergeFields(o, r, kind) {
   const base = o.base, ts = { ...(o._ts || {}) }, rts = r._ts || {};
   const keys = new Set([...Object.keys(fieldsOf(o)), ...Object.keys(fieldsOf(r))]);
@@ -1755,6 +1764,7 @@ function mergeFields(o, r, kind) {
     else if (base && same(l, b)) v = rv;
     else if (base && same(rv, b)) v = l;
     else if (base && (MERGE_TEXT[kind] || []).includes(k) && typeof l === 'string' && typeof rv === 'string' && (b == null || typeof b === 'string')) v = merge3(b || '', l, rv);
+    else if (kind === 'note' && k === 'docs') v = mergeDocs(b, l, rv);
     else v = (rts[k] || 0) > (ts[k] || 0) ? rv : l;
     if (v !== undefined) o[k] = v; else delete o[k];
     ts[k] = Math.max(ts[k] || 0, rts[k] || 0);
@@ -1980,6 +1990,7 @@ function cloudRemove(ids) {
 }
 async function removeNote(n, recIds) {
   for (const id of recIds) laterDelAudio(id);
+  for (const d of docsOf(n)) laterDelAudio(docKey(d));
   remove('note', n);
 }
 // ---------- Corbeille (20 jours) ----------
@@ -1996,7 +2007,7 @@ async function cleanAudioLater() {
   let l = []; try { l = JSON.parse(pref('audioLater', '[]')); } catch (e) {}
   if (!l.length) return;
   const used = new Set(recDocs.keys());
-  for (const n of await allNotes()) if (!n.deleted) for (const id of recsInNote(n)) used.add(id);
+  for (const n of await allNotes()) if (!n.deleted) { for (const id of recsInNote(n)) used.add(id); for (const d of docsOf(n)) used.add(docKey(d)); }
   const keep = [];
   for (const x of l) {
     if (used.has(x.id)) continue; // revenu (annulation, corbeille) : on le garde
@@ -2088,7 +2099,7 @@ async function applyRow(row, lot) {
   dataGen++;
   const r = normalize(row);
   if (r.deleted) {
-    for (const id of kind === 'rec' ? [o.id] : kind === 'note' ? recIdsOf(o.html) : []) laterDelAudio(id);
+    for (const id of kind === 'rec' ? [o.id] : kind === 'note' ? [...recIdsOf(o.html), ...docsOf(o).map(docKey)] : []) laterDelAudio(id);
     if (MEM[kind]) MEM[kind].delete(row.id);
     tombs.delete(row.id); pend.delete(kind + ':' + row.id);
     if (lot && MEM[kind]) lot.of(st).del.add(row.id); else await del(st, row.id);
@@ -2111,7 +2122,8 @@ async function applyRow(row, lot) {
   if (MEM[kind] && !MEM[kind].has(row.id)) MEM[kind].set(row.id, n);
   // Mise à jour de l'éditeur tout de suite, sans attente depuis la capture de la frappe :
   // sinon une touche tapée pendant l'attente serait effacée par la mise à jour.
-  if (kind === 'note' && cur === n) refreshNoteEditor();
+  if (kind === 'note' && docsOf(n).length) noteDocsSoon();
+  if (kind === 'note' && cur === n) { refreshNoteEditor(); drawNoteDocs(); }
   if (lot && MEM[kind]) lot.of(st).put.add(n); else await put(st, n);
   if (kind === 'rec' || (kind === 'pnote' && n.type === 'aud') || (kind === 'note' && recIdsOf(n.html).length)) audioSoon();
   changedKinds.add(kind);
@@ -2660,7 +2672,7 @@ async function audioPass(full) {
   const sig = () => [user.id, dataGen, noteGen, audGen, mixOn(), pref('audDevOnly', '0')].join();
   if (!full && audSeen && audSeen === sig() && Date.now() - audAt < 20 * 60000) return;
   await audioMix().catch(e => { audioErr = audioErr || errText(e); console.warn('audios mixtes', e); });
-  await uploadPendingAudio(); const left = await fetchMissingAudio();
+  await uploadPendingAudio(); noteDocsSoon(); const left = await fetchMissingAudio();
   audSeen = audioErr || left ? '' : sig(); audAt = Date.now();
 }
 let pulledAt = 0; // dernière réception complète
@@ -7814,6 +7826,9 @@ function docsOf(set) {
 }
 const docKey = d => 'pg-' + d.f;
 const docIsPdf = d => /pdf/i.test(d.t || '') || /\.pdf$/i.test(d.n || '');
+const docIsImg = d => /^image\//.test(d.t || '') && !/hei[cf]|tiff/i.test(d.t);
+const docIsTxt = d => /^text\/plain/.test(d.t || '') || /\.(txt|cho|chopro|md)$/i.test(d.n || '');
+const docKind = d => docIsPdf(d) ? 'PDF' : docIsImg(d) ? 'Image' : (((d.n || '').match(/\.([a-z0-9]{1,5})$/i) || [])[1] || 'Fichier').toUpperCase();
 const docName = d => (d.n || 'Document').replace(/\.(pdf|png|jpe?g|webp|gif)$/i, '');
 const moTxt = b => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(b / 1024)) + ' Ko';
 function setDocs(set, list) { edit('set', set, set.prog ? { docs: list, prog: null } : { docs: list }); }
@@ -7871,7 +7886,7 @@ async function progUpload(set, files) {
           }
           d.o = user.id;
         } else if (set.team) throw new Error('connecte-toi pour le partager avec l\'équipe');
-        await putAudio({ id: docKey(d), blob, prog: 1, v, up: true });
+        await putAudio({ id: docKey(d), blob, prog: 1, v, up: !!d.o });
         progMem.set(d.f, { v, blob });
         setDocs(set, [...docsOf(set), d]);
         ok++;
@@ -7927,7 +7942,7 @@ async function progPrefetch(set) {
 }
 // Afficheur (PDF page par page, ou image) avec zoom et passage d'un document à l'autre ;
 // utilisé en mode scène et en plein écran. pick(set) / choose(set, f) : document affiché.
-function docView(root, pick, choose) {
+function docView(root, pick, choose, opt = {}) {
   const pane = root.querySelector('.stdpages'), st = { key: '', set: null, pdf: null, tok: 0, url: '', w: 0, zoom: Math.min(3, Math.max(1, +pref('stDocZ', '1') || 1)) };
   let paintT = 0;
   const msg = (t, retry) => { pane.innerHTML = `<p class="stdmsg">${esc(t)}</p>${retry ? '<button type="button" class="stdretry" data-dretry>Réessayer</button>' : ''}`; };
@@ -7950,7 +7965,7 @@ function docView(root, pick, choose) {
     if (keep) pane.scrollTop = keep * pane.scrollHeight;
   }
   const repaint = () => { clearTimeout(paintT); paintT = setTimeout(paint, 180); };
-  function applyZoom() { const im = pane.querySelector('img.stdimg'); if (im) im.style.width = st.zoom * 100 + '%'; else repaint(); root.querySelector('[data-dz="-1"]').disabled = st.zoom <= 1; root.querySelector('[data-dz="1"]').disabled = st.zoom >= 3; }
+  function applyZoom() { const im = pane.querySelector('img.stdimg'); const tx = pane.querySelector('.stdtxt'); if (im) im.style.width = st.zoom * 100 + '%'; else if (tx) tx.style.fontSize = 15 * st.zoom + 'px'; else repaint(); root.querySelector('[data-dz="-1"]').disabled = st.zoom <= 1; root.querySelector('[data-dz="1"]').disabled = st.zoom >= 3; }
   const curDoc = set => { const l = docsOf(set), f = pick(set); return l.find(x => x.f === f) || l[0] || null; };
   function drawBar(set, d) {
     const l = docsOf(set), i = d ? l.findIndex(x => x.f === d.f) : -1, many = l.length > 1;
@@ -7974,6 +7989,12 @@ function docView(root, pick, choose) {
         st.pdf = doc; pane.innerHTML = '';
         for (let i = 1; i <= doc.numPages; i++) { const c = document.createElement('canvas'); c.className = 'stdpg'; c.dataset.pg = i; c.setAttribute('aria-label', 'Page ' + i); pane.append(c); }
         st.w = pane.clientWidth; await paint();
+      } else if (docIsTxt(d)) {
+        const pre = document.createElement('pre'); pre.className = 'stdtxt'; pre.textContent = (await blob.text()).slice(0, 400000); if (st.key !== key || tok !== st.tok) return;
+        pane.innerHTML = ''; pane.append(pre);
+      } else if (!docIsImg(d) && opt.list) {
+        pane.innerHTML = `<div class="stdmsg"><p>« ${esc(d.n || 'Fichier')} » ne s'affiche pas dans l'app.</p><button type="button" class="stdretry" data-dsend>Ouvrir ou envoyer</button></div>`;
+        pane.querySelector('[data-dsend]').onclick = () => docSend(set, d);
       } else {
         st.url = URL.createObjectURL(blob); pane.innerHTML = '';
         const im = new Image(); im.className = 'stdimg'; im.alt = docName(d); im.src = st.url; pane.append(im);
@@ -7983,7 +8004,7 @@ function docView(root, pick, choose) {
   }
   const go = k => { const s = st.set; if (!s) return; const l = docsOf(s), d = curDoc(s), i = d ? l.findIndex(x => x.f === d.f) : -1, n = l[i + k]; if (!n) return; choose(s, n.f); haptic(); show(s); };
   function listSheet() {
-    const s = st.set; if (!s) return; const l = docsOf(s), d = curDoc(s), ed = canEdit(s.team);
+    const s = st.set; if (!s) return; if (opt.list) { opt.list(s); return; } const l = docsOf(s), d = curDoc(s), ed = canEdit(s.team);
     const sh = sheet(`<p>Documents de l'évènement</p><div class="dlist">${l.map((x, i) => `<button type="button" class="dlpick${d && x.f === d.f ? ' on' : ''}" data-f="${esc(x.f)}"><i>${i + 1}</i><span>${esc(docName(x))}</span><small>${docIsPdf(x) ? 'PDF' : 'Image'}</small></button>`).join('')}</div>${ed ? '<button type="button" class="alt dladd">+ Ajouter des documents</button>' : ''}<button type="button" class="cancel">Fermer</button>`);
     sh.addEventListener('click', e => {
       const b = e.target.closest('[data-f]'); if (b) { sh.remove(); choose(s, b.dataset.f); show(s); return; }
@@ -8021,19 +8042,19 @@ $('#st-docb').onclick = () => {
 };
 $('#st-doc [data-dx]').onclick = () => { setPref('stDoc', '0'); const t = topNav(), set = t && sets.get(t.id); if (set) drawStageDoc(set); };
 // Séparation : glisser pour changer la part du document (25 % à 75 %), double-toucher = moitié-moitié
-{
-  const sp = $('#stage .stsplit'), dv = $('#stage .stdiv');
+function docSplit(sp, dv, key) {
   const setR = r => sp.style.setProperty('--stdr', String(Math.round(Math.max(.25, Math.min(.75, r)) * 1000) / 1000));
-  setR(+pref('stDocR', '.5') || .5);
+  setR(+pref(key, '.5') || .5);
   dv.addEventListener('pointerdown', e => {
     e.preventDefault(); try { dv.setPointerCapture(e.pointerId); } catch (er) {}
     const r = sp.getBoundingClientRect(), row = getComputedStyle(sp).flexDirection === 'row';
     const mv = ev => setR(row ? (r.right - ev.clientX) / r.width : (r.bottom - ev.clientY) / r.height);
-    const up = () => { dv.removeEventListener('pointermove', mv); dv.removeEventListener('pointerup', up); dv.removeEventListener('pointercancel', up); setPref('stDocR', sp.style.getPropertyValue('--stdr')); };
+    const up = () => { dv.removeEventListener('pointermove', mv); dv.removeEventListener('pointerup', up); dv.removeEventListener('pointercancel', up); setPref(key, sp.style.getPropertyValue('--stdr')); };
     dv.addEventListener('pointermove', mv); dv.addEventListener('pointerup', up); dv.addEventListener('pointercancel', up);
   });
-  dv.addEventListener('dblclick', () => { setR(.5); setPref('stDocR', '.5'); });
+  dv.addEventListener('dblclick', () => { setR(.5); setPref(key, '.5'); });
 }
+docSplit($('#stage .stsplit'), $('#stage .stdiv'), 'stDocR');
 // Page du set : ligne « Programme / Documents »
 function drawProgRow(set) {
   const b = $('#set-progb'); if (!b || !set) return;
@@ -8063,14 +8084,174 @@ function docsSheet(set) {
     if (e.target.closest('.dladd')) { progPick(s, () => { draw(); drawProgRow(sets.get(s.id) || s); }); }
   });
 }
-function progViewer(set, f) {
+function progViewer(set, f, opt) {
   const ov = document.createElement('div'); ov.className = 'progview';
   ov.innerHTML = '<div class="stdoc">' + DOCBAR + '</div>';
   document.body.append(ov);
   let cur = f || '';
-  const v = docView(ov.querySelector('.stdoc'), () => cur, (s, x) => { cur = x; }); v.show(set);
+  const v = docView(ov.querySelector('.stdoc'), () => cur, (s, x) => { cur = x; }, opt); v.show(set);
   ov.querySelector('[data-dx]').onclick = () => { v.clear(); ov.remove(); };
 }
+
+// ---------- Documents joints à une note (photos, images, PDF, autres fichiers) ----------
+// Même principe que les documents d'un set : { f: fichier, n: nom, t: type, s: taille, v: version, o: auteur }.
+// Le fichier est d'abord gardé sur l'appareil (marche hors ligne), puis envoyé dans le cloud (o = '' tant
+// qu'il n'y est pas) ; il compte dans la place du compte, comme les enregistrements.
+let noteDocV = null, noteDocF = '';
+const noteDocOpt = { list: n => noteDocsSheet(n) };
+const noteObj = async id => { if (cur && cur.id === id) return cur; const p = pend.get('note:' + id), n = (p && p[1]) || await get('notes', id); return cur && cur.id === id ? cur : n; };
+function setNoteDocs(n, docs, quiet) {
+  if (cur === n) captureNote();
+  edit('note', n, quiet ? { docs } : { docs, edited: Date.now() });
+  if (cur === n) drawNoteDocs();
+}
+function noteDocClose() { noteDocF = ''; $('#editor').classList.remove('withdoc'); if (noteDocV) noteDocV.clear(); }
+function noteDocOpen(f) {
+  if (!cur) return; noteDocF = f; hideSugg(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  $('#editor').classList.add('withdoc');
+  if (!noteDocV) {
+    const box = $('#n-docv'); box.innerHTML = DOCBAR.replace('<button type="button" class="stdx"', '<button type="button" data-dfull aria-label="Plein écran" title="Plein écran">⛶</button><button type="button" class="stdx"');
+    noteDocV = docView(box, () => noteDocF, (n, x) => { noteDocF = x; drawNoteDocs(); }, noteDocOpt);
+    box.querySelector('[data-dx]').onclick = () => { noteDocClose(); drawNoteDocs(); };
+    box.querySelector('[data-dfull]').onclick = () => { if (cur) progViewer(cur, noteDocF, noteDocOpt); };
+    docSplit($('#editor .stsplit'), $('#editor .stdiv'), 'nDocR');
+  }
+  noteDocV.show(cur); drawNoteDocs();
+}
+// Vignettes sous le titre (petites images, gardées en mémoire)
+const docThumbs = new Map();
+async function docThumb(n, d) {
+  if (docThumbs.has(d.f)) return docThumbs.get(d.f);
+  const a = await getAudio(docKey(d)).catch(() => null), had = progMem.has(d.f), blob = (a && a.blob) || (d.o ? await docBlob(n, d).catch(() => null) : null); if (!had && noteDocF !== d.f) progMem.delete(d.f);
+  if (!blob) return '';
+  const u = URL.createObjectURL(blob);
+  try {
+    const im = new Image(); im.src = u; await im.decode();
+    const k = Math.max(168 / im.naturalWidth, 168 / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k, c = document.createElement('canvas'); c.width = c.height = 168;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 168, 168); g.drawImage(im, (168 - w) / 2, (168 - h) / 2, w, h);
+    const t = c.toDataURL('image/jpeg', .75); docThumbs.set(d.f, t); return t;
+  } catch (e) { return ''; } finally { URL.revokeObjectURL(u); }
+}
+function drawNoteDocs() {
+  const box = $('#n-docs'), n = cur, l = docsOf(n); if (!box) return;
+  box.classList.toggle('hidden', !l.length);
+  html(box, l.length ? l.map(d => `<button type="button" class="ndoc${d.f === noteDocF ? ' on' : ''}" data-f="${esc(d.f)}" title="${esc(d.n || '')}"><span class="ndt">${docIsImg(d) ? (docThumbs.has(d.f) ? `<img src="${docThumbs.get(d.f)}" alt="">` : '🖼') : `<b>${esc(docKind(d))}</b>`}</span><small>${user && !d.o ? '⏳ ' : ''}${esc(docName(d))}</small></button>`).join('') + '<button type="button" class="ndoc ndm" data-ndm aria-label="Gérer les documents"><span class="ndt">⋯</span><small>Gérer</small></button>' : '');
+  for (const d of l) if (docIsImg(d) && !docThumbs.has(d.f)) docThumb(n, d).then(t => { const sp = t && cur === n && box.querySelector('[data-f="' + CSS.escape(d.f) + '"] .ndt'); if (sp && !sp.querySelector('img')) drawNoteDocs(); });
+  if (noteDocF) { if (!l.some(d => d.f === noteDocF)) { noteDocClose(); drawNoteDocs(); } else noteDocV.show(n); }
+}
+$('#n-docs').addEventListener('click', e => {
+  const b = e.target.closest('[data-f]'); if (b) { if (b.dataset.f === noteDocF) { noteDocClose(); drawNoteDocs(); } else noteDocOpen(b.dataset.f); haptic(); return; }
+  if (e.target.closest('[data-ndm]') && cur) noteDocsSheet(cur);
+});
+$('#n-doc').onclick = () => noteDocAdd();
+function noteDocAdd() {
+  const n = cur; if (!n) return;
+  const sh = sheet('<p>Ajouter à la note</p><button type="button" class="alt" data-k="cam">📷 Prendre une photo</button><button type="button" class="alt" data-k="img">🖼 Choisir des images</button><button type="button" class="alt" data-k="file">📄 PDF ou autre fichier</button><button type="button" class="cancel">Annuler</button>');
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const inp = $('#n-in-' + b.dataset.k); inp.value = ''; inp.onchange = () => { const fs = [...(inp.files || [])]; if (fs.length) noteAttach(n, fs); };
+    inp.click(); sh.remove();
+  });
+}
+// Photo d'iPhone (HEIC) : convertie en JPEG si cet appareil sait la lire
+async function heicJpeg(file) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('conversion')), 'image/jpeg', .86));
+}
+async function noteAttach(n, files) {
+  const id = n.id, add = [], errs = []; toast('Ajout en cours…');
+  for (const file of files) {
+    let name = (file.name || 'Document').slice(-90), type = file.type || (/\.pdf$/i.test(name) ? 'application/pdf' : 'application/octet-stream');
+    if (file.size > PROG_MAX) { errs.push(name + ' : trop lourd (' + moTxt(file.size) + ', 30 Mo max.)'); continue; }
+    if (!file.size) { errs.push(name + ' : fichier vide'); continue; }
+    try {
+      let b = file;
+      if (/hei[cf]/i.test(type) || /\.hei[cf]$/i.test(name)) { try { b = await heicJpeg(file); name = name.replace(/\.hei[cf]$/i, '') + '.jpg'; type = 'image/jpeg'; } catch (e) {} }
+      else if (/^image\//.test(type)) { b = await progShrink(file); if (b !== file) { type = b.type; name = name.replace(/\.(png|webp|jpe?g)$/i, '') + '.jpg'; } }
+      const blob = new Blob([await b.arrayBuffer()], { type }), d = { f: uid(), n: name, t: type, s: blob.size, v: Date.now(), o: '' };
+      await putAudio({ id: docKey(d), blob, prog: 1, v: d.v, up: false }); add.push(d);
+    } catch (e) { errs.push(name + ' : ' + (e && e.name === 'QuotaExceededError' ? 'plus de place sur l\'appareil' : errText(e))); }
+  }
+  if (add.length) {
+    const o = await noteObj(id) || n; if (o.deleted) return;
+    setNoteDocs(o, [...docsOf(o), ...add]); if (cur !== o) flush();
+    if (add.some(docIsPdf)) { pdfLib().catch(() => {}); fetch('vendor/pdf.worker.min.js?v=' + PDFV).catch(() => {}); }
+    toast('📎 ' + (add.length > 1 ? add.length + ' documents ajoutés' : 'Document ajouté') + ' ✓'); noteDocsSoon(100); if (typeof durable === 'function') durable().catch(() => {});
+  }
+  if (errs.length) setTimeout(() => toast('Non ajouté : ' + errs.join(' · ')), add.length ? 2600 : 0);
+}
+// Envoi des documents pas encore dans le cloud, puis récupération de ceux des notes récentes (hors ligne)
+let ndT = 0, ndRun = false, ndAgain = false;
+function noteDocsSoon(ms = 1500) { clearTimeout(ndT); ndT = setTimeout(noteDocsSync, ms); }
+async function noteDocsSync() {
+  if (!linked() || !navigator.onLine) return; if (ndRun) { ndAgain = true; return; }
+  ndRun = true; const me = user.id, qk = 'docQuotaAt-' + me;
+  try {
+    for (const x of await allNotes()) {
+      if (x.deleted || !docsOf(x).length) continue;
+      for (const d of docsOf(await noteObj(x.id) || x)) {
+        if (!linked() || user.id !== me) return;
+        const a = await getAudio(docKey(d)).catch(() => null);
+        if (d.o) { if (!(a && a.blob) && (cur && cur.id === x.id || (x.edited || 0) > Date.now() - 30 * DAY) && !evicted().has(docKey(d))) { try { await docBlob(x, d); if (noteDocF !== d.f) progMem.delete(d.f); } catch (e) {} } continue; }
+        if (!a || !a.blob || Date.now() - +pref(qk, '0') < 6 * 3600000) continue;
+        try {
+          if (await r2On()) {
+            const { url } = await r2Call({ op: 'put', id: d.f, size: a.blob.size }), r = await fetch(url, { method: 'PUT', body: a.blob, headers: { 'Content-Type': d.t || 'application/octet-stream' } });
+            if (!r.ok) throw new Error('Cloudflare : erreur ' + r.status);
+          } else { const { error } = await sb.storage.from('audio').upload(me + '/' + d.f, a.blob, { upsert: true, contentType: d.t || 'application/octet-stream' }); if (error) throw error; }
+        } catch (e) { if (isQuota(e)) { setPref(qk, String(Date.now())); toast('Ta place dans le cloud est pleine : ce document reste sur cet appareil.'); } else console.warn('document de note', e); continue; }
+        await putAudio({ ...a, up: true });
+        const o = await noteObj(x.id), l = docsOf(o);
+        if (o && !o.deleted && l.some(y => y.f === d.f)) { setNoteDocs(o, l.map(y => y.f === d.f ? { ...y, o: me } : y), true); }
+        else if (!o || !o.deleted) cloudRemove([d.f]); // retiré pendant l'envoi
+      }
+    }
+  } catch (e) { console.warn('documents des notes', e); } finally { ndRun = false; if (ndAgain) { ndAgain = false; noteDocsSoon(300); } }
+}
+addEventListener('online', () => noteDocsSoon(3000));
+// Ouvrir avec une autre app, envoyer (WhatsApp, e-mail…) ou, à défaut, enregistrer dans les Téléchargements
+async function docSend(n, d) {
+  let f; try { f = new File([await docBlob(n, d)], (d.n || 'Document').replace(/[\\/:*?"<>|]/g, '-'), { type: d.t || 'application/octet-stream' }); } catch (e) { toast(errText(e)); return; }
+  if (navigator.share && navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  download(f); toast('Enregistré dans tes Téléchargements');
+}
+async function noteDocRemove(id, d) {
+  const n = await noteObj(id); if (!n) return;
+  setNoteDocs(n, docsOf(n).filter(x => x.f !== d.f)); progMem.delete(d.f); docThumbs.delete(d.f); toast('Document retiré');
+  delAudio(docKey(d)).catch(() => {}); if (user && d.o === user.id) cloudRemove([d.f]);
+}
+function noteDocsSheet(n) {
+  const sh = sheet('<div class="dsbody"></div>'), N = () => cur && cur.id === n.id ? cur : n;
+  const draw = () => {
+    const l = docsOf(N()); if (!l.length) { sh.remove(); return; }
+    sh.querySelector('.dsbody').innerHTML = `<p>Documents de la note</p><div class="dlist">${l.map((x, i) => `<div class="dlrow"><button type="button" class="dlpick${x.f === noteDocF ? ' on' : ''}" data-open="${esc(x.f)}"><i>${i + 1}</i><span>${esc(docName(x))}</span><small>${esc(docKind(x))} · ${moTxt(x.s || 0)}</small></button><button type="button" class="dlb" data-m="${esc(x.f)}" aria-label="Options du document">⋯</button></div>`).join('')}</div><button type="button" class="alt nadd">+ Ajouter</button><button type="button" class="cancel">Fermer</button>`;
+  };
+  draw();
+  sh.addEventListener('click', e => {
+    const o = e.target.closest('[data-open]'); if (o) { sh.remove(); const ov = document.querySelector('.progview'); if (ov) ov.querySelector('[data-dx]').click(); noteDocOpen(o.dataset.open); return; }
+    if (e.target.closest('.nadd')) { sh.remove(); noteDocAdd(); return; }
+    const m = e.target.closest('[data-m]'); if (!m) return;
+    const l = docsOf(N()), i = l.findIndex(x => x.f === m.dataset.m), d = l[i]; if (!d) return;
+    const s2 = sheet(`<p>${esc(docName(d))}</p><button type="button" class="alt" data-a="send">Ouvrir ailleurs ou envoyer</button><button type="button" class="alt" data-a="name">Renommer</button>${i ? '<button type="button" class="alt" data-a="up">Monter</button>' : ''}${i < l.length - 1 ? '<button type="button" class="alt" data-a="down">Descendre</button>' : ''}<button type="button" class="alt danger" data-a="del">Retirer de la note</button><button type="button" class="cancel">Annuler</button>`);
+    s2.addEventListener('click', ev => {
+      const a = ev.target.closest('[data-a]'); if (!a) return; s2.remove();
+      const k = a.dataset.a, L = docsOf(N()).slice(), j = L.findIndex(x => x.f === d.f); if (j < 0) return;
+      if (k === 'send') docSend(N(), d);
+      else if (k === 'up' || k === 'down') { const t = j + (k === 'up' ? -1 : 1); [L[j], L[t]] = [L[t], L[j]]; setNoteDocs(N(), L); draw(); }
+      else if (k === 'del') ask('Retirer « ' + docName(d) + ' » de la note ? Le fichier sera effacé.', async () => { await noteDocRemove(n.id, d); draw(); }, 'Retirer');
+      else {
+        const s3 = sheet('<p>Nom du document</p><input class="fld ndn" type="text" maxlength="80" autocomplete="off" enterkeyhint="done"><button type="button" class="ok ndgo">Renommer</button><button type="button" class="cancel">Annuler</button>'), inp = s3.querySelector('.ndn'); inp.value = docName(d); setTimeout(() => inp.focus(), 60);
+        const ok = () => { const v = clean(inp.value); if (!v) return; s3.remove(); const ext = docName(d) !== d.n ? (d.n.match(/\.[a-z0-9]+$/i) || [''])[0] : ((d.n || '').match(/\.[a-z0-9]{1,5}$/i) || [''])[0]; setNoteDocs(N(), docsOf(N()).map(x => x.f === d.f ? { ...x, n: ext && !v.toLowerCase().endsWith(ext.toLowerCase()) ? v + ext : v } : x)); draw(); };
+        s3.querySelector('.ndgo').onclick = ok; inp.addEventListener('keydown', ev2 => { if (ev2.key === 'Enter') { ev2.preventDefault(); ok(); } });
+      }
+    });
+  });
+}
+// Coller ou déposer un fichier dans la note
+body.addEventListener('paste', e => { const c = e.clipboardData, fs = c ? [...c.files] : []; if (!fs.length || !cur || (c.getData('text/plain') || '').trim()) return; e.preventDefault(); noteAttach(cur, fs); });
+$('#editor').addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+$('#editor').addEventListener('drop', e => { const fs = e.dataTransfer ? [...e.dataTransfer.files] : []; if (!fs.length || !cur) return; e.preventDefault(); noteAttach(cur, fs); });
 
 
 // ---------- Pense-bête de répétition (privé) ----------
@@ -9966,7 +10147,7 @@ async function dataSheet() {
   sh.querySelector('.dsyncgo').onclick = async e => {
     const b = e.currentTarget; if (!navigator.onLine) { toast('Pas de connexion Internet'); return; }
     b.disabled = true; b.textContent = 'Synchronisation…';
-    try { const n = await uploadPendingAudio(); await fetchMissingAudio(); toast(n ? n + ' audio' + (n > 1 ? 's' : '') + ' envoyé' + (n > 1 ? 's' : '') : 'Audios synchronisés'); } catch (x) { toast('Synchronisation incomplète : réessaie avec une meilleure connexion.'); }
+    try { const n = await uploadPendingAudio(); await fetchMissingAudio(); noteDocsSoon(); toast(n ? n + ' audio' + (n > 1 ? 's' : '') + ' envoyé' + (n > 1 ? 's' : '') : 'Audios synchronisés'); } catch (x) { toast('Synchronisation incomplète : réessaie avec une meilleure connexion.'); }
     b.disabled = false; b.textContent = 'Synchroniser les audios maintenant'; drawS(); drawU();
   };
   sh.querySelector('.dexp').onclick = () => exportBackup();
@@ -10061,6 +10242,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [205, 'Notes : ajoute des photos, des images, des PDF ou d\'autres fichiers avec le bouton 📎. Ils s\'ouvrent en écran partagé avec ta note, comme en mode scène, ou en plein écran.'],
   [204, 'Envoi groupé d\'audios vers WhatsApp réparé : les audios partent seuls, sans texte joint. Au-delà de 10, l\'envoi se fait en plusieurs fois. Sur Android, la liste des noms s\'envoie ensuite, à part.'],
   [203, 'L\'app s\'ouvre aussitôt, même avec un réseau faible ou sans Internet, et ne télécharge plus que ce qui a changé au lieu de tout reprendre à chaque ouverture. La recherche est immédiate, et l\'app utilise bien moins de mémoire et de batterie. Ton compte est reconnu même hors ligne, et « Se déconnecter » ne concerne plus que l\'appareil que tu utilises.'],
   [202, 'Un enregistrement continue quand tu quittes la note : le petit lecteur reste en haut, et « Y aller » te ramène bien à l\'enregistrement.'],
