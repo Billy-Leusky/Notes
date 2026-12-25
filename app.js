@@ -1,4 +1,4 @@
-// Sets & Notes v203
+// Sets & Notes v204
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -1117,6 +1117,11 @@ async function shareReady(id) {
     return !!blobs[id];
   } catch (e) { return false; }
 }
+// Android : la liste des noms part à part, pour savoir quel audio est lequel (WhatsApp les renomme)
+function namesShare(chips) {
+  const sh = sheet('<p>Audios envoyés</p><small>WhatsApp renomme les audios. Tu peux envoyer la liste des noms, dans le même ordre, à la même conversation.</small><button class="ok nl">Envoyer la liste des noms</button><button class="cancel">Terminé</button>');
+  sh.querySelector('.nl').onclick = () => { sh.remove(); shareText(chips.map((c, i) => (i + 1) + '. 🎙 ' + (c.dataset.title || 'Enregistrement')).join('\n')); };
+}
 async function bulkShare(chips, title) {
   chips = chips.filter(c => c.dataset.id);
   if (!chips.length) { toast('Aucun enregistrement à envoyer.'); return; }
@@ -1126,7 +1131,20 @@ async function bulkShare(chips, title) {
   box.innerHTML = chips.map((c, i) => `<label class="brow2"><input type="checkbox" data-i="${i}" checked><span><b></b><em>${fmt(+c.dataset.d || 0)}</em></span><i class="st"></i></label>`).join('');
   chips.forEach((c, i) => { box.querySelectorAll('b')[i].textContent = c.dataset.title || 'Enregistrement'; });
   const picked = () => chips.filter((c, i) => box.querySelector(`[data-i="${i}"]`).checked);
-  const upd = () => { const n = picked().length; const g = sh.querySelector('.go'); g.textContent = n ? 'Envoyer ' + n + ' enregistrement' + (n > 1 ? 's' : '') : 'Envoyer'; g.disabled = !n || !ready; sh.querySelector('.dl').disabled = !n || !ready; };
+  // Chrome (Android, ordinateur) refuse plus de 10 fichiers ou 50 Mo par partage, sans que canShare le dise :
+  // au-delà, l'envoi se fait en plusieurs fois (un toucher par paquet), les paquets partis sont décochés.
+  const limited = /Android|Chrome\//i.test(navigator.userAgent), sent = [];
+  const lot = () => {
+    const l = picked(); if (!limited) return l;
+    const out = []; let w = 0;
+    for (const c of l) { const z = (blobs[c.dataset.id] || {}).size || 0; if (out.length && (out.length >= 10 || w + z > 48e6)) break; out.push(c); w += z; }
+    return out;
+  };
+  const upd = () => {
+    const n = picked().length, k = lot().length, g = sh.querySelector('.go');
+    g.textContent = !n ? 'Envoyer' : k < n ? (k > 1 ? 'Envoyer les ' + k + (sent.length ? ' suivants' : ' premiers') : 'Envoyer le ' + (sent.length ? 'suivant' : 'premier')) + ' (sur ' + n + ')' : sent.length ? 'Envoyer ' + (n > 1 ? 'les ' + n + ' derniers' : 'le dernier') : 'Envoyer ' + n + ' enregistrement' + (n > 1 ? 's' : '');
+    g.disabled = !n || !ready; sh.querySelector('.dl').disabled = !n || !ready;
+  };
   let ready = false; upd();
   box.addEventListener('change', upd);
   sh.querySelector('.ball').onclick = () => { box.querySelectorAll('input').forEach(x => { x.checked = !x.disabled; }); upd(); };
@@ -1142,17 +1160,21 @@ async function bulkShare(chips, title) {
   ready = true; upd();
   let variant = 0;
   const go = () => {
-    const files = bulkFiles(picked(), variant); if (!files.length) return;
+    const part = lot(), files = bulkFiles(part, variant); if (!files.length) return;
     if (!navigator.share || (navigator.canShare && !navigator.canShare({ files }))) {
       // essai avec une autre variante de type / extension, sinon téléchargement
       if (variant < 2) { variant++; return go(); }
       toast('Envoi groupé indisponible ici : utilise « Enregistrer les fichiers ».'); variant = 0; return;
     }
-    // Android : la liste des noms part aussi en message, pour savoir quel audio est lequel
-    const names = picked().map(c => '🎙 ' + (c.dataset.title || 'Enregistrement')).join('\n');
-    const data = /Android/i.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files, text: names }) ? { files, text: names } : { files };
-    navigator.share(data).then(() => sh.remove()).catch(e => {
+    // Fichiers seuls : avec un texte joint, WhatsApp peut ne garder que le texte et perdre les audios
+    navigator.share({ files }).then(() => {
+      for (const c of part) { const i = chips.indexOf(c); sent.push(c); box.querySelector(`[data-i="${i}"]`).checked = false; const st = box.querySelectorAll('.st')[i]; st.textContent = '✓ envoyé'; st.classList.add('ok1'); }
+      if (picked().length) { upd(); return; }
+      sh.remove();
+      if (/Android/i.test(navigator.userAgent) && sent.length > 1) namesShare(sent);
+    }).catch(e => {
       if (e.name === 'AbortError') return;
+      reportError('Envoi groupé : ' + e.name + ' – ' + e.message, files.length + ' fichiers, ' + Math.round(files.reduce((t, f) => t + f.size, 0) / 1e4) / 100 + ' Mo, ' + [...new Set(files.map(f => f.type))].join(' '));
       variant = (variant + 1) % 3;
       toast('Erreur ' + e.name + ' : touche encore « Envoyer » pour essayer un autre format, ou « Enregistrer les fichiers ».');
     });
@@ -10039,6 +10061,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [204, 'Envoi groupé d\'audios vers WhatsApp réparé : les audios partent seuls, sans texte joint. Au-delà de 10, l\'envoi se fait en plusieurs fois. Sur Android, la liste des noms s\'envoie ensuite, à part.'],
   [203, 'L\'app s\'ouvre aussitôt, même avec un réseau faible ou sans Internet, et ne télécharge plus que ce qui a changé au lieu de tout reprendre à chaque ouverture. La recherche est immédiate, et l\'app utilise bien moins de mémoire et de batterie. Ton compte est reconnu même hors ligne, et « Se déconnecter » ne concerne plus que l\'appareil que tu utilises.'],
   [202, 'Un enregistrement continue quand tu quittes la note : le petit lecteur reste en haut, et « Y aller » te ramène bien à l\'enregistrement.'],
   [200, 'Choisis ton rôle (musicien, directeur musical, choriste, lead) : le prochain set s\'adapte. Invitation d\'équipe par QR code, set d\'exemple pour découvrir, et « Signaler ou proposer » dans les Réglages. La base est maintenant sauvegardée chaque nuit.'],

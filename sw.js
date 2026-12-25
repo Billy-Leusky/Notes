@@ -3,7 +3,7 @@
 // - À chaque ouverture, le navigateur vérifie si ce fichier a changé. Une nouvelle version est alors
 //   téléchargée en entier à côté (tout ou rien), prend la place de l'ancienne, et l'app est prévenue.
 // - Données (Supabase) : jamais interceptées, l'app gère elle-même le hors-ligne.
-const V = 203; // = numéro de version dans index.html, app.js et app.css
+const V = 204; // = numéro de version dans index.html, app.js et app.css
 const CACHE = 'sets-v' + V, LIBS = 'sets-libs';
 const MAIN = ['./index.html', './app.css?v=' + V, './app.js?v=' + V, './saisons.js?v=1'];
 const VENDOR = ['./vendor/supabase.js?v=2.45.4', './vendor/diff_match_patch.js?v=1']; // versions figées : gardées d'une mise à jour à l'autre

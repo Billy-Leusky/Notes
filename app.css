@@ -1,4 +1,4 @@
-/* Sets & Notes v203 */
+/* Sets & Notes v204 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -936,6 +936,7 @@ body.rmode #list{display:none!important}
 .sheet .brow2 b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sheet .brow2 em{font-style:normal;font-size:12px;color:var(--mute)}
 .sheet .brow2 .st{font-style:normal;font-size:11px;color:var(--rec)}
+.sheet .brow2 .st.ok1{color:var(--acc)}
 .sheet button:disabled{opacity:.45}
 .recbtn.bulk{color:var(--acc)}
 /* =====================================================================
