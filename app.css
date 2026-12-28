@@ -1,4 +1,4 @@
-/* Sets & Notes v208 */
+/* Sets & Notes v209 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2422,3 +2422,9 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .sheet.floatmini.mos .camc{padding:0;border-top:0}
 .sheet.floatmini.mos .cambt .camgo{height:36px;margin:4px;font-size:13px}
 @media(min-width:900px) and (orientation:landscape){.camsh.mos:not(.floatmini) .camlist{grid-template-columns:repeat(var(--ml,2),minmax(0,1fr))}}
+/* Position de la caméra */
+.vrec .vtop .vposb{flex:none;width:auto;max-width:46vw;height:32px;min-height:0;margin:0;padding:0 11px;border:0;border-radius:16px;background:rgba(255,255,255,.22);color:#fff;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.camsh .campos{align-self:flex-start;width:auto;max-width:100%;height:32px;min-height:0;margin:0;padding:0 11px;border:0;border-radius:16px;background:var(--fill2);color:var(--acc);font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.camsh .campos.hidden{display:none}
+.sheet.floatmini .campos{height:26px;margin:4px 6px 0;padding:0 8px;background:#2a2a2c;color:#fff;font-size:11.5px}
+.vrec~.sheet.vsheet{z-index:100}
