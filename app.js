@@ -1,4 +1,4 @@
-// Sets & Notes v207
+// Sets & Notes v208
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -6324,7 +6324,7 @@ function camRemote(ctx) {
   rtcCfg();
   ctx = ctx || {};
   const cams = new Map(); // devId → { st, img, at }
-  const sh = sheet('<p>🎮 Télécommande caméra</p><button class="ok camall hidden">● Tout filmer</button><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
+  const sh = sheet('<p>🎮 Télécommande caméra</p><button class="ok camall hidden">● Tout filmer</button><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><small class="calsum camtip">Touche une image pour l\'agrandir et régler la caméra.</small><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
   sh.classList.add('camsh');
   // Réduite : petite fenêtre (image + Filmer / Arrêter) dans un coin, déplaçable ; le reste de l'app
   // (mode scène, note, set) reste utilisable dessous. Le choix est retenu pour la prochaine fois.
@@ -6355,6 +6355,14 @@ function camRemote(ctx) {
   if (pref('camMini', '') && (ctx.set || (topNav() && ['stage', 'set'].includes(topNav().v)) || $('#editor:not(.hidden)'))) { sh.classList.add('floatmini'); placeMini(); }
   const list = sh.querySelector('.camlist');
   const pick = {}; // devId → chant choisi (sets)
+  // Mosaïque dès 2 caméras ; toucher une image l'agrandit (avec tous ses réglages), toucher de nouveau la réduit
+  let big = null, mosN = 0;
+  const mosaic = () => {
+    const n = cams.size, on = n > 1; if (big && !cams.has(big)) big = null;
+    sh.classList.toggle('mos', on); sh.classList.toggle('mosbig', on && !!big);
+    for (const el of list.querySelectorAll('.camc')) el.classList.toggle('big', on && el.dataset.dev === big);
+    if (n !== mosN) { mosN = n; list.style.setProperty('--mc', n > 4 ? 3 : 2); list.style.setProperty('--ml', n < 5 ? n : Math.min(4, Math.ceil(n / 2))); if (sh.classList.contains('floatmini') && pane.style.left) { const r = pane.getBoundingClientRect(); pane.style.left = Math.max(4, Math.min(r.left, innerWidth - r.width - 4)) + 'px'; pane.style.top = Math.max(4, Math.min(r.top, innerHeight - r.height - 4)) + 'px'; } }
+  };
   const stageItem = setId => { const t = topNav(); if (t && t.v === 'stage' && t.id === setId) { const it = itemsOf(setId)[t.i || 0]; return it && it.id; } return null; };
   // Numéro de la prochaine prise : celui de la prise en cours si une caméra filme déjà la même chose,
   // sinon le suivant de tout ce que connaissent les caméras et cet appareil.
@@ -6371,12 +6379,12 @@ function camRemote(ctx) {
     { const all = sh.querySelector('.camall'), anyRec = [...cams.values()].some(c => c.st && c.st.rec); all.classList.toggle('hidden', cams.size < 2); all.textContent = anyRec ? '■ Tout arrêter (' + cams.size + ' caméras)' : '● Tout filmer' + (takeNo() ? ' · Prise ' + takeNo() : '') + ' (' + cams.size + ' caméras)'; all.className = (anyRec ? 'danger' : 'ok') + ' camall' + (cams.size < 2 ? ' hidden' : ''); }
     // trou réseau qui dure : on refait la liaison
     for (const c of cams.values()) if (c.live && c.blip && Date.now() - c.blip > 8000) { c.live = false; c.blip = 0; c.asked = Date.now() - 7000; }
-    if (!cams.size) { if (!list.querySelector('.camwait')) list.innerHTML = '<p class="empty-st camwait">Aucune caméra pour l\'instant.<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p>'; return; }
+    if (!cams.size) { mosaic(); if (!list.querySelector('.camwait')) list.innerHTML = '<p class="empty-st camwait">Aucune caméra pour l\'instant.<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p>'; return; }
     list.querySelector('.camwait') && list.querySelector('.camwait').remove();
     for (const el of list.querySelectorAll('.camc')) if (!cams.has(el.dataset.dev)) el.remove();
     for (const [dev, c] of cams) {
       let el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`);
-      if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><span class="camwt"></span><video class="camlive" muted autoplay playsinline></video><span class="camtm"></span><span class="camq"></span><span class="camvu"><i></i></span><span class="caminfo"></span></div><b class="camn"></b><small class="camt"></small><small class="camhint"></small><small class="camwarn"></small><div class="camtools hidden"><span class="camzv">1×</span><input type="range" class="camzr" aria-label="Zoom"><button type="button" class="alt camtorch hidden" aria-label="Lampe">🔦</button></div><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camland" aria-label="Paysage">▭</button><button type="button" class="alt camrot hidden" aria-label="Retourner l\'image" title="Image à l\'envers ? Retourner">↻</button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el);
+      if (!el) { el = document.createElement('div'); el.className = 'camc'; el.dataset.dev = dev; el.innerHTML = '<div class="camimg"><span class="camwt"></span><video class="camlive" muted autoplay playsinline></video><span class="camtm"></span><span class="camq"></span><span class="camvu"><i></i></span><span class="caminfo"></span><span class="cammos">⊞ Mosaïque</span></div><b class="camn"></b><small class="camt"></small><small class="camhint"></small><small class="camwarn"></small><div class="camtools hidden"><span class="camzv">1×</span><input type="range" class="camzr" aria-label="Zoom"><button type="button" class="alt camtorch hidden" aria-label="Lampe">🔦</button></div><select class="fld camit hidden" aria-label="Chant à filmer"></select><div class="cambt"><button type="button" class="camgo"></button><button type="button" class="alt camland" aria-label="Paysage">▭</button><button type="button" class="alt camrot hidden" aria-label="Retourner l\'image" title="Image à l\'envers ? Retourner">↻</button><button type="button" class="alt camflip" aria-label="Changer de caméra">⟲</button></div>'; list.append(el);
         // la vignette prend la forme de l'image reçue (largeur ou hauteur)
         const vv = el.querySelector('video'); vv.addEventListener('resize', () => { if (vv.videoWidth && vv.videoHeight) el.querySelector('.camimg').style.aspectRatio = Math.max(9 / 16, Math.min(16 / 9, vv.videoWidth / vv.videoHeight)); }); }
       const st = c.st || {};
@@ -6407,6 +6415,7 @@ function camRemote(ctx) {
       el.querySelector('.camrot').classList.toggle('hidden', !!st.rec || !st.land);
       const ld = el.querySelector('.camland'); ld.classList.toggle('hidden', !!st.rec); ld.classList.toggle('on', !!st.land); ld.title = st.land ? 'Paysage activé (toucher pour désactiver)' : 'Filmer en paysage';
     }
+    mosaic();
   };
   const warned = {};
   function drawInfo(dev) {
@@ -6475,6 +6484,7 @@ function camRemote(ctx) {
   };
   list.addEventListener('click', e => {
     const el = e.target.closest('.camc'); if (!el) return; const dev = el.dataset.dev, c = cams.get(dev); if (!c) return;
+    if (e.target.closest('.camimg') && cams.size > 1) { big = big === dev ? null : dev; mosaic(); haptic(); if (big) el.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('.camgo')) {
       const rec = c.st && c.st.rec, sel = el.querySelector('.camit');
       haptic();
@@ -10465,6 +10475,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [208, 'Télécommande caméra : avec plusieurs caméras, les images s\'affichent en mosaïque. Touche une image pour l\'agrandir et régler cette caméra, touche-la encore pour revenir à la mosaïque.'],
   [207, 'Caméra télécommandée : moins d\'à-coups. Pendant une prise, la vidéo enregistrée passe avant l\'image en direct, qui s\'allège toute seule si l\'appareil peine. Le mode paysage suit le rythme de la caméra, et les transferts attendent la fin du tournage. La fluidité mesurée est écrite sur la fiche de la vidéo.'],
   [206, 'Vidéos : chaque vidéo d\'un set (ou d\'une note) a un numéro de prise. Avec « Tout filmer », toutes les caméras portent le même numéro, écrit aussi dans le nom des fichiers. Touche « Prises du set » pour les voir par prise, marquer les bonnes ⭐, ajouter une note et partager une feuille de montage. Chaque caméra peut avoir un nom (Face, Batterie…).'],
   [205, 'Notes : ajoute des photos, des images, des PDF ou d\'autres fichiers avec le bouton 📎. Ils s\'ouvrent en écran partagé avec ta note, comme en mode scène, ou en plein écran.'],

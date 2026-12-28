@@ -1,4 +1,4 @@
-/* Sets & Notes v207 */
+/* Sets & Notes v208 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2394,3 +2394,31 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .prsh .pra button{flex:1 1 auto;width:auto;height:36px;min-height:0;margin:0;padding:0 12px;border:0;border-radius:18px;background:var(--fill2);color:var(--acc);font-size:14px;font-weight:600}
 .toast.tact{width:max-content;max-width:calc(100vw - 32px)}
 .camsh .camn,.prsh .prh b{overflow-wrap:anywhere}
+/* Télécommande : mosaïque dès 2 caméras */
+.camsh .camtip,.camsh .cammos{display:none}
+.camsh.mos .camtip{display:block}
+.camsh.mos .camlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.camsh.mos .camc{padding:6px;gap:4px;min-width:0}
+.camsh.mos .camimg{cursor:pointer}
+.camsh.mos .camc.big{grid-column:1/-1;order:-1;padding:10px;gap:6px}
+.camsh.mos .camc:not(.big) .camimg{aspect-ratio:16/9!important}
+.camsh.mos .camc.big .camimg{max-height:52vh}
+.camsh.mos .camc.big .cammos{display:block;position:absolute;left:18px;bottom:8px;padding:3px 9px;border-radius:9px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:700}
+.camsh.mos .camc:not(.big) .camn{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.camsh.mos .camc:not(.big) .camt{margin:0;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.camsh.mos .camc:not(.big) .camtools,.camsh.mos .camc:not(.big) .camland,.camsh.mos .camc:not(.big) .camrot,.camsh.mos .camc:not(.big) .camflip{display:none!important}
+.camsh.mos .camc:not(.big) .camit{height:36px;min-height:0;padding:0 8px;font-size:13px}
+.camsh.mos .camc:not(.big) .cambt{margin-top:auto}
+.camsh.mos .camc:not(.big) .camgo{height:42px;min-height:0;padding:0 6px;font-size:15px}
+.camsh.mos .camc:not(.big) .camq{left:5px;top:5px;font-size:9px;padding:1px 5px}
+.camsh.mos .camc:not(.big) .camtm{right:5px;top:5px;font-size:11.5px;padding:1px 6px}
+.camsh.mos .camc:not(.big) .caminfo{right:4px;bottom:4px;font-size:9px;padding:1px 5px}
+.camsh.mos .camc:not(.big) .camvu{top:26px;left:5px;bottom:5px;width:5px}
+@media(min-width:700px){.camsh.mos:not(.floatmini)>div{width:min(1100px,94vw)}.camsh.mos:not(.floatmini) .camlist{grid-template-columns:repeat(var(--mc,2),minmax(0,1fr));gap:12px}}
+@media(min-width:560px) and (max-width:699px){.camsh.mos:not(.floatmini) .camlist{grid-template-columns:repeat(var(--mc,2),minmax(0,1fr))}}
+.sheet.floatmini.mos>div{width:min(76vw,440px)}
+.sheet.floatmini.mos .camtip,.sheet.floatmini.mos .cammos{display:none!important}
+.sheet.floatmini.mos .camlist{gap:2px}
+.sheet.floatmini.mos .camc{padding:0;border-top:0}
+.sheet.floatmini.mos .cambt .camgo{height:36px;margin:4px;font-size:13px}
+@media(min-width:900px) and (orientation:landscape){.camsh.mos:not(.floatmini) .camlist{grid-template-columns:repeat(var(--ml,2),minmax(0,1fr))}}
