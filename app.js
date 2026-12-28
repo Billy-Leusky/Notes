@@ -1,4 +1,4 @@
-// Sets & Notes v211
+// Sets & Notes v212
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -120,10 +120,15 @@ const putMany = (st, puts, dels = []) => { stMark(st); return tx(st, 'readwrite'
 const putNote = n => put('notes', n), delNote = id => del('notes', id), putAudio = a => put('audio', a), delAudio = id => del('audio', id);
 // Toutes les notes de l'appareil (relues seulement si l'une d'elles a changé)
 async function allNotes() {
-  if (noteMemo && noteMemo.gen === noteGen) return noteMemo.list;
-  const gen = noteGen, list = await all('notes');
-  if (gen === noteGen) noteMemo = { gen, list };
-  return list;
+  let list;
+  if (noteMemo && noteMemo.gen === noteGen) list = noteMemo.list;
+  else { const gen = noteGen; list = await all('notes'); if (gen === noteGen) noteMemo = { gen, list }; }
+  // Une modification n'est écrite sur l'appareil qu'un quart de seconde plus tard : on en tient compte
+  // tout de suite (sinon une note à peine supprimée, épinglée ou créée s'affichait dans son ancien état)
+  const late = new Map(); try { for (const [k, o] of pend.values()) if (k === 'note') late.set(o.id, o); } catch (e) {}
+  if (!late.size) return list;
+  const out = list.map(o => { const l = late.get(o.id); if (l) late.delete(o.id); return l || o; });
+  return [...out, ...late.values()];
 }
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -136,7 +141,8 @@ let touched = false, notes = [], cur = null, dirty = false, saveT, range = null,
 
 // ---------- Liste ----------
 const renderList = () => renderTab();
-const NOTE_FILTERS = [['', 'Toutes'], ['pin', '📌 Épinglées'], ['rec', '🎙 Avec audio'], ['week', 'Cette semaine']];
+const NOTE_FILTERS = [['', 'Toutes les notes'], ['pin', '📌 Épinglées'], ['rec', '🎙 Avec audio'], ['week', '🗓 Cette semaine']];
+let noteFilterCounts = [];
 const nowSyncing = () => { try { return !!(user && (syncing || (!linked() && navigator.onLine))); } catch (e) { return false; } };
 async function renderNotes() {
   // épinglées d'abord, puis les plus récentes
@@ -147,22 +153,25 @@ async function renderNotes() {
   const q = $('#q').value.trim().toLowerCase();
   let nf = pref('noteFilter', ''); if (!NOTE_FILTERS.some(f => f[0] === nf)) nf = '';
   const week = Date.now() - 7 * 864e5;
-  const ok = n => nf === 'pin' ? n.pinned : nf === 'rec' ? n.recs > 0 : nf === 'week' ? (n.edited || 0) >= week : true;
+  const okF = (n, k) => k === 'pin' ? n.pinned : k === 'rec' ? n.recs > 0 : k === 'week' ? (n.edited || 0) >= week : true, ok = n => okF(n, nf);
   // Dossiers : celui choisi limite la liste (la recherche, elle, cherche dans tous les dossiers)
   const fds = noteFolders(), fd = curFolder(fds);
   const inFd = n => q || !fd ? true : fd === NOFOLDER ? !n.folder : n.folder === fd;
   const scope = notes.filter(inFd);
-  html($('#tagbar'), NOTE_FILTERS.map(([k, l]) => `<button data-nf="${k}" class="${k === nf ? 'on' : ''}">${l}${k ? ` <i>${scope.filter(n => k === 'pin' ? n.pinned : k === 'rec' ? n.recs > 0 : (n.edited || 0) >= week).length}</i>` : ''}</button>`).join(''));
-  $('#tagbar').classList.toggle('hidden', scope.length < 2);
+  // Filtre choisi (bouton à côté de la recherche) : une seule pastille, qu'on touche pour l'enlever
+  noteFilterCounts = NOTE_FILTERS.map(([k]) => scope.filter(n => okF(n, k)).length);
+  html($('#tagbar'), nf ? `<button data-nf="" class="on" aria-label="Enlever ce filtre">${NOTE_FILTERS.find(x => x[0] === nf)[1]} <i>${noteFilterCounts[NOTE_FILTERS.findIndex(x => x[0] === nf)]}</i><em>✕</em></button>` : '');
+  $('#tagbar').classList.toggle('hidden', !nf);
+  $('#l-filt').classList.toggle('hidden', notes.length < 2 && !nf); $('#l-filt').classList.toggle('on', !!nf);
   const unfiled = notes.filter(n => !n.folder).length;
   const fchip = (k, label, n) => `<button type="button" data-fd="${esc(k)}" class="${k === fd ? 'on' : ''}">${label} <i>${n}</i></button>${k && k === fd ? `<button type="button" class="fdm" data-fdm aria-label="Gérer le dossier" title="Gérer le dossier">⋯</button>` : ''}`;
-  const fbar = notes.length || fds.length ? `${fchip('', '🗂 Tout', notes.length)}${fds.map(f => fchip(f, '📁 ' + esc(f), notes.filter(n => n.folder === f).length)).join('')}${fds.length && unfiled ? fchip(NOFOLDER, 'Sans dossier', unfiled) : ''}<button type="button" class="fdnew" data-fdnew aria-label="Nouveau dossier">＋ Dossier</button>` : '';
+  const fbar = notes.length || fds.length ? `${fchip('', '🗂 Toutes', notes.length)}${fds.map(f => fchip(f, '📁 ' + esc(f), notes.filter(n => n.folder === f).length)).join('')}${fds.length && unfiled ? fchip(NOFOLDER, 'Sans dossier', unfiled) : ''}<button type="button" class="fdnew" data-fdnew aria-label="Nouveau dossier">＋ Dossier</button>` : '';
   html($('#nfold'), fbar); $('#nfold').classList.toggle('hidden', !fbar);
   const list = notes.filter(n => inFd(n) && ok(n) && (!q || ((n.title || '') + ' ' + (n.text || '') + ' ' + docsOf(n).map(d => d.n).join(' ')).toLowerCase().includes(q)));
   $('#count').textContent = notes.length + (notes.length > 1 ? ' notes' : ' note');
   const nin = inboxRecs().length;
-  html($('#grid'), (nin && !(fd && !q) ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc((n.text || '').slice(0, 400))}</span><small>${n.folder && (!fd || q) ? `<em class="nfl">📁 ${esc(n.folder)}</em> · ` : ''}${n.recs ? I.mic + esc(n.recs) + ' · ' : ''}${docsOf(n).length ? '📎 ' + docsOf(n).length + ' · ' : ''}${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</small></button>`).join('')
-    : (!q && !nf && !notes.length && nowSyncing() ? nsyncHTML('de tes notes') : emptyHTML(q || nf ? 'search' : 'notes', q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : fd && fd !== NOFOLDER ? 'Ce dossier est vide.<br>Touchez + pour y écrire une note, ou ⋯ pour y ranger des notes.' : 'Aucune note.<br>Touchez + pour commencer.'))));
+  html($('#grid'), (nin && !(fd && !q) ? `<button type="button" class="inboxc"><span class="inbi">🎙</span><span><b>Enregistrements sauvages</b><small>${nin} à ranger : lier à un chant ou transformer en note</small></span><i>${nin}</i></button>` : '') + (list.length ? list.map(n => `<button class="card${n.pinned ? ' pinned' : ''}" data-id="${esc(n.id)}"><b>${n.pinned ? '<span class="pin">📌</span>' : ''}${esc(clean(n.title || '') || 'Sans titre')}</b><span>${esc((n.text || '').slice(0, 400))}</span><small><time>${esc(new Date(n.edited || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</time>${n.recs ? `<em>${I.mic}${esc(n.recs)}</em>` : ''}${docsOf(n).length ? `<em>📎 ${docsOf(n).length}</em>` : ''}${n.folder && (!fd || q) ? `<em class="nfl">📁 ${esc(n.folder)}</em>` : ''}</small></button>`).join('')
+    : (!q && !nf && !notes.length && nowSyncing() ? nsyncHTML('de tes notes') : emptyHTML(q || nf ? 'search' : 'notes', q ? 'Aucun résultat' : nf ? 'Aucune note pour ce filtre.' : fd && fd !== NOFOLDER ? 'Ce dossier est vide.<br>Touche + pour y écrire une note, ou ⋯ pour y ranger des notes.' : 'Aucune note.<br>Touche + pour commencer.'))));
 }
 // recherche : on attend une courte pause dans la frappe quand la liste est longue
 // (d'autant plus courte que l'appareil est rapide)
@@ -319,6 +328,8 @@ document.addEventListener('selectionchange', () => { const s = getSelection(); i
 function stState() {
   const line = range && lineAt(range);
   $('[data-cmd=struct]').classList.toggle('on', !!(line && isSt(line.blk)));
+  for (const c of ['bold', 'italic', 'underline']) { let on = false; try { on = !!range && document.queryCommandState(c); } catch (e) {} $('[data-cmd=' + c + ']').classList.toggle('on', on); }
+  $('#n-aa').classList.toggle('on', !!$('#n-fmt .on'));
 }
 function placeRange() {
   body.focus();
@@ -390,7 +401,7 @@ $('.tools').addEventListener('click', e => {
     r.insertNode(d); caretAt(d.lastChild, 1);
   } else {
     placeRange();
-    document.execCommand(c === 'list' ? 'insertUnorderedList' : c);
+    document.execCommand(c === 'list' ? 'insertUnorderedList' : c); stState();
   }
   sched();
 });
@@ -517,15 +528,21 @@ function newSongFromNote(c) {
 // ---------- Note : menu, lecture en continu, transformer en set ----------
 function noteRecs() { return [...body.querySelectorAll('.rec')]; }
 function noteBarSync() { $('#n-play').classList.toggle('hidden', noteRecs().length < 2); }
+// « Aa » : gras, italique, souligné et ligne de structure (rangée ouverte au-dessus de la barre sur téléphone)
+function fmtOpen(on) { $('#editor .tools').classList.toggle('fmton', on); $('#n-aa').setAttribute('aria-expanded', on); }
+$('#n-aa').onclick = () => fmtOpen(!$('#editor .tools').classList.contains('fmton'));
+document.addEventListener('pointerdown', e => { if ($('#editor .tools').classList.contains('fmton') && !e.target.closest('#n-aa,#n-fmt')) fmtOpen(false); }, true);
 $('#n-more').onclick = () => {
   if (!cur) return;
   captureNote();
-  const sh = sheet(`<p>Note</p><button class="alt npin">${cur.pinned ? 'Désépingler' : '📌 Épingler en haut de la liste'}</button><button class="alt nfd">📁 Dossier : ${cur.folder ? esc(cur.folder) : 'aucun'}</button><button class="alt ndoc">📎 ${docsOf(cur).length ? 'Documents (' + docsOf(cur).length + ')' : 'Ajouter une image, un PDF…'}</button><button class="alt nset">Transformer en set</button>${noteRecs().length ? '<button class="alt nplay">▶ Écouter tous les enregistrements</button>' : ''}<button class="cancel">Fermer</button>`);
-  sh.querySelector('.npin').onclick = () => { edit('note', cur, { pinned: !cur.pinned }); sh.remove(); toast(cur.pinned ? 'Note épinglée' : 'Note désépinglée'); haptic(); };
-  sh.querySelector('.ndoc').onclick = () => { sh.remove(); if (docsOf(cur).length) noteDocsSheet(cur); else noteDocAdd(); };
-  sh.querySelector('.nset').onclick = () => { sh.remove(); noteToSet(); };
-  sh.querySelector('.nfd').onclick = () => { sh.remove(); const n = cur; folderPick(n, () => { if (n.folder) setPref('noteFolder', n.folder); }); };
-  if (sh.querySelector('.nplay')) sh.querySelector('.nplay').onclick = () => { sh.remove(); playAll(); };
+  const n = cur, nd = docsOf(n).length, nr = noteRecs().length;
+  menuSheet('Note', [
+    { i: ICO.pin, t: n.pinned ? 'Désépingler' : 'Épingler', s: n.pinned ? '' : 'Toujours en haut de la liste', f: () => { edit('note', n, { pinned: !n.pinned }); toast(n.pinned ? 'Note épinglée' : 'Note désépinglée'); haptic(); } },
+    { i: ICO.dir, t: 'Dossier', s: n.folder || 'Aucun pour l\'instant', f: () => folderPick(n, () => { if (n.folder) setPref('noteFolder', n.folder); }) },
+    { i: svgOf('#n-doc'), t: nd ? 'Documents (' + nd + ')' : 'Ajouter une image, un PDF…', f: () => { if (nd) noteDocsSheet(n); else noteDocAdd(); } },
+    { i: I.play, t: 'Écouter tous les enregistrements', s: nr + ' enregistrement' + (nr > 1 ? 's' : '') + ' à la suite', no: !nr, f: () => playAll() },
+    { i: ICO.set, t: 'Transformer en set', s: 'Un chant par ligne', f: () => noteToSet() },
+    { i: svgOf('#del'), t: 'Supprimer la note', red: true, f: () => $('#del').click() }]);
 };
 $('#n-play').onclick = () => playAll();
 // Écouter d'affilée tous les enregistrements de la note (boucle, vitesse)
@@ -2832,28 +2849,47 @@ async function adminSheet() {
   });
   load().then(() => { loadMore(); return loadErrors(); });
 }
+// Icônes des rubriques des Réglages
+const SICO = (o => { for (const k in o) o[k] = '<svg viewBox="0 0 24 24">' + o[k] + '</svg>'; return o; })({
+  display: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor" stroke="none"/>',
+  stage: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8.5 21h7M12 17v4"/>',
+  notif: '<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
+  role: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c0-3.9 3.6-6.5 8-6.5s8 2.6 8 6.5"/>',
+  tuner: '<path d="M8 3v7a4 4 0 0 0 8 0V3M12 14v7"/>',
+  vids: '<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/>',
+  account: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  data: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  admin: '<path d="M12 3 5 6v5c0 5 3 8.5 7 10 4-1.5 7-5 7-10V6z"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.5a2.7 2.7 0 1 1 4 2.4c-.9.5-1.3 1-1.3 1.9M12 17v.01"/>',
+  feedback: '<path d="M4 5h16v11H9.5L4 20z"/>',
+  out: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>'
+});
+// Réglages : le compte d'abord, puis des rubriques courtes (préférences, outils, compte et données, aide)
 function cloudSheet() {
-  const s = document.createElement('div'); s.className = 'sheet';
-  if (!sb) {
-    s.innerHTML = '<div><p>Synchronisation</p><small>' + (SB_URL ? 'Service de synchronisation injoignable. Vérifie ta connexion Internet.' : 'La synchronisation n\'est pas encore configurée.') + '</small><button class="cancel">Fermer</button></div>';
-  } else if (user) {
-    s.innerHTML = '<div><p>Synchronisation</p><small class="who"></small><small class="st"></small><div class="usage"><small>Espace utilisé (offre gratuite)</small><div class="ubox"><em>Calcul…</em></div></div><button class="alt trashbtn">Corbeille</button><button class="alt adminbtn hidden">⚙︎ Administration de l\'app</button><button class="ok now">Synchroniser maintenant</button><button class="alt out">Se déconnecter</button><button class="cancel">Fermer</button></div>';
-    s.querySelector('.who').textContent = 'Connecté : ' + user.email;
-    s.querySelector('.st').textContent = (syncErr ? 'Erreur : ' + syncErr : lastSync ? 'Dernière synchro : ' + new Date(lastSync).toLocaleString('fr-FR') : '') + (audioErr ? ' — Audio non transféré (réessai automatique) : ' + audioErr : '');
-  } else {
-    s.innerHTML = '<div><p>Synchroniser mes notes</p><small>Connecte-toi avec le même compte sur chaque appareil (téléphone, tablette…). Il faut aussi un compte pour travailler en équipe.</small><input class="em" type="email" placeholder="E-mail" autocomplete="email"><input class="pw" type="password" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password"><button type="button" class="link small forgot">Mot de passe oublié ?</button><button class="ok in">Se connecter</button><button class="alt up">Créer un compte</button><button class="cancel">Annuler</button></div>';
-  }
-  s.firstChild.insertAdjacentHTML('afterbegin', '<p>Paramètres</p><small>Icône de l\'app</small><div class="icopick"><button data-ico="noir"><img src="icon-noir-180.png" alt=""><span>Noire</span></button><button data-ico="blanc"><img src="icon-blanc-180.png" alt=""><span>Blanche</span></button></div><small class="icohelp"></small><small>Notation des tonalités</small><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div>'
+  const s = document.createElement('div'); s.className = 'sheet setsh';
+  const row = (ico, name, sub, attr) => `<button type="button" ${attr}><em>${SICO[ico]}</em><b>${name}</b><small>${sub}</small><i>›</i></button>`, nv = (k, name, sub) => row(k, name, sub, `data-nav="${k}"`);
+  const grp = (t, h) => `<h4>${t}</h4><div class="setnav">${h}</div>`;
+  const acct = !sb ? '<div class="acct"><div><b>Synchronisation</b><small>' + (SB_URL ? 'Service injoignable : vérifie ta connexion Internet.' : 'La synchronisation n\'est pas encore configurée.') + '</small></div></div>'
+    : user ? '<div class="acct"><div><b class="who"></b><small class="st"></small></div><button type="button" class="ok now">Synchroniser</button></div>'
+    : '<details class="acct login" open><summary><b>Se connecter</b><small>Pour retrouver tes notes, chants et sets sur tous tes appareils, et travailler en équipe.</small></summary><input class="em" type="email" placeholder="E-mail" autocomplete="email"><input class="pw" type="password" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password"><button type="button" class="link small forgot">Mot de passe oublié ?</button><button class="ok in">Se connecter</button><button class="alt up">Créer un compte</button></details>';
+  s.innerHTML = '<div><p>Réglages</p>' + acct
+    + '<h4>Préférences</h4><div class="setseg"><span>Notation des accords</span><div class="seg"><button data-n="fr">Do Ré Mi</button><button data-n="en">C D E</button></div></div>'
+    + '<div class="setnav">' + nv('display', 'Affichage', 'Thème, taille du texte, écran allumé') + nv('stage', 'Mode scène', 'Choisir ce que montre mon écran') + nv('notif', 'Rappels et agenda', 'Notifications, lien pour ton agenda') + nv('role', 'Mon rôle', myRoles().map(k => MYROLES.find(r => r[0] === k)[2]).join(', ') || 'Musicien, directeur musical, choriste, lead') + '</div>'
+    + '<details class="setmore"><summary><em>' + '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>' + '</em><b>Plus de réglages</b><small>Icône de l\'app, son des enregistrements, raccourci, micro</small></summary>'
+    + '<small>Icône de l\'app</small><div class="icopick"><button data-ico="noir"><img src="icon-noir-180.png" alt=""><span>Noire</span></button><button data-ico="blanc"><img src="icon-blanc-180.png" alt=""><span>Blanche</span></button></div><small class="icohelp"></small>'
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
-    + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label>'
-    + '<div class="setnav"><button type="button" data-nav="display"><b>Affichage</b><small>Thème, taille du texte, écran allumé</small><i>›</i></button><button type="button" data-nav="stage"><b>Mode scène</b><small>Composer mon écran : paroles, tonalité, structure, boutons…</small><i>›</i></button><button type="button" data-nav="notif"><b>Rappels et agenda</b><small>Notifications, abonnement dans ton agenda (Google, iPhone, Outlook)</small><i>›</i></button><button type="button" data-nav="tuner"><b>Accordeur</b><small>Guitare, basses 4/5/6 cordes, ukulélé, chromatique</small><i>›</i></button><button type="button" data-nav="vids"><b>Mes vidéos</b><small>Toutes les vidéos gardées sur cet appareil</small><i>›</i></button><button type="button" data-nav="data"><b>Données et sauvegarde</b><small>Exporter, importer, place sur l\'appareil</small><i>›</i></button>' + (user ? '<button type="button" data-nav="account"><b>Mon compte</b><small>Mot de passe, e-mail, suppression</small><i>›</i></button>' : '') + '<button type="button" data-nav="role"><b>Mon rôle</b><small>Musicien, directeur musical, choriste, lead</small><i>›</i></button><button type="button" data-nav="feedback"><b>Signaler ou proposer</b><small>Un problème, une idée</small><i>›</i></button><button type="button" data-nav="help"><b>Aide et à propos</b><small>Premiers pas, astuces, confidentialité</small><i>›</i></button></div>');
-  // Épuré : la notation et les rubriques d'abord ; icône, enregistrement, raccourci et micro dans « Plus de réglages »
-  { const top = s.firstChild, nav = top.querySelector(':scope > .setnav'), nseg = top.querySelector('[data-n]').parentNode, nlab = nseg.previousElementSibling;
-    const det = document.createElement('details'); det.className = 'setmore';
-    det.innerHTML = '<summary><b>Plus de réglages</b><small>Icône de l\'app, son des enregistrements, raccourci, micro</small></summary>';
-    for (const el of [...top.children]) { if (el === nav) break; if (el.tagName === 'P' || el === nseg || el === nlab) continue; det.append(el); }
-    nav.after(det); }
+    + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label></details>'
+    + grp('Outils', nv('tuner', 'Accordeur', 'Guitare, basse, ukulélé, chromatique') + nv('vids', 'Mes vidéos', 'Celles gardées sur cet appareil'))
+    + grp('Compte et données', (user ? nv('account', 'Mon compte', 'Mot de passe, e-mail, suppression') : '') + nv('data', 'Données et sauvegarde', 'Exporter, importer, place sur l\'appareil') + (user ? row('trash', 'Corbeille', 'Supprimés depuis moins de 20 jours', 'class="trashbtn"') + row('admin', 'Administration de l\'app', 'Comptes, équipes, espace, erreurs', 'class="adminbtn hidden"') + row('out', 'Se déconnecter', 'Tes données perso restent sur cet appareil', 'class="out"') : ''))
+    + (user ? '<div class="usage"><small>Espace utilisé (offre gratuite)</small><div class="ubox"><em>Calcul…</em></div></div>' : '')
+    + grp('Aide', nv('help', 'Aide et à propos', 'Premiers pas, astuces, confidentialité') + nv('feedback', 'Signaler ou proposer', 'Un problème, une idée'))
+    + `<small class="sver">Sets & Notes · ${esc(APP_VER)}</small><button class="cancel">Fermer</button></div>`;
+  if (user) {
+    s.querySelector('.who').textContent = user.email;
+    s.querySelector('.st').textContent = (syncErr ? 'Erreur : ' + syncErr : lastSync ? 'Dernière synchro : ' + new Date(lastSync).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Connecté') + (audioErr ? ' — Audio non transféré (réessai automatique) : ' + audioErr : '');
+  }
   if (user && s.querySelector('.usage')) drawUsage(s.querySelector('.ubox'));
   if (s.querySelector('.trashbtn')) s.querySelector('.trashbtn').onclick = () => { s.remove(); trashSheet(); };
   if (user && isAdmin && s.querySelector('.adminbtn')) { const ab = s.querySelector('.adminbtn'); ab.classList.remove('hidden'); ab.onclick = () => { s.remove(); adminSheet(); }; }
@@ -2885,15 +2921,18 @@ function cloudSheet() {
     if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
     if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, role: roleSheet, feedback: feedbackSheet, tuner: tunerSheet, notif: notifSheet, stage: stageLayoutSheet, vids: myVidsSheet })[b.dataset.nav](); return; }
     if (b.classList.contains('forgot')) { forgotPassword(s.querySelector('.em').value.trim()); return; }
-    if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
+    if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || (!b.dataset.ico && !b.dataset.n && !b.dataset.rq && s.querySelector('.em') && !b.classList.contains('in') && !b.classList.contains('up')) || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
     if (b.dataset.n) { notation = b.dataset.n; setPref('notation', notation); markN(); render(); return; }
     if (b.dataset.rq) { setPref('recMode', b.dataset.rq); markN(); toast(b.dataset.rq === 'music' ? 'Son naturel : idéal pour la musique' : 'Anti-bruit : idéal pour la voix parlée'); return; }
     if (b.classList.contains('now')) { s.remove(); await linkWait(); await sync(true); toast(syncErr ? 'Erreur de synchro : ' + syncErr : navigator.onLine && linked() ? 'Tout est synchronisé' : 'Pas de connexion : la synchro partira toute seule au retour d\'Internet.'); return; }
     if (b.classList.contains('out')) {
-      b.disabled = leaving = true; await flush(); const r = navigator.onLine ? await sb.auth.signOut({ scope: 'local' }) : { error: 1 }; // cet appareil seulement
-      if (r && r.error) { try { localStorage.removeItem(AUTH_KEY); } catch (e) {} setPref('space', ''); location.reload(); return; } // sans Internet : déconnecté quand même sur cet appareil
-      s.remove(); toast('Déconnecté. Tes données perso restent sur cet appareil.'); return; }
+      ask('Se déconnecter de cet appareil ? Tes données perso restent ici. Il faudra ton mot de passe pour te reconnecter.', async () => {
+        b.disabled = leaving = true; await flush(); const r = navigator.onLine ? await sb.auth.signOut({ scope: 'local' }) : { error: 1 }; // cet appareil seulement
+        if (r && r.error) { try { localStorage.removeItem(AUTH_KEY); } catch (e) {} setPref('space', ''); location.reload(); return; } // sans Internet : déconnecté quand même sur cet appareil
+        s.remove(); toast('Déconnecté. Tes données perso restent sur cet appareil.');
+      }, 'Se déconnecter');
+      return; }
     const email = s.querySelector('.em').value.trim(), password = s.querySelector('.pw').value;
     if (!email || password.length < 6) { toast('E-mail et mot de passe (6 caractères min.) requis'); return; }
     b.disabled = true;
@@ -2969,9 +3008,9 @@ function keySheet(k, onPick, inherit) {
 
 // ---------- Structures ----------
 const SEC = {
-  I: ['Intro', '#7d7266'], C: ['Couplet', '#3b5f9a'], PR: ['Pré-refrain', '#2f7d78'], R: ['Refrain', '#a8742f'],
-  P: ['Pont', '#7a4a86'], Inst: ['Instrumental', '#4f7a3a'], Int: ['Interlude', '#6f7d2e'], Tag: ['Tag', '#a33b5c'],
-  Vamp: ['Vamp', '#b0852a'], Fin: ['Fin', '#4a3b2e']
+  I: ['Intro', '#7d7266'], C: ['Couplet', '#3b5f9a'], PR: ['Pré-refrain', '#2f7d78'], R: ['Refrain', '#9b6b2b'],
+  P: ['Pont', '#7a4a86'], Inst: ['Instrumental', '#4f7a3a'], Int: ['Interlude', '#6d7a2d'], Tag: ['Tag', '#a33b5c'],
+  Vamp: ['Vamp', '#926e23'], Fin: ['Fin', '#4a3b2e']
 };
 const ALIAS = { intro: 'I', i: 'I', couplet: 'C', c: 'C', v: 'C', pr: 'PR', prerefrain: 'PR', refrain: 'R', r: 'R', ch: 'R', pont: 'P', p: 'P', b: 'P', bridge: 'P',
   inst: 'Inst', instrumental: 'Inst', solo: 'Inst', int: 'Int', interlude: 'Int', tag: 'Tag', vamp: 'Vamp', fin: 'Fin', f: 'Fin', outro: 'Fin', o: 'Fin', end: 'Fin' };
@@ -3014,7 +3053,7 @@ function structEditor(host, getSt, setSt, opts = {}) {
   const draw = () => {
     const st = getSt();
     if (opts.compact && !st.length) host.classList.add('editing'); // rien à lire : on montre directement de quoi la créer
-    html(wrap, st.length ? pillsHTML(st) : '<span class="empty-st">' + (host.closest('.ro') ? 'Pas de structure.' : 'Touchez les sections ci-dessous dans l\'ordre, ou utilisez la saisie rapide.') + '</span>');
+    html(wrap, st.length ? pillsHTML(st) : '<span class="empty-st">' + (host.closest('.ro') ? 'Pas de structure.' : 'Touche les parties ci-dessous dans l\'ordre, ou utilise la saisie rapide.') + '</span>');
     if (document.activeElement !== quick) quick.value = stText(st);
   };
   pal.addEventListener('click', e => {
@@ -3152,6 +3191,41 @@ function sheet(html) {
   s.addEventListener('click', e => { if (e.target === s || e.target.closest('.cancel')) s.remove(); });
   document.body.append(s); return s;
 }
+// Menu « ⋯ » : chaque action avec son icône et son nom écrit en toutes lettres.
+// list = [{ i: icône, t: nom, s: précision, f: action, no: ne pas montrer, red: suppression }]
+function menuSheet(title, list) {
+  const L = list.filter(m => m && !m.no);
+  const sh = sheet(`<p>${esc(title)}</p><div class="mnu">${L.map((m, k) => `<button type="button" data-mi="${k}"${m.red ? ' class="red"' : ''}><i>${m.i || ''}</i><span><b>${esc(m.t)}</b>${m.s ? `<small>${esc(m.s)}</small>` : ''}</span></button>`).join('')}</div><button type="button" class="cancel">Fermer</button>`);
+  sh.addEventListener('click', e => { const b = e.target.closest('[data-mi]'); if (!b) return; sh.remove(); L[+b.dataset.mi].f(); });
+  return sh;
+}
+// Un choix dans une liste (tri, filtre) : une ligne par possibilité, ✓ sur celle en cours. opts = [[valeur, nom, nombre]]
+// Un bouton de liste « icône + nom + précision », à mettre dans <div class="mnu">
+const mnuBtn = (cls, icon, t, s) => `<button type="button" class="${cls}"><i>${icon}</i><span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span></button>`;
+function pickSheet(title, opts, cur0, done) {
+  const sh = sheet(`<p>${esc(title)}</p><div class="mnu">${opts.map(([k, l, n], i) => `<button type="button" data-pk="${i}" class="pk${k === cur0 ? ' on' : ''}" aria-pressed="${k === cur0}"><span><b>${esc(l)}</b></span>${n == null ? '' : `<em>${n}</em>`}<i>${k === cur0 ? '✓' : ''}</i></button>`).join('')}</div><button type="button" class="cancel">Fermer</button>`);
+  sh.addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (!b) return; sh.remove(); haptic(); done(opts[+b.dataset.pk][0]); });
+  return sh;
+}
+// Menus des pages : les boutons d'origine (repliés) gardent leur action, le menu les appelle
+const ICO = { copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>',
+  doc: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
+  key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16 6.5l2.5 2.5"/></svg>',
+  mail: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7.5 8 6 8-6"/></svg>',
+  sel: '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.2 1.2L6.5 5M3 12l1.2 1.2L6.5 11M3 18l1.2 1.2L6.5 17"/></svg>', imp: '<svg viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>', star: '<svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg>', song: '<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>', pin: '<svg viewBox="0 0 24 24"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>', dir: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>', set: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>' };
+const svgOf = sel => { const v = $(sel + ' svg'); return v ? v.outerHTML : ''; };
+const PAGE_MENU = {
+  song: () => [{ i: svgOf('#s-dup'), t: 'Dupliquer le chant', s: 'Une copie de la fiche, sans ses enregistrements', f: () => $('#s-dup').click() },
+    { i: svgOf('#s-del'), t: 'Supprimer le chant', red: true, no: !canEdit((curSong() || {}).team), f: () => $('#s-del').click() }],
+  set: () => { const s = curSet() || {}, ed = canEdit(s.team); return [{ i: svgOf('#set-dup'), t: s.template ? 'Dupliquer le modèle' : 'Dupliquer le set', s: 'Les mêmes chants, à la date du jour', no: !ed, f: () => $('#set-dup').click() },
+    { i: ICO.star, t: 'Enregistrer comme modèle', s: 'Pour créer d\'autres sets avec les mêmes chants', no: !ed || !!s.template, f: () => $('#set-tpl').click() },
+    { i: svgOf('#set-del'), t: s.template ? 'Supprimer le modèle' : 'Supprimer le set', red: true, no: !ed, f: () => $('#set-del').click() }]; },
+  item: () => { const c = curItem() || {}; return [{ i: ICO.song, t: 'Voir la fiche du chant', s: 'Commune à tous les sets', no: !c.song, f: () => $('#it-open').click() },
+    { i: svgOf('#it-del'), t: 'Retirer du set', s: c.song ? 'La fiche du chant reste dans la bibliothèque' : '', red: true, no: !c.it || !canEdit(c.it.team), f: () => $('#it-del').click() }]; }
+};
+document.querySelectorAll('[data-more]').forEach(b => { b.onclick = () => menuSheet({ song: 'Chant', set: 'Set', item: 'Chant du set' }[b.dataset.more], PAGE_MENU[b.dataset.more]()); });
+function moreSync() { document.querySelectorAll('[data-more]').forEach(b => { if (!b.closest('.view').classList.contains('hidden')) b.classList.toggle('hidden', !PAGE_MENU[b.dataset.more]().some(m => !m.no)); }); }
 // Remplace le contenu d'un élément seulement s'il a changé (pas de clignotement)
 function html(el, s) { if (el.__h !== s) { el.__tok = el.__view = null; el.__i = 0; if (el.__io) { el.__io.disconnect(); el.__io = null; } el.innerHTML = s; el.__h = s; } }
 // Longue liste (ex. 2 000 chants) : seules les 24 premières lignes sont créées tout de suite ; les
@@ -3255,7 +3329,7 @@ function spaceSheet() {
   const list = [{ id: '', name: 'Mon espace', sub: 'Perso, visible par toi seul' }, ...teams.map(t => ({ id: t.id, name: t.name, sub: t.sup ? 'Équipe · accès administrateur' : t.role === 'admin' ? 'Équipe · responsable' : 'Équipe · musicien' }))];
   const sh = sheet('<p>Espace de travail</p><div class="pick"></div>'
     + (user ? '<button class="ok mk">+ Créer une équipe</button><button class="alt jn">Rejoindre une équipe avec un code</button>' + (space ? '<button class="alt mg">Gérer l\'équipe « ' + esc(spaceName(space)) + ' »</button>' : '')
-      : '<small>Connecte-toi (bouton nuage) pour créer ou rejoindre une équipe.</small>')
+      : '<small>Connecte-toi (Réglages, en haut à droite) pour créer ou rejoindre une équipe.</small>')
     + '<button class="cancel">Fermer</button>');
   sh.querySelector('.pick').innerHTML = list.map(x => `<button data-space="${esc(x.id)}" class="${x.id === space ? 'on' : ''}"><b>${esc(x.name)}</b><em>${esc(x.sub)}</em></button>`).join('');
   sh.addEventListener('click', e => {
@@ -3543,7 +3617,7 @@ function showView(v) { VIEWS.forEach(x => $('#' + x).classList.toggle('hidden', 
 // En-tête de l'accueil qui se compacte quand on fait défiler la liste (avec une marge pour éviter
 // les allers-retours) ; une seule lecture par image.
 { let ticking = false, cpt = false; const g = $('#grid');
-  g.addEventListener('scroll', () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { ticking = false; if (!g.clientHeight) return; const y = g.__y = g.scrollTop; g.__rows = y ? Math.ceil((g.__i || 0) * (y + g.clientHeight) / g.scrollHeight) : 0; const want = cpt ? y > 6 : y > 56; if (want !== cpt) { cpt = want; $('#list').classList.toggle('compact', cpt); } }); }, { passive: true }); }
+  g.addEventListener('scroll', () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { ticking = false; if (!g.clientHeight) return; const y = g.__y = g.scrollTop; g.__rows = y ? Math.ceil((g.__i || 0) * (y + g.clientHeight) / g.scrollHeight) : 0; const want = cpt ? y > 6 : y > 56 && g.scrollHeight - g.clientHeight > 190; if (want !== cpt) { cpt = want; $('#list').classList.toggle('compact', cpt); } }); }, { passive: true }); }
 const topNav = () => nav[nav.length - 1];
 const scrollerOf = v => $('#' + v + ' .scroller') || $('#' + v + ' .stmain');
 async function go(v, params) {
@@ -3762,7 +3836,7 @@ function render(fresh) {
   ({ song: renderSong, set: renderSet, item: renderItem, stage: renderStage, chords: renderChords, cpedit: renderCpEdit })[t.v](t);
   if (fresh) scrollerOf(t.v).scrollTop = 0;
   rememberPlace(t.v === 'stage' ? { v: 'set', id: t.id } : t.v === 'cpedit' ? null : { v: t.v, id: t.id, item: t.item || null });
-  undoUI();
+  undoUI(); moreSync();
 }
 
 // ---------- Accueil : onglets ----------
@@ -3775,10 +3849,14 @@ function renderTab() {
   $('#h1').textContent = { sets: 'Sets', songs: 'Chants', notes: 'Notes', members: 'Membres' }[tab];
   $('#space').classList.toggle('hidden', tab === 'notes' || (!user && !teams.length));
   $('#space span').textContent = spaceName(space);
-  $('#q').placeholder = { sets: 'Rechercher un set ou un chant', songs: 'Titre, auteur, thème ou paroles…', notes: 'Rechercher', members: 'Rechercher un membre' }[tab];
+  $('#q').placeholder = { sets: 'Rechercher un set ou un chant', songs: 'Titre, auteur, paroles…', notes: 'Rechercher une note', members: 'Rechercher un membre' }[tab];
   $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note', members: 'Inviter' }[tab]);
   $('#new').classList.toggle('hidden', tab === 'members' || (tab !== 'notes' && !canEdit(space || null)));
-  // grand bouton d'import : seulement tant que la bibliothèque est petite ; ensuite « ⇪ Importer » dans la barre de tri
+  $('#list').classList.toggle('nofab', $('#new').classList.contains('hidden'));
+  // boutons à côté de la recherche : trier et ⋯ pour les chants, filtrer pour les notes
+  if (tab !== 'songs') for (const x of ['#l-sort', '#l-more']) $(x).classList.add('hidden');
+  if (tab !== 'notes') $('#l-filt').classList.add('hidden');
+  // grand bouton d'import : seulement tant que la bibliothèque est petite ; ensuite dans « ⋯ » à côté de la recherche
   $('#batchrow').classList.toggle('hidden', tab !== 'songs' || !canEdit(space || null) || songs.size >= 8);
   if (tab !== 'songs' && tab !== 'notes') $('#tagbar').classList.add('hidden');
   $('#grid').classList.toggle('rows', tab !== 'notes');
@@ -4059,7 +4137,7 @@ function foldsInit(viewId) {
     const h = kids[i]; if (h.tagName !== 'H3') continue;
     const body = document.createElement('div'); body.className = 'fbody';
     let j = i + 1;
-    while (j < kids.length && kids[j].tagName !== 'H3' && !kids[j].classList.contains('mine')) { body.append(kids[j]); j++; }
+    while (j < kids.length && kids[j].tagName !== 'H3' && !kids[j].classList.contains('mine') && !kids[j].classList.contains('nofold')) { body.append(kids[j]); j++; }
     h.after(body);
     const key = foldKeyOf(body); if (!key) continue;
     h.classList.add('fh'); h.dataset.fold = key; body.dataset.fold = key;
@@ -4161,10 +4239,6 @@ function memberSheet(teamId, uid) {
     }
   });
 }
-$('#grid').addEventListener('scroll', () => {
-  const y = $('#grid').scrollTop, l = $('#list');
-  l.classList.toggle('compact', y > 6); // effet visuel seulement : la hauteur de l'en-tête ne change pas
-}, { passive: true });
 const haptic = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} };
 $('.tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
@@ -4174,7 +4248,12 @@ $('.tabs').addEventListener('click', e => {
   tab = b.dataset.tab; setPref('tab', tab); $('#q').value = ''; renderTab(); $('#grid').scrollTop = 0;
 });
 $('#space').onclick = spaceSheet;
-$('#tagbar').addEventListener('click', e => { if (e.target.closest('[data-sort]')) { sortSheet(); return; } if (e.target.closest('[data-bimp]')) { $('#cp-batch').click(); return; } if (e.target.closest('[data-selm]')) { selMode(true); return; } const nfb = e.target.closest('[data-nf]'); if (nfb) { setPref('noteFilter', nfb.dataset.nf); haptic(); renderTab(); $('#grid').scrollTop = 0; return; } const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
+$('#l-sort').onclick = () => sortSheet();
+$('#l-filt').onclick = () => pickSheet('Notes à afficher', NOTE_FILTERS.map(([k, l], i) => [k, l, noteFilterCounts[i]]), pref('noteFilter', ''), k => { setPref('noteFilter', k); renderTab(); $('#grid').scrollTop = 0; });
+$('#l-more').onclick = () => menuSheet('Chants', [
+  { i: ICO.sel, t: 'Sélectionner plusieurs chants', s: 'Pour les ajouter à un set, aux favoris, leur donner un thème…', no: songListIds.length < 2, f: () => selMode(true) },
+  { i: ICO.imp, t: 'Importer des fichiers', s: 'ChordPro, NWC, ou une archive .zip', no: !canEdit(space || null), f: () => $('#cp-batch').click() }]);
+$('#tagbar').addEventListener('click', e => { if (e.target.closest('[data-sort]')) { sortSheet(); return; } const nfb = e.target.closest('[data-nf]'); if (nfb) { setPref('noteFilter', nfb.dataset.nf); haptic(); renderTab(); $('#grid').scrollTop = 0; return; } const b = e.target.closest('[data-tf]'); if (!b) return; setPref('tagFilter', b.dataset.tf); haptic(); renderTab(); $('#grid').scrollTop = 0; });
 // Import en lot de fichiers ChordPro : une fiche par chant (ou complète un chant du même nom sans accords)
 $('#cp-batch').onclick = () => $('#cp-batchfile').click();
 // Partitions NoteWorthy Composer (.nwc, .nwctxt) : le convertisseur (nwc.js) n'est chargé qu'au besoin
@@ -4279,9 +4358,7 @@ $('#new').onclick = () => {
 // =====================================================================
 const SORTS = { az: 'A → Z', recent: 'Récemment modifiés', played: 'Plus joués', key: 'Par tonalité' };
 function sortSheet() {
-  const cur0 = pref('songSort', 'az');
-  const sh = sheet(`<p>Trier les chants</p>${Object.entries(SORTS).map(([k, l]) => `<button class="${k === cur0 ? 'ok' : 'alt'}" data-so="${k}">${l}</button>`).join('')}<button class="cancel">Annuler</button>`);
-  sh.addEventListener('click', e => { const b = e.target.closest('[data-so]'); if (!b) return; setPref('songSort', b.dataset.so); sh.remove(); haptic(); renderTab(); $('#grid').scrollTop = 0; });
+  pickSheet('Trier les chants', Object.entries(SORTS), pref('songSort', 'az'), k => { setPref('songSort', k); renderTab(); $('#grid').scrollTop = 0; });
 }
 // Favori (étoile) sur la fiche
 function drawFav(s) { const b = $('#s-fav'); if (!b) return; b.classList.toggle('on', !!s.fav); b.setAttribute('aria-label', s.fav ? 'Retirer des favoris' : 'Ajouter aux favoris'); b.disabled = !canEdit(s.team); }
@@ -4309,6 +4386,7 @@ function selBar() {
   const n = selSet.size;
   $('#selbar .seln').textContent = n ? n + ' chant' + (n > 1 ? 's' : '') + ' sélectionné' + (n > 1 ? 's' : '') : 'Touche les chants à sélectionner';
   $('#selbar').querySelectorAll('[data-sa]').forEach(b => { b.disabled = !n; });
+  $('#selbar .selall').textContent = n && songListIds.length && songListIds.every(id => selSet.has(id)) ? 'Tout décocher' : 'Tout cocher';
 }
 // en mode sélection, toucher un chant le coche au lieu de l'ouvrir ; appui long = entrer dans ce mode
 $('#grid').addEventListener('click', e => {
@@ -4556,11 +4634,14 @@ function songsBase() {
 function renderSongs() {
   const q = fold($('#q').value.trim()), B = songsBase(), { mine, plays, used, nfav, sort } = B; warmLyrics(1500);
   let tf = pref('tagFilter', ''); if (tf && tf !== '★' && !used.has(tf)) tf = ''; if (tf === '★' && !nfav) tf = '';
-  // barre : tri, sélection, favoris, thèmes
-  html($('#tagbar'), (mine.length > 1 ? `<button data-sort="1" class="sortb">↕ ${SORTS[sort] || SORTS.az}</button><button data-selm="1" class="selb">☑ Sélectionner</button>` : '') + (mine.length >= 8 && canEdit(space || null) ? '<button data-bimp="1" class="selb" title="Importer des fichiers ChordPro, NWC (ou .zip)">⇪ Importer</button>' : '')
+  // barre : favoris et thèmes (le tri, la sélection et l'import sont à côté de la recherche)
+  const tri = mine.length > 1 && sort !== 'az' && SORTS[sort];
+  $('#l-sort').classList.toggle('hidden', mine.length < 2); $('#l-sort').classList.toggle('on', !!tri);
+  $('#l-more').classList.toggle('hidden', mine.length < 2 && !canEdit(space || null));
+  html($('#tagbar'), (tri ? `<button data-sort="1" class="sortb">↕ ${tri}</button>` : '')
     + (used.size || nfav ? `<button data-tf="" class="${tf ? '' : 'on'}">Tous</button>` : '') + (nfav ? `<button data-tf="★" class="${tf === '★' ? 'on' : ''}">★ Favoris <i>${nfav}</i></button>` : '')
     + [...used].sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([g, n]) => `<button data-tf="${esc(g)}" class="${g === tf ? 'on' : ''}">${esc(g)} <i>${n}</i></button>`).join(''));
-  $('#tagbar').classList.toggle('hidden', mine.length < 2 && !used.size);
+  $('#tagbar').classList.toggle('hidden', !tri && !used.size && !nfav);
   // Chaque lettre de plus part des résultats précédents (ils ne peuvent que diminuer)
   const L = songsLast, from = L && L.B === B && L.tf === tf && L.q && q.startsWith(L.q) ? L.list : mine, found = [], by = [[], [], [], []], lyr = new Set();
   for (const s of from) {
@@ -4573,8 +4654,8 @@ function renderSongs() {
   $('#count').textContent = mine.length + (mine.length > 1 ? ' chants' : ' chant');
   songListIds = list.map(s => s.id);
   const sig = 'songs|' + dataGen + '|' + space + '|' + q + '|' + tf + '|' + sort + '|' + notation + '|' + document.body.classList.contains('selmode') + '|' + [...selSet].join(',') + '|' + list.length;
-  htmlRowsLazy($('#grid'), list.length, k => { const s = list[k]; return `<button class="songc${selSet.has(s.id) ? ' sel' : ''}" data-song="${esc(s.id)}"><span class="art${s.key ? keyTone(s.key) : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${s.fav ? '<em class="favs">★</em>' : ''}${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords">ACC</i>' : ''}</span><span class="meta">${plays.get(s.id) ? `<em class="plays">▶ ${plays.get(s.id)}×</em>` : ''}${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · ') || (plays.get(s.id) ? '' : '—'))}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${lyr.has(s.id) ? `<span class="lyhit">« ${markHit(hitLine(s, q), q)} »</span>` : ''}</span></button>`; },
-    !q && !tf && nowSyncing() ? nsyncHTML(space ? 'des chants de l\'équipe' : 'de tes chants') : emptyHTML(q || tf ? 'search' : 'songs', q ? 'Aucun résultat' : tf ? 'Aucun chant ici' : canEdit(space || null) ? 'Aucun chant.<br>Touchez + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'), sig, 'songs|' + space + '|' + q + '|' + tf + '|' + sort);
+  htmlRowsLazy($('#grid'), list.length, k => { const s = list[k]; return `<button class="songc${selSet.has(s.id) ? ' sel' : ''}" data-song="${esc(s.id)}"><span class="art${s.key ? keyTone(s.key) : ' none'}">${s.key ? esc(keyLabel(s.key)) : '♪'}</span><span class="tx"><span class="l1"><b>${s.fav ? '<em class="favs">★</em>' : ''}${esc(clean(s.title || '') || 'Sans titre')}</b>${clean(s.chordpro || '') ? '<i class="cpb" title="Paroles et accords dans la fiche">Paroles</i>' : ''}</span><span class="meta">${plays.get(s.id) ? `<em class="plays">▶ ${plays.get(s.id)}×</em>` : ''}${esc([s.artist, s.bpm && s.bpm + ' BPM', s.sig, s.style].filter(Boolean).join(' · '))}</span>${pillsHTML(s.struct, true)}${(s.tags || []).length ? `<span class="tagl">${s.tags.map(g => `<i>${esc(g)}</i>`).join('')}</span>` : ''}${lyr.has(s.id) ? `<span class="lyhit">« ${markHit(hitLine(s, q), q)} »</span>` : ''}</span></button>`; },
+    !q && !tf && nowSyncing() ? nsyncHTML(space ? 'des chants de l\'équipe' : 'de tes chants') : emptyHTML(q || tf ? 'search' : 'songs', q ? 'Aucun résultat' : tf ? 'Aucun chant ici' : canEdit(space || null) ? 'Aucun chant.<br>Touche + pour créer la première fiche.' : 'Aucun chant dans l\'équipe pour l\'instant.'), sig, 'songs|' + space + '|' + q + '|' + tf + '|' + sort);
 }
 // ---------- Temps de l'année chrétienne : couleurs de saison et verset du jour ----------
 // Thème de Noël : automatiquement du 1er décembre au 6 janvier (Épiphanie), sauf s'il est désactivé
@@ -4758,8 +4839,10 @@ function renderSets() {
       + (its.length ? `<button class="hplay" data-play="${esc(s.id)}" type="button"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Mode scène</button>` : '') + (its.length ? `<button class="hprep" data-prep="${esc(s.id)}" type="button">Me préparer${prepTxt(s)}</button>` : '') + (s.demo ? '<button type="button" class="hdemo" data-demox>Retirer l\'exemple</button>' : '') + '</div>';
   };
   const first = !q && up[0];
-  html($('#grid'), (q ? '' : roleAskCard()) + verseCard(q) + ((first ? hero(first) : '') + (up.length > (first ? 1 : 0) ? '<h4>À venir</h4>' + up.slice(first ? 1 : 0).map(s => card(s)).join('') : '') + (past.length ? '<h4>Passés</h4>' + past.map(s => card(s, true)).join('') : '')
-    || (!q && nowSyncing() ? nsyncHTML(space ? 'des sets de l\'équipe' : 'de tes sets') : '') || emptyHTML(q ? 'search' : 'sets', q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun set.<br>Touchez + pour préparer le premier.' : 'Aucun set dans l\'équipe pour l\'instant.') + (!q && !space ? '<button type="button" class="alt demobtn" data-demo>Créer un set d\'exemple</button>' : '')));
+  const top = first ? hero(first) : '', rest = (up.length > (first ? 1 : 0) ? '<h4>À venir</h4>' + up.slice(first ? 1 : 0).map(s => card(s)).join('') : '') + (past.length ? '<h4>Passés</h4>' + past.map(s => card(s, true)).join('') : '');
+  const none = () => (!q && nowSyncing() ? nsyncHTML(space ? 'des sets de l\'équipe' : 'de tes sets') : '') || emptyHTML(q ? 'search' : 'sets', q ? 'Aucun résultat' : canEdit(space || null) ? 'Aucun set.<br>Touche + pour préparer le premier.' : 'Aucun set dans l\'équipe pour l\'instant.') + (!q && !space ? '<button type="button" class="alt demobtn" data-demo>Créer un set d\'exemple</button>' : '');
+  // le prochain set d'abord, puis le verset du jour et la question du rôle
+  html($('#grid'), top + verseCard(q) + (q ? '' : roleAskCard()) + (rest || (top ? '' : none())));
 }
 
 // ---------- Enregistrements d'une fiche (chant ou chant d'un set) ----------
@@ -5090,12 +5173,13 @@ function renderSet(t) {
   const s = sets.get(t.id);
   setV('#set-name', s.name || ''); setV('#set-date', s.date || ''); setV('#set-notes', s.notes || '');
   setV('#set-time', s.time || ''); setV('#set-place', s.place || '');
-  // Date, heure et lieu remplis : repliés en une ligne pour voir tout de suite les chants
-  if (whenFor !== t.id) { whenFor = t.id; whenOpen = !(s.date && s.time && s.place) || !!s.template; }
+  // Date, heure et lieu : repliés en une ligne pour voir tout de suite les chants (ouverts pour un set qui commence)
+  const edW = canEdit(s.team);
+  if (whenFor !== t.id) { whenFor = t.id; whenOpen = !!s.template || !s.date || (edW && !(s.time && s.place) && !itemsOf(s.id).length); setOrder(false); }
   $('#set-when').classList.toggle('hidden', !whenOpen);
   $('#set-whenline').classList.toggle('hidden', whenOpen);
-  $('#set-whenline em').textContent = canEdit(s.team) ? 'Modifier' : 'Détails';
-  if (!whenOpen) $('#set-whenline span').textContent = [dLong(s.date).replace(/^./, c => c.toUpperCase()), s.time && s.time.replace(':', 'h'), s.place].filter(Boolean).join(' · ');
+  $('#set-whenline em').textContent = edW ? 'Modifier' : 'Détails';
+  if (!whenOpen) html($('#set-whenline span'), `<b>${esc([dLong(s.date).replace(/^./, c => c.toUpperCase()), s.time && s.time.replace(':', 'h')].filter(Boolean).join(' · '))}</b>${s.place ? `<small>${esc(s.place)}</small>` : ''}${edW && !(s.time && s.place) ? `<small class="todo">+ ${[!s.time && 'heure', !s.place && 'lieu'].filter(Boolean).join(' et ')}</small>` : ''}`);
   // Un modèle de set s'ouvre comme un set, sans date ni mode scène
   $('#set').classList.toggle('tpl', !!s.template);
   $('#set-tplbar').classList.toggle('hidden', !s.template);
@@ -5106,11 +5190,17 @@ function renderSet(t) {
   drawOfflineBtn(sets.get(t.id)); drawProgRow(s); drawTakesRow(s);
 }
 const ARROW = d => `<svg viewBox="0 0 24 24"><path d="${d ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'}"/></svg>`;
+// « Ordre » : les flèches (et des lignes plus courtes) n'apparaissent que pendant qu'on range les chants
+function setOrder(on) {
+  $('#set-items').classList.toggle('ord', on); const b = $('#set-ord'); b.parentNode.classList.toggle('ordm', on); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.querySelector('span').textContent = on ? 'Terminé' : 'Ordre';
+}
+$('#set-ord').onclick = () => { const on = !$('#set-items').classList.contains('ord'); setOrder(on); haptic(); };
 function drawItems(s) {
-  $('#set-sum').textContent = setSummary(s);
+  $('#set-sum').textContent = setSummary(s); $('#set-sum').disabled = !itemsOf(s.id).length; $('#set-sum').title = 'Durées du set';
+  $('#set-ord').classList.toggle('hidden', itemsOf(s.id).length < 2); if (itemsOf(s.id).length < 2) setOrder(false);
   { const l = itemsOf(s.id); let n = 0, m = 0; l.forEach((x, i) => { const t = i && trans(itemKey(l[i - 1]), itemKey(x)); if (t) { m++; if (t.lvl === 2) n++; } });
-    $('#set-trn').classList.toggle('hidden', !m || !!s.template); $('#set-trn').classList.toggle('warn', !!n);
-    $('#set-trn').textContent = n ? '⚠ Enchaînements : ' + n + ' passage' + (n > 1 ? 's' : '') + ' délicat' + (n > 1 ? 's' : '') : '✓ Enchaînements de tonalités fluides'; }
+    const b = $('#set-trn'); b.classList.toggle('hidden', !m || !!s.template); b.classList.toggle('warn', !!n);
+    b.textContent = n ? '⚠ ' + n + (n > 1 ? ' passages' : ' passage') : '✓ Fluide'; b.title = n ? n + ' passage' + (n > 1 ? 's' : '') + ' délicat' + (n > 1 ? 's' : '') + ' entre deux chants' : 'Enchaînements de tonalités fluides'; b.setAttribute('aria-label', b.title); }
   const ed = canEdit(s.team), gd = new Map(setGroups(s).filter(x => x.name).map(x => [x.its[0].id, x])), slots = s.slots || {};
   const secDur = it => { const x = gd.get(it.id); if (!x) return ''; const sl = slots[x.name], over = sl && x.d > sl * 60 + 59; return `<em class="secd${over ? ' over' : ''}">${x.est ? '≈ ' : ''}${minTxt(x.d)}${sl ? ' / ' + sl : ''}${over ? ' ⚠' : ''}</em>`; };
   html($('#set-items'), itemsOf(s.id).map((it, i) => {
@@ -5398,7 +5488,7 @@ async function drawOfflineBtn(set) {
   const b = $('#set-off'); if (!b || !set) return;
   const st = await setOfflineState(set); if (curSet() !== set) return;
   b.classList.toggle('ready', st.have === st.total);
-  b.querySelector('span').textContent = st.have === st.total ? 'Hors ligne ✓' : 'Hors ligne';
+  b.title = st.have === st.total ? 'Prêt : ce set marche sans Internet' : 'Télécharger les enregistrements de ce set'; b.setAttribute('aria-label', st.have === st.total ? 'Hors ligne : prêt' : 'Hors ligne');
 }
 async function offlineSheet(set) {
   const sh = sheet('<p>Disponible hors ligne</p><small class="offi"></small><div class="offbar"><span></span></div><small class="offst"></small><button class="ok offgo">Télécharger</button><label class="rhauto"><input type="checkbox" class="offauto"> Préparer tout seul les sets des 3 prochains jours (dès que l\'app est ouverte avec Internet)</label><button class="cancel">Fermer</button>');
@@ -5463,7 +5553,8 @@ function renderItem() {
   { const c0 = curItem(); if (c0) fillDatalist('dl-leads', leadSugg(c0.it.team)); }
   const c = curItem(); if (!c) { nav.pop(); return render(); }
   const { set, it, song } = c;
-  $('#it-num').textContent = itemsOf(set.id).indexOf(it) + 1;
+  { const its = itemsOf(set.id), i = its.indexOf(it); $('#it-num').textContent = (i + 1) + ' / ' + its.length; $('#it-nav').classList.toggle('hidden', its.length < 2);
+    for (const b of $('#it-nav').querySelectorAll('[data-itgo]')) { const nx = its[i + +b.dataset.itgo]; b.classList.toggle('off', !nx); b.disabled = !nx; b.querySelector('span').textContent = nx ? itemTitle(nx) : ''; } }
   $('#it-title').textContent = itemTitle(it);
   $('#it-open').classList.toggle('hidden', !song);
   $('#it-info').textContent = song ? [song.key && 'Tonalité d\'origine : ' + keyLabel(song.key), song.bpm && song.bpm + ' BPM', song.sig, song.style].filter(Boolean).join(' · ') : it.songId ? 'Ce chant a été supprimé de la bibliothèque.' : '';
@@ -5471,7 +5562,7 @@ function renderItem() {
   $('#it-mod').textContent = modLine(it);
   drawItemKey(c); drawMetroBtns();
   $('#it-cp').classList.toggle('hidden', !(song && clean(cpText(song, it))));
-  if (song && clean(cpText(song, it))) $('#it-cp').textContent = 'Paroles et accords' + (itemKey(it) ? ' · ' + keyLabel(itemKey(it)) : '') + (ownCp(it) ? ' · harmonie du set' : '');
+  if (song && clean(cpText(song, it))) html($('#it-cp'), `<b>Paroles et accords</b>${ownCp(it) ? '<small>harmonie propre à ce set</small>' : ''}`);
   setV('#it-lead', it.lead || ''); setV('#it-note', it.note || '');
   $('#it-reset').classList.toggle('hidden', !it.struct);
   stReadMode($('#it-struct'), it.id); itSt.draw(); drawDegs(c);
@@ -5487,6 +5578,7 @@ function renderItem() {
   drawItemListen(c);
   drawPnote('#it-mine', '#it-pnote', it);
 }
+$('#it-nav').addEventListener('click', e => { const b = e.target.closest('[data-itgo]'), run = b && siblingItem(+b.dataset.itgo); if (run) { haptic(); run(); } });
 // ---------- Titre provisoire : un chant du set sans fiche dans la bibliothèque ----------
 // (titre pas sûr, chant entendu pendant le culte…) : on le corrige, on le relie à une fiche
 // existante, ou on crée la fiche quand on est sûr.
@@ -7104,7 +7196,7 @@ function drawStageTimer() {
   const t = topNav(), b = $('#st-timer');
   if (!t || t.v !== 'stage') { clearInterval(stTimerT); stTimerT = 0; return; }
   const its = itemsOf(t.id), o = stTimerGet(t.id);
-  if (!o) { b.className = 'sttimer idle'; b.innerHTML = '<span>⏱ Démarrer le minuteur</span>'; return; }
+  if (!o) { b.className = 'sttimer idle'; b.innerHTML = '<span>⏱ Minuteur</span>'; b.title = 'Démarrer le minuteur'; return; }
   // changement de chant : le minuteur du chant repart de zéro
   if (o.songI !== t.i) { o.songI = t.i; o.songStart = stNow(o); o.songPaused = 0; stTimerSet(t.id, o); }
   const now = stNow(o), total = (now - o.start - (o.pausedTotal || 0)) / 1000, song = (now - o.songStart - (o.songPaused || 0)) / 1000;
@@ -7327,7 +7419,9 @@ function setRecsShare(set) {
 $('#set-share').onclick = () => {
   const set = curSet(); if (!set) return;
   let wa = pref('shareFmt', 'wa') === 'wa';
-  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><button class="alt copy">Copier le texte</button><button class="alt recsall">🎙 Envoyer des enregistrements du set</button><button class="alt pdf">PDF : liste du set</button><button class="alt pdfcp">PDF : avec paroles et accords</button><button class="alt sndb">' + SPK + 'Fiche pour le son</button><div class="rolink"></div><button class="cancel">Fermer</button>');
+  const sh = sheet('<p>Partager le set</p><div class="seg"><button data-f="wa">WhatsApp</button><button data-f="txt">Texte simple</button></div><pre class="preview"></pre><button class="ok send">Envoyer (WhatsApp, SMS…)</button><div class="mnu">'
+    + mnuBtn('copy', ICO.copy, 'Copier le texte') + mnuBtn('recsall', ICO.mic, 'Envoyer des enregistrements', 'Les audios des chants du set, à cocher') + mnuBtn('pdf', ICO.doc, 'PDF : liste du set') + mnuBtn('pdfcp', ICO.doc, 'PDF : avec paroles et accords') + mnuBtn('sndb', SPK, 'Fiche pour le son', 'Qui joue, les entrées et le déroulé')
+    + '</div><div class="rolink"></div><button class="cancel">Fermer</button>');
   drawRoLink(sh.querySelector('.rolink'), set);
   sh.querySelector('.recsall').onclick = () => { sh.remove(); setRecsShare(set); };
   const text = () => setText(set, wa);
@@ -7359,14 +7453,14 @@ const roUrl = set => location.origin + location.pathname + '#lire=' + set.shareT
 function newToken() { const a = new Uint8Array(24); crypto.getRandomValues(a); return [...a].map(x => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 56]).join(''); }
 function drawRoLink(box, set) {
   const ed = canEdit(set.team), on = !!set.shareToken;
-  box.innerHTML = '<small>Lien de lecture (sans compte)</small>' + (on
+  box.innerHTML = '<h4>Lien de lecture (sans compte)</h4>' + (on
     ? `<div class="rourl"></div><div class="row2"><button class="alt rocopy">Copier le lien</button>${navigator.share ? '<button class="alt rosend">Envoyer</button>' : ''}</div>${ed ? '<button class="alt rostop">Arrêter le partage</button>' : ''}<small class="rohelp">Toute personne qui a ce lien voit le set (chants, tonalités, structures, paroles et accords), sans pouvoir le modifier ni écouter les enregistrements.</small>`
     : ed ? '<button class="alt romake">Créer un lien de lecture</button><small class="rohelp">Pour un musicien invité, un pasteur… : ils voient le set sans créer de compte.</small>' : '<small class="rohelp">Pas de lien de lecture pour ce set.</small>');
   if (on) box.querySelector('.rourl').textContent = roUrl(set);
   box.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.classList.contains('romake')) {
-      if (!user) { toast('Connecte-toi (icône nuage) pour créer un lien : le set doit être en ligne.'); return; }
+      if (!user) { toast('Connecte-toi (Réglages) pour créer un lien : le set doit être en ligne.'); return; }
       edit('set', set, { shareToken: newToken() }); drawRoLink(box, set); syncSoon(50);
       toast('Lien créé : il fonctionne dès que le set est synchronisé (quelques secondes).');
     } else if (b.classList.contains('rocopy')) {
@@ -7376,10 +7470,11 @@ function drawRoLink(box, set) {
   };
 }
 // Page de lecture ouverte depuis un lien #lire=…
+function splashOff() { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 220); } }
 async function openShared(token) {
   document.body.classList.add('rmode');
   const box = $('#shared'); box.classList.remove('hidden');
-  html($('#sh-body'), '<p class="empty-st">Chargement du set…</p>');
+  html($('#sh-body'), '<p class="empty-st">Chargement du set…</p>'); splashOff();
   let d = null;
   try { const r = await sb.rpc('shared_set', { p_token: token }); if (r.error) throw r.error; d = typeof r.data === 'string' ? JSON.parse(r.data) : r.data; }
   catch (e) { html($('#sh-body'), '<p class="empty-st">Impossible de charger le set. Vérifie ta connexion Internet.</p>'); return; }
@@ -7516,9 +7611,9 @@ function drawBeats(el, n, b) {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && M.on) { stageArmed = false; metroStop(); } });
 function drawMetroBtns() {
-  const lbl = s => s && s.bpm ? 'Métronome · ' + s.bpm + ' BPM' + (s.sig ? ' · ' + s.sig : '') : 'Métronome';
-  const s = curSong(); if (s) $('#s-metro').textContent = lbl(s);
-  const c = curItem(); if (c) $('#it-metro').textContent = lbl(c.song);
+  const lbl = s => `<b>Métronome</b>${s && s.bpm ? `<small>${esc(s.bpm)} BPM${s.sig ? ' · ' + esc(s.sig) : ''}</small>` : ''}`;
+  const s = curSong(); if (s) html($('#s-metro'), lbl(s));
+  const c = curItem(); if (c) html($('#it-metro'), lbl(c.song));
   const t = topNav();
   if (t && t.v === 'stage') {
     const sg = stageSong();
@@ -8411,8 +8506,8 @@ function drawProgRow(set) {
   const l = docsOf(set), ed = canEdit(set.team);
   b.classList.toggle('hidden', !!set.template || (!l.length && !ed));
   b.classList.toggle('add', !l.length);
-  b.querySelector('span').textContent = progBusy === set.id ? 'Envoi des documents…' : l.length > 1 ? 'Documents (' + l.length + ') : ' + l.map(docName).join(', ') : l.length ? 'Programme : ' + docName(l[0]) : '+ Programme ou documents de l\'évènement (PDF, image)';
-  b.querySelector('em').textContent = l.length ? 'Voir' : '';
+  b.querySelector('span').textContent = progBusy === set.id ? 'Envoi des documents…' : l.length > 1 ? 'Documents (' + l.length + ') : ' + l.map(docName).join(', ') : l.length ? 'Programme : ' + docName(l[0]) : 'Programme, PDF, photo…';
+  b.querySelector('em').textContent = l.length ? 'Voir' : 'Ajouter';
   if (l.length) setTimeout(() => progPrefetch(set), 400);
 }
 $('#set-progb').onclick = () => { const s = curSet(); if (!s || progBusy) return; if (!docsOf(s).length) progPick(s); else docsSheet(s); };
@@ -10075,6 +10170,7 @@ function renderChords(t) {
   $('#cp-tr').textContent = (st.tr > 0 ? '+' : '') + st.tr;
   $('#cp-capo').textContent = st.capo;
   $('#cp-tp').classList.toggle('hidden', !tpShow()); $('#cp-tp').textContent = tpLabel();
+  { const more = pref('cpTools', '0') === '1'; $('#chords').classList.toggle('cpx', more); $('#cp-aa').setAttribute('aria-expanded', more); $('#cp-aa').classList.toggle('on', more); $('#cp-aa').classList.toggle('dot', !more && !!st.capo); }
   document.querySelectorAll('[data-cpmode]').forEach(b => b.classList.toggle('on', b.dataset.cpmode === mode));
   document.querySelectorAll('#chords [data-nt]').forEach(b => b.classList.toggle('on', degOn() ? b.dataset.nt === 'deg' : b.dataset.nt === notation));
   $('#cp-out').style.setProperty('--cpfs', pref('cpSize', '17') + 'px');
@@ -10102,6 +10198,7 @@ $('#chords').addEventListener('click', e => {
   if (b.dataset.cpmode) setPref('cpMode', b.dataset.cpmode);
   else if (b.dataset.inst) setPref('dgInst', b.dataset.inst);
   else if (b.id === 'cp-tp') { transpSheet(() => renderChords(topNav())); return; }
+  else if (b.id === 'cp-aa') setPref('cpTools', pref('cpTools', '0') === '1' ? '0' : '1');
   else if (b.dataset.tr) t.tr = (t.tr || 0) + +b.dataset.tr;
   else if (b.dataset.capo) t.capo = Math.max(0, Math.min(11, (t.capo || 0) + +b.dataset.capo));
   else if (b.dataset.nt) setNt(b.dataset.nt);
@@ -10202,7 +10299,7 @@ function drawStageCp(set, it, song) {
   document.querySelectorAll('[data-scm]').forEach(b => b.classList.toggle('on', b.dataset.scm === mode));
   $('#st-cp').style.setProperty('--cpfs', pref('stageCpSize', '22') + 'px');
   $('#st-speed').textContent = pref('stageSpeed', '3');
-  $('#st-auto').classList.toggle('on', stageAuto);
+  stAutoUI();
   const st = cpState({ id: song.id, item: it.id });
   const inst = pref('dgInst', 'guitar');
   document.querySelectorAll('#st-cptools [data-nt]').forEach(b => b.classList.toggle('on', degOn() ? b.dataset.nt === 'deg' : b.dataset.nt === notation));
@@ -10211,10 +10308,16 @@ function drawStageCp(set, it, song) {
   $('#st-tp').classList.toggle('hidden', !tpShow()); $('#st-tp').textContent = tpLabel();
   html($('#st-cp'), mode === 'diag' ? renderDiagrams(text, { semis: st.semis, flats: st.flats, inst, key: st.base }) : renderChordPro(text, { semis: st.semis, flats: st.flats, mode, key: st.base }));
 }
+// Outils : une ligne ; taille, notation et instrument derrière « Aa » (téléphone). La vitesse
+// apparaît pendant le défilement.
+function stAutoUI() {
+  const b = $('#st-auto'), box = $('#st-cptools'), more = pref('stTools', '0') === '1'; b.classList.toggle('on', stageAuto); b.textContent = stageAuto ? '❚❚ Pause' : '⇣ Défiler';
+  box.classList.toggle('run', stageAuto); box.classList.toggle('more', more); $('#st-aa').classList.toggle('on', more); $('#st-aa').setAttribute('aria-expanded', more);
+}
 // Défilement automatique (vitesse 1 à 10)
 function stageScroll(on) {
   stageAuto = on; cancelAnimationFrame(stageRaf);
-  $('#st-auto').classList.toggle('on', on);
+  stAutoUI();
   if (!on) return;
   const m = document.querySelector('.stmain');
   stageLast = performance.now();
@@ -10235,6 +10338,7 @@ $('#st-auto').onclick = () => stageScroll(!stageAuto);
 $('#st-cptools').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'st-tp') { transpSheet(render); return; }
+  if (b.id === 'st-aa') { setPref('stTools', pref('stTools', '0') === '1' ? '0' : '1'); stAutoUI(); return; }
   if (b.dataset.scm) setPref('stageCpMode', b.dataset.scm);
   else if (b.dataset.inst) setPref('dgInst', b.dataset.inst);
   else if (b.dataset.nt) setNt(b.dataset.nt);
@@ -10267,7 +10371,7 @@ function quickRec() {
   const title = 'Enregistrement sauvage – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   startRec({ title, onDone: (id, dur, t) => {
     newRec(INBOX(), null, '', '')(id, dur, t);
-    toast('Rangé dans « Enregistrements sauvages » (bouton 🎙 en haut)'); wildBadge();
+    toast('Rangé dans « Enregistrements sauvages » (icône en haut de l\'écran)'); wildBadge();
     if (tab === 'notes' && !nav.length && $('#editor').classList.contains('hidden')) renderTab();
     if (document.querySelector('.sheet .inbox')) drawInbox();
   } });
@@ -10427,7 +10531,10 @@ function applyTheme(first) {
   document.documentElement.style.colorScheme = t || '';
   if (!first) { barColor = ''; syncBarColor(); }
 }
-function applyTextSize() { const z = +pref('textSize', '1'); document.body.style.zoom = z === 1 ? '' : String(z); }
+function applyTextSize() { const z = +pref('textSize', '1'); document.body.style.zoom = z === 1 ? '' : String(z); narrow(); }
+// Écran étroit, ou texte agrandi sur un téléphone : les rangées de boutons se resserrent au lieu de déborder
+function narrow() { const w = innerWidth / (+pref('textSize', '1') || 1), c = document.body.classList; c.toggle('serre', w < 381); c.toggle('etroit', w < 345); }
+addEventListener('resize', narrow);
 // Écran allumé : « scène » (par défaut) | « travail » (répétition et notes aussi) | « toujours »
 function awakeWanted() {
   if (rec) return true; // pendant un enregistrement, l'écran ne se met pas en veille
@@ -10439,12 +10546,12 @@ function awakeWanted() {
 setInterval(() => { if (document.hidden) return; const w = awakeWanted(); if (w !== !!wakeLock) keepAwake(w); }, 2000);
 function displaySheet() {
   const sh = sheet(`<p>Affichage</p><small>Thème</small><div class="seg dth"><button data-th="">Auto</button><button data-th="light">Clair</button><button data-th="dark">Sombre</button></div><small class="rqh">Auto suit le réglage du téléphone.</small>
-    <small>Thème de Noël</small><div class="seg dxm"><button data-xm="auto">Du 1er déc. au 6 janv.</button><button data-xm="off">Désactivé</button></div>
-    <small class="rqh">Blanc, or et vert sapin, avec l'étoile de Bethléem.</small>
+    <small>Thème de Noël</small><div class="seg dxm"><button data-xm="auto">En saison</button><button data-xm="off">Jamais</button></div>
+    <small class="rqh">Du 1er décembre au 6 janvier : blanc, or et vert sapin, avec l'étoile de Bethléem.</small>
     <small>Verset du jour (onglet Sets)</small><div class="seg dvs"><button data-vs="1">Afficher</button><button data-vs="0">Masquer</button></div>
-    <small>Taille du texte</small><div class="seg dts">${[[0.9, 'Petite'], [1, 'Normale'], [1.12, 'Grande'], [1.25, 'Très grande']].map(([v, l]) => `<button data-ts="${v}">${l}</button>`).join('')}</div>
-    <small>Garder l'écran allumé</small><div class="seg daw"><button data-aw="stage">Mode scène</button><button data-aw="work">+ répétition et notes</button><button data-aw="always">Toujours</button></div><small class="rqh">L'écran ne se met pas en veille pendant que tu joues.</small>
-    <button type="button" class="alt dtp">🎷 Mon instrument : <b></b><small>Sax, trompette, clarinette : accords écrits pour ton instrument</small></button><button class="cancel">OK</button>`);
+    <small>Taille du texte</small><div class="seg dts">${[[0.9, 'Petite'], [1, 'Normale'], [1.12, 'Grande'], [1.25, 'Maxi']].map(([v, l]) => `<button data-ts="${v}">${l}</button>`).join('')}</div>
+    <small>Garder l'écran allumé</small><div class="seg daw"><button data-aw="stage">Scène</button><button data-aw="work">Scène et travail</button><button data-aw="always">Toujours</button></div><small class="rqh">Scène : en mode scène seulement. Travail : aussi en répétition et dans les notes.</small>
+    <button type="button" class="alt dtp"><span>🎷 Mon instrument : <b></b></span><small>Sax, trompette, clarinette : accords écrits pour ton instrument</small></button><button class="cancel">OK</button>`);
   const markT = () => { sh.querySelector('.dtp b').textContent = instTr() ? 'en ' + instTr()[0] : 'son réel (Ut)'; };
   markT(); sh.querySelector('.dtp').onclick = () => transpSheet(markT);
   const mark = () => { sh.querySelectorAll('[data-th]').forEach(b => b.classList.toggle('on', b.dataset.th === pref('theme', ''))); sh.querySelectorAll('[data-ts]').forEach(b => b.classList.toggle('on', +b.dataset.ts === +pref('textSize', '1'))); sh.querySelectorAll('[data-aw]').forEach(b => b.classList.toggle('on', b.dataset.aw === pref('awake', 'stage'))); };
@@ -10564,7 +10671,7 @@ function newPasswordSheet(title = 'Nouveau mot de passe') {
 }
 function accountSheet() {
   if (!user) return;
-  const sh = sheet(`<p>Mon compte</p><small class="who"></small><button class="alt apw">Changer de mot de passe</button><button class="alt aem">Changer d'e-mail</button><button class="danger adel">Supprimer mon compte</button><small class="rqh">La suppression efface tes chants, sets et notes perso. Ce que tu as créé dans une équipe reste à l'équipe.</small><button class="cancel">Fermer</button>`);
+  const sh = sheet(`<p>Mon compte</p><small class="who"></small><div class="mnu">${mnuBtn('apw', ICO.key, 'Changer de mot de passe')}${mnuBtn('aem', ICO.mail, 'Changer d\'e-mail')}</div><button class="alt danger adel">Supprimer mon compte</button><small class="rqh">La suppression efface tes chants, sets et notes perso. Ce que tu as créé dans une équipe reste à l'équipe.</small><button class="cancel">Fermer</button>`);
   sh.querySelector('.who').textContent = 'Connecté : ' + user.email;
   sh.querySelector('.apw').onclick = () => newPasswordSheet('Changer de mot de passe');
   sh.querySelector('.aem').onclick = () => {
@@ -10592,6 +10699,12 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [212, 'L\'app est plus claire et plus facile à toucher : textes plus lisibles, boutons plus grands, menus « ⋯ » écrits en toutes lettres. Rien n\'a été retiré, mais quelques boutons ont changé de place :'],
+  [212, 'Accueil : le bouton + est dans la barre du bas. Trier, filtrer, sélectionner et importer sont à côté de la recherche.'],
+  [212, 'Set : « Ordre » affiche les flèches pour déplacer les chants. Dans un chant du set, le précédent et le suivant sont en haut de l\'écran.'],
+  [212, 'Notes, accords et mode scène : « Aa » ouvre la mise en forme, la taille du texte, le capo et la notation.'],
+  [212, 'Mode scène : les paroles prennent toute la place. Sur téléphone, la courbe d\'intensité est en dessous.'],
+  [212, 'Réglages et Aide sont rangés par thème. Le texte « Grande » ou « Maxi » tient maintenant dans l\'écran.'],
   [211, 'Vidéos : pose des repères 🚩 pendant le tournage, sur la télécommande ou l\'appareil qui filme : ⭐ bon moment, 🎵 début, ✂️ à couper, ⚠️ problème. Ils valent pour toutes les caméras de la prise. Retrouve-les sous la vidéo (touche un repère pour y aller) et dans la feuille de montage.'],
   [210, 'Télécommande caméra : « Tout filmer » lance un compte à rebours 3-2-1 sur tous les écrans, puis toutes les caméras démarrent ensemble. Touche encore le bouton pour annuler.'],
   [209, 'Vidéos : indique la position de chaque caméra (Centre, Gauche, Droite, Fond de salle…) avec 📍, sur l\'appareil qui filme ou depuis la télécommande. Elle s\'écrit dans le titre de la vidéo et le nom du fichier : « Prise 03 - Centre - … ».'],
@@ -10634,7 +10747,7 @@ const NEWS = [
   [171, 'Nouvel accordeur : cadran à aiguille, tête de manche avec les cordes de chaque côté, basse 6 cordes, accordages (Drop D, ½ ton, Drop A…), corde verrouillée en la touchant (avec sa note à écouter) et meilleure détection des cordes graves.'],
   [170, 'Le bouton [● REC] pour filmer est maintenant toujours à portée : en haut des pages chant (visible même en faisant défiler) et en bas du mode scène, à côté des flèches.'],
   [169, 'Nouvelle icône pour filmer : [● REC] sur les boutons Vidéo et en mode scène.'],
-  [168, 'Mode scène à ta façon : Paramètres › Mode scène (ou touche le nom du set en scène) pour afficher ou masquer chaque élément — paroles, tonalité, structure, minuteur, boutons… Modèles « Tout », « Chant », « Essentiel ». Chacun compose son écran.'],
+  [168, 'Mode scène à ta façon : Réglages › Mode scène (ou touche le nom du set en scène) pour afficher ou masquer chaque élément — paroles, tonalité, structure, minuteur, boutons… Modèles « Tout », « Chant », « Essentiel ». Chacun compose son écran.'],
   [167, 'App épurée : les actions rares sont rangées derrière « ⋯ » (paroles, enregistrements), « Plus de réglages » regroupe icône, son, raccourci et micro, la fiche séquence n’apparaît que pour qui gère Ableton, et les sets sont plus lisibles. Aucune fonction retirée.'],
   [166, 'Mode scène : bouton 🎬 pour filmer le chant affiché (caméra, filmer dans l’app ou importer) ; la vidéo est rangée avec ce chant du set. Le bouton « Ableton » n’apparaît plus que pour la personne qui gère Ableton (Réglages › Affichage › « Je gère Ableton »).'],
   [165, 'Passages YouTube : le chrono est retiré. Retour aux deux lecteurs : YouTube (« ⏱ Prendre », boucle, vitesse ; pub possible) et « Lecteur sans pub (yout-ube) » (un toucher sur un passage y va directement). L’app retient ton dernier choix.'],
@@ -10799,9 +10912,9 @@ function newsCheck() {
   const cur = parseInt(APP_VER.replace(/\D/g, ''), 10) || 0, seen = parseInt(pref('seenVer', pref('toured', '') ? '114' : '0'), 10) || 0; // déjà utilisateur avant cette fenêtre : on annonce depuis la v114
   setPref('seenVer', String(cur));
   if (!seen || !cur || seen >= cur) return; // première installation : rien à annoncer
-  const fresh = NEWS.filter(([v]) => v > seen && v <= cur).slice(0, 6);
+  const fresh = NEWS.filter(([v]) => v > seen && v <= cur).slice(0, 8);
   if (!fresh.length) return;
-  sheet(`<p>Nouveautés</p><ul class="news">${fresh.map(([v, t]) => `<li><b>v${v}</b>${esc(t)}</li>`).join('')}</ul><button class="ok cancel">Super !</button>`).classList.add('newsheet');
+  sheet(`<p>Nouveautés</p><ul class="news">${fresh.map(([v, t], i) => `<li>${i && fresh[i - 1][0] === v ? '' : `<b>v${v}</b>`}${esc(t)}</li>`).join('')}</ul><button class="ok cancel">Super !</button>`).classList.add('newsheet');
 }
 // Première visite : bienvenue, rôle, puis l'essentiel pour ce rôle, l'installation et un set d'exemple
 let instEv = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEv = e; });
@@ -10813,7 +10926,7 @@ const TOUR_T = {
   choriste: ['🎶', 'Tes voix', 'Sur le prochain set, écoute les voix guides à la suite (Soprano, Alto, Ténor…). « Me préparer » montre qui dirige et ce qu\'il te reste à apprendre.'],
   musicien: ['🎸', 'Te préparer', '« Me préparer » réunit les chants du prochain set : tonalité, ta partie, audios à écouter. Coche ✓ ceux que tu connais. Accordeur dans les Réglages.'],
   base: ['📅', 'Les sets et les chants', 'Onglet Chants : tes fiches (tonalité, structure, paroles, accords). Onglet Sets : la liste du culte, puis le mode scène ou la répétition.'],
-  team: ['👥', 'En équipe', 'Avec un code, un lien ou un QR code, tu rejoins ton équipe depuis « Mon espace » en haut de l\'écran. Le bouton calendrier garde tes répétitions.']
+  team: ['👥', 'En équipe', 'Avec un code, un lien ou un QR code, tu rejoins ton équipe depuis « Mon espace » en haut de l\'écran. Le bouton agenda, en haut à droite, garde tes répétitions.']
 };
 function tourSheet() {
   const before = myRoles(), sel = new Set(before), ins = myInstr(); let k = 0;
@@ -10867,27 +10980,37 @@ async function adminDaily() {
 }
 function helpSheet() {
   const sh = sheet(`<p>Aide et à propos</p><button class="alt htour">Revoir les premiers pas</button>
-    <details class="hdet"><summary>Astuces</summary><ul>
+    <h4>Astuces</h4>
+    <details class="hdet"><summary>Se repérer dans l'app</summary><ul>
+      <li><b>Menu « ⋯ »</b> en haut d'une page : dupliquer, enregistrer comme modèle, ranger dans un dossier, supprimer…</li>
       <li><b>Balayer</b> vers la droite pour revenir ; entre onglets et entre chants d'un set.</li>
       <li><b>Bouton retour</b> du téléphone : il ferme la fenêtre ou revient en arrière ; sur l'accueil, appuie deux fois pour quitter l'app.</li>
-      <li><b>Appui long</b> sur une pastille, un chant ou un enregistrement dans une note pour le déplacer.</li>
       <li><b>Annuler</b> (flèche en haut) défait la dernière action ; la <b>corbeille</b> garde 20 jours ce qui est supprimé.</li>
-      <li><b>Parties d'un set</b> : « + Partie » sous la liste des chants (Réception, Cérémonie…). Touche l'intitulé pour le renommer, le déplacer ou le retirer ; il reste à sa place quand tu réordonnes les chants.</li>
-      <li><b>Rappels</b> : Réglages › Rappels. Une notification la veille à 19h et le jour même (2 h avant) pour les répétitions et les sets. Sur iPhone et iPad, ajoute d'abord l'app à l'écran d'accueil (Partager › Sur l'écran d'accueil).</li>
-      <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basses 4, 5 et 6 cordes, ukulélé ou chromatique, plusieurs accordages (Drop D, ½ ton…), La = 440 Hz réglable. Touche une corde pour la verrouiller et entendre sa note.</li>
-      <li><b>Répétition</b> : « ⇅ Ordre » pour déplacer les chants en glissant ; « 📝 Pense-bête » pour noter ce qu'il faut retravailler (proposé aussi en fin de répétition, retrouvé sur la page du set).</li>
-      <li><b>Ableton Live</b> : sur le Mac des séquences, ouvre l'app dans Chrome, mode scène › « Ableton ». Changer de chant lance la scène dans Ableton, et un clip MIDI dans Ableton fait changer de chant ; touche « Diriger » pour que tous les musiciens suivent (il faut être responsable, ou autorisé dans Membres › fiche du membre). Le guide pas à pas est dans la fenêtre.</li>
-      <li><b>Séquences</b> : sur la fiche d'un chant, « 🎛 Fiche séquence » note ce que joue Ableton (clic, pads, décompte, durée, consigne) ; c'est affiché en mode scène. Sur le Mac relié : boutons Lecture / Stop, repères envoyés à Ableton, et la partie en cours s'allume chez tous les musiciens.</li>
-      <li><b>Repères 📍</b> : dans « Travailler » (⇄ sur un enregistrement) ou le lecteur de répétition, « Repère ici » marque un moment (Refrain, Solo…) ; touche-le pour y revenir, appui long pour le renommer ou le supprimer.</li>
+      <li><b>Appui long</b> sur une pastille, un chant ou un enregistrement dans une note pour le déplacer.</li>
       <li><b>Recherche</b> : les chants dont le titre correspond passent avant ceux trouvés dans les paroles.</li>
-      <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li>
-      <li><b>Mes répétitions</b> (calendrier en haut à droite) : la pastille dorée compte celles des 7 prochains jours. « 📅 Agenda / partager » envoie une ou plusieurs répétitions (cochées) sur WhatsApp, SMS… avec un lien Google Agenda pour chacune.</li>
-      <li><b>Importer</b> : fichiers ChordPro, OnSong, partitions NoteWorthy (.nwc, .nwctxt) ou archives .zip, depuis l'onglet Chants ou la fiche d'un chant.</li>
-      <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (bouton 🎙 en haut de chaque page) : lie-le à un chant, mets-le dans un chant d'un set (« 🎵 Dans un set »), ou fais-en une note.</li>
+      <li><b>Couleur des tonalités</b> : chaque tonalité a sa teinte, pour repérer d'un coup d'œil les enchaînements d'un set.</li></ul></details>
+    <details class="hdet"><summary>Chants et notes</summary><ul>
+      <li><b>À côté de la recherche</b> : dans Chants, trier, choisir plusieurs chants à la fois ou importer ; dans Notes, filtrer (épinglées, avec audio, cette semaine).</li>
+      <li><b>« Aa »</b> : dans une note, gras, italique, souligné et ligne de structure ; dans les paroles et en mode scène, taille du texte, capo et notation des accords.</li>
+      <li><b>Importer</b> : fichiers ChordPro, OnSong, partitions NoteWorthy (.nwc, .nwctxt) ou archives .zip, depuis « ⋯ » à côté de la recherche des chants, ou la fiche d'un chant.</li></ul></details>
+    <details class="hdet"><summary>Sets et répétitions</summary><ul>
+      <li><b>Ordre des chants</b> : « Ordre » au-dessus de la liste, puis les flèches ; ou garde le doigt sur un chant et fais-le glisser.</li>
+      <li><b>Parties d'un set</b> : « + Partie » sous la liste des chants (Réception, Cérémonie…). Touche l'intitulé pour le renommer, le déplacer ou le retirer ; il reste à sa place quand tu réordonnes les chants.</li>
       <li><b>Écouter un set</b> : bouton « Écouter » d'un set pour lire les vidéos YouTube des chants dans l'app.</li>
+      <li><b>Hors ligne</b> : bouton « Hors ligne » d'un set pour tout télécharger avant le culte.</li>
+      <li><b>Répétition</b> : « ⇅ Ordre » pour déplacer les chants en glissant ; « 📝 Pense-bête » pour noter ce qu'il faut retravailler (proposé aussi en fin de répétition, retrouvé sur la page du set).</li>
+      <li><b>Mes répétitions</b> (agenda en haut à droite) : la pastille dorée compte celles des 7 prochains jours. « 📅 Agenda / partager » envoie une ou plusieurs répétitions (cochées) sur WhatsApp, SMS… avec un lien Google Agenda pour chacune.</li>
+      <li><b>Rappels</b> : Réglages › Rappels. Une notification la veille à 19h et le jour même (2 h avant) pour les répétitions et les sets. Sur iPhone et iPad, ajoute d'abord l'app à l'écran d'accueil (Partager › Sur l'écran d'accueil).</li></ul></details>
+    <details class="hdet"><summary>Enregistrer</summary><ul>
+      <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (l'icône en forme de bac, en haut de chaque page) : lie-le à un chant, mets-le dans un chant d'un set (« 🎵 Dans un set »), ou fais-en une note.</li>
+      <li><b>Repères 📍</b> : dans « Travailler » (⇄ sur un enregistrement) ou le lecteur de répétition, « Repère ici » marque un moment (Refrain, Solo…) ; touche-le pour y revenir, appui long pour le renommer ou le supprimer.</li>
+      <li><b>Écouteurs Bluetooth</b> : si le son devient faible et de mauvaise qualité après un enregistrement (Android), ferme complètement l'app puis rouvre-la : le téléphone était resté en « mode appel ».</li></ul></details>
+    <details class="hdet"><summary>Mode scène, accordeur et Ableton</summary><ul>
       <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe ; un minuteur affiche la durée.</li>
-      <li><b>Écouteurs Bluetooth</b> : si le son devient faible et de mauvaise qualité après un enregistrement (Android), ferme complètement l'app puis rouvre-la : le téléphone était resté en « mode appel ».</li>
-      <li><b>Hors ligne</b> : bouton « Hors ligne » d'un set pour tout télécharger avant le culte.</ul></details>
+      <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basses 4, 5 et 6 cordes, ukulélé ou chromatique, plusieurs accordages (Drop D, ½ ton…), La = 440 Hz réglable. Touche une corde pour la verrouiller et entendre sa note.</li>
+      <li><b>Ableton Live</b> : sur le Mac des séquences, ouvre l'app dans Chrome, mode scène › « Ableton ». Changer de chant lance la scène dans Ableton, et un clip MIDI dans Ableton fait changer de chant ; touche « Diriger » pour que tous les musiciens suivent (il faut être responsable, ou autorisé dans Membres › fiche du membre). Le guide pas à pas est dans la fenêtre.</li>
+      <li><b>Séquences</b> : sur la fiche d'un chant, « 🎛 Fiche séquence » note ce que joue Ableton (clic, pads, décompte, durée, consigne) ; c'est affiché en mode scène. Sur le Mac relié : boutons Lecture / Stop, repères envoyés à Ableton, et la partie en cours s'allume chez tous les musiciens.</li></ul></details>
+    <h4>À propos</h4>
     <details class="hdet"><summary>Confidentialité</summary><ul>
       <li>Tes chants, sets et notes perso ne sont visibles que par toi.</li>
       <li>Ce qui est dans une équipe est visible par ses membres ; seuls les responsables le modifient.</li>
@@ -11375,7 +11498,7 @@ undoStack = []; // le démarrage n'est pas une action à annuler
 await loadDocs();
 applyTheme(true); applyTextSize();
 applySeason(); render(); recFabSync(); requestAnimationFrame(() => setTimeout(syncBarColor)); setTimeout(() => slimDocs().catch(e => console.warn('allègement', e)), 9000); rehBadge(); wildBadge(); setTimeout(() => recoverRec().catch(() => {}), 3000);
-{ const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 220); } }
+splashOff();
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
 if (!pref('toured', '') && !songs.size && !sets.size && !(await allNotes()).length && !roToken) setTimeout(tourSheet, 600);
 else if (!roToken) {
