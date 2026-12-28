@@ -1,4 +1,4 @@
-// Sets & Notes v210
+// Sets & Notes v211
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -3524,7 +3524,7 @@ function refreshUI(force) {
   if (force || kinds.has('rec')) { wildBadge(); const ib = document.querySelector('.sheet .inbox:not(.wild)'); if (ib && !(playing && ib.contains(playing.chip)) && ib.querySelectorAll('.rec').length !== inboxRecs().length) drawInbox(); }
   if (force || kinds.has('pnote') || kinds.has('set') || kinds.has('rsvp')) rehRefresh();
   if (force || kinds.has('song') || kinds.has('item') || kinds.has('pnote')) document.querySelectorAll('.sheet').forEach(x => { if (x.__rh) try { x.__rh(); } catch (e) {} });
-  if (force || kinds.has('rec')) document.querySelectorAll('.sheet.prsh').forEach(x => x.__pr && x.__pr());
+  if (force || kinds.has('rec')) document.querySelectorAll('.sheet.prsh,.sheet.mksh').forEach(x => x.__pr && x.__pr());
   if ([...kinds].some(k => k === 'song')) refreshStyles();
   if (cur && !$('#editor').classList.contains('hidden') && (force || kinds.has('rec'))) renderVids($('#n-vcam'), cur.id);
   const t = topNav();
@@ -5749,6 +5749,7 @@ function prSheetText(scope, takes) {
   for (const t of takes) {
     out.push((t.best ? '⭐ ' : '') + 'Prise ' + t.n + (t.t0 ? ' · ' + dShort(new Date(t.t0).toISOString().slice(0, 10)) + ' ' + prHour(t.t0) : '') + (t.songs.length ? ' · ' + t.songs.join(', ') : ''));
     for (const x of t.v) out.push('   ' + x.cam + ' : ' + fmt(x.r.d) + (t.v.length > 1 && x.off != null ? x.off < 50 ? ' · dès le début' : ' · démarre ≈ ' + prSecs(x.off) + ' après' : ''));
+    for (const m of mkTakeList(t)) out.push('   ' + mkOf(m.k)[0] + ' ' + mkOf(m.k)[1] + ' : ' + m.at.map(a => (t.v.length > 1 ? a.cam + ' ' : '') + fmt(a.pos)).join(' · '));
     if (t.memo) out.push('   Note : ' + t.memo);
     out.push('');
   }
@@ -5768,6 +5769,7 @@ async function prisesSheet(scope) {
       const here = t.v.filter(x => x.loc), far = t.v.filter(x => !x.loc && user && x.r.owner === user.id && !(x.r.want && x.r.want[myDev]));
       return `<div class="prk" data-pr="${t.n}"><div class="prh"><b>Prise ${t.n}</b><span>${esc([t.t0 ? prHour(t.t0) : '', ...t.songs].filter(Boolean).join(' · '))}</span><button type="button" class="prstar${t.best ? ' on' : ''}" aria-label="Bonne prise" aria-pressed="${t.best}">${t.best ? '★' : '☆'}</button></div>`
         + t.v.map(x => `<button type="button" class="prc" data-prv="${esc(x.r.id)}"><span class="vth">${x.loc && x.loc.thumb ? `<img src="${x.loc.thumb}" alt="">` : '🎬'}</span><span class="vtx"><b>${esc(x.cam)}</b><small>${fmt(x.r.d)}${t.v.length > 1 && x.off ? x.off < 50 ? '' : ' · démarre ≈ ' + prSecs(x.off) + ' après' : ''}${x.loc ? '' : ' · sur ' + devWhere(x.r) + (user && x.r.want && x.r.want[myDev] ? ' (demandée ⏳)' : '')}</small></span></button>`).join('')
+        + (() => { const l = mkTakeList(t); return l.length ? `<div class="mkchips prmk">${l.map(m => { const x = t.v.find(y => y.loc && mkFor(y.r).length) || t.v[0], a = m.at.find(b => b.cam === x.cam) || m.at[0]; return `<span title="${esc(m.at.map(b => b.cam + ' ' + fmt(b.pos)).join(' · '))}">${mkOf(m.k)[0]} ${fmt(a.pos)}</span>`; }).join('')}</div>` : ''; })()
         + (t.memo ? `<p class="prmemo">${esc(t.memo)}</p>` : '')
         + `<div class="pra"><button type="button" class="prnote">${t.memo ? 'Modifier la note' : '+ Note'}</button>${far.length && sb ? `<button type="button" class="prwant">⬇︎ Faire venir (${far.length})</button>` : ''}${here.length ? `<button type="button" class="prsend">📤 Envoyer${here.length > 1 ? ' (' + here.length + ')' : ''}</button>` : ''}</div></div>`;
     }).join(''));
@@ -5790,6 +5792,73 @@ async function prisesSheet(scope) {
     else if (e.target.closest('.prsend')) await vidShareFiles(t.v.filter(x => x.loc).map(x => vidFile(vidFName(x.r), x.loc.blob)));
   });
   await draw();
+}
+// ---------- Repères posés pendant le tournage ----------
+// r.marks = [{ i: id, t: moment (même horloge que r.t0), k: type, u: modifié le }]. Un repère vaut pour toutes les
+// caméras de la prise : chacune le range si elle filme, et on réunit ceux de toutes les vidéos de la prise.
+const MK = { m: ['🚩', 'Repère'], b: ['⭐', 'Bon moment'], d: ['🎵', 'Début du chant'], c: ['✂️', 'À couper'], p: ['⚠️', 'Problème'] };
+const MK_LEAD = 3000; // on appuie toujours un peu après : le repère se place 3 s avant
+const mkOf = k => MK[k] || MK.m;
+let mkLast = null; // dernière prise de cet appareil (le type peut être choisi juste après l'arrêt)
+function mkMerge(l, m) { const o = l.find(x => x.i === m.i); if (!o) { if (m.t && l.length < 300) l.push({ i: m.i, t: Math.round(m.t), k: MK[m.k] ? m.k : 'm', u: m.u || 0 }); } else if ((m.u || 0) >= (o.u || 0)) { o.k = MK[m.k] ? m.k : o.k; o.u = m.u || 0; } return l; }
+function markPut(m) {
+  if (!m || !m.i) return;
+  const r = [...recDocs.values()].find(x => x.video && !x.deleted && prDev(x) === myDev && (x.marks || []).some(y => y.i === m.i));
+  if (r) { sysEdit('rec', r, { marks: mkMerge(r.marks.map(x => ({ ...x })), m) }); refreshUI(true); return; }
+  const v = vrec || (mkLast && !mkLast.saved ? mkLast : null); if (!v) return;
+  mkMerge(v.marks, m);
+  if (vrec) try { const p = JSON.parse(localStorage.getItem('vrecPending') || 'null'); if (p && p.key === v.key) setPref('vrecPending', JSON.stringify({ ...p, marks: v.marks })); } catch (e) {}
+}
+const mkTake = r => { const sc = prScope(r.parentId), m = prMap(sc), n = m.get(r.id); return prStart(r) ? prVids(sc).filter(x => m.get(x.id) === n && prStart(x)) : [r]; };
+// Repères visibles dans cette vidéo : [{ i, k, pos (s) }]
+function mkFor(r) {
+  const t0 = prStart(r), by = new Map(), d = r.d || 0;
+  for (const x of [r, ...mkTake(r).filter(x => x !== r)]) for (const m of x.marks || []) { const o = by.get(m.i); if (!o) by.set(m.i, { ...m }); else if ((m.u || 0) > (o.u || 0)) { o.k = m.k; o.u = m.u; } }
+  return [...by.values()].filter(m => m.k !== 'x').map(m => { let pos = (m.t - t0) / 1000; if (pos < 0 && pos >= -MK_LEAD / 1000 - .5) pos = 0; return { i: m.i, k: m.k, pos }; }).filter(m => m.pos >= 0 && (!d || m.pos <= d + .5)).sort((a, b) => a.pos - b.pos);
+}
+// Change ou retire un repère sur toutes les vidéos de la prise qu'on a le droit de modifier
+function mkEdit(r, i, k) {
+  const l = mkTake(r).filter(x => (x.marks || []).some(m => m.i === i) && (!x.owner || (user && x.owner === user.id) || canEdit(x.team)));
+  if (!l.length) { toast('Seul celui qui a filmé cette prise (ou un admin) peut modifier ce repère.'); return; }
+  for (const x of l) sysEdit('rec', x, { marks: x.marks.map(m => m.i === i ? { ...m, k, u: now() } : m) }); // « x » = retiré
+  refreshUI(true);
+}
+// Boutons pendant le tournage : 🚩 pose un repère, puis un type le précise ; un type seul pose un repère de ce type
+function mkBar(host, put) {
+  host.innerHTML = '<button type="button" class="mkgo" data-k="m"><b>🚩</b><small>Repère</small></button>' + ['b', 'd', 'c', 'p'].map(k => `<button type="button" data-k="${k}" aria-label="${MK[k][1]}"><b>${MK[k][0]}</b><small>${k === 'd' ? 'Début' : k === 'b' ? 'Bon' : MK[k][1]}</small></button>`).join('');
+  let last = null, tm = 0;
+  host.addEventListener('click', e => {
+    const b = e.target.closest('[data-k]'); if (!b) return; e.stopPropagation();
+    const k = b.dataset.k, old = k !== 'm' && last && Date.now() - last.at < 8000 ? last : null, m = old ? { ...old.m, k, u: now() } : { i: uid(), k, u: now() };
+    const txt = put(m, old) || (old && old.txt); if (!txt) return;
+    haptic(); last = k === 'm' ? { m, at: Date.now(), txt } : null;
+    const g = host.querySelector('.mkgo small'); g.textContent = mkOf(k)[0] + ' ' + txt + ' ✓'; host.classList.toggle('ask', k === 'm');
+    clearTimeout(tm); tm = setTimeout(() => { g.textContent = 'Repère'; host.classList.remove('ask'); }, k === 'm' ? 8000 : 2500);
+  });
+}
+// Sous la vidéo : barre de temps avec les repères
+function mkView(sh, r, vid) {
+  const box = sh.querySelector('.mkbox'), mine = !r.owner || (user && r.owner === user.id) || canEdit(r.team); let sel = null;
+  const draw = () => {
+    const l = mkFor(r), d = r.d || (isFinite(vid.duration) ? vid.duration : 0) || 1; if (sel && !l.some(m => m.i === sel)) sel = null;
+    html(box, (l.length ? `<div class="mkline">${l.map(m => `<button type="button" data-mk="${esc(m.i)}" class="${m.i === sel ? 'on' : ''}" style="left:${Math.min(100, m.pos / d * 100).toFixed(2)}%" aria-label="${mkOf(m.k)[1]} à ${fmt(m.pos)}">${mkOf(m.k)[0]}</button>`).join('')}</div><div class="mkchips">${l.map(m => `<button type="button" data-mk="${esc(m.i)}" class="${m.i === sel ? 'on' : ''}">${mkOf(m.k)[0]} ${fmt(m.pos)}</button>`).join('')}</div>` : '')
+      + (sel && mine ? `<div class="mked">${Object.keys(MK).map(k => `<button type="button" data-mt="${k}" class="${(l.find(m => m.i === sel) || {}).k === k ? 'on' : ''}" title="${MK[k][1]}" aria-label="${MK[k][1]}">${MK[k][0]}</button>`).join('')}<button type="button" data-mt="x">Retirer</button></div>` : '')
+      + (mine ? '<button type="button" class="mkadd">🚩 Ajouter un repère à ce moment</button>' : ''));
+  };
+  sh.__pr = draw; sh.classList.add('mksh');
+  box.onclick = e => {
+    const b = e.target.closest('[data-mk]'), t = e.target.closest('[data-mt]');
+    if (b) { sel = b.dataset.mk; const m = mkFor(r).find(x => x.i === sel); if (m) { try { vid.currentTime = m.pos; } catch (x) {} } draw(); }
+    else if (t && sel) { mkEdit(r, sel, t.dataset.mt); draw(); }
+    else if (e.target.closest('.mkadd')) { const m = { i: uid(), t: Math.round(prStart(r) + (vid.currentTime || 0) * 1000), k: 'm', u: now() }; sysEdit('rec', r, { marks: [...(r.marks || []), m] }); sel = m.i; refreshUI(true); draw(); }
+  };
+  vid.addEventListener('loadedmetadata', draw); draw();
+}
+// Repères d'une prise : pour chacun, sa position dans chaque caméra
+function mkTakeList(t) {
+  const by = new Map();
+  for (const x of t.v) for (const m of mkFor(x.r)) { if (!by.has(m.i)) by.set(m.i, { k: m.k, at: [] }); by.get(m.i).at.push({ cam: x.cam, pos: m.pos, s: m.pos + (x.off || 0) / 1000 }); }
+  return [...by.values()].sort((a, b) => a.at[0].s - b.at[0].s);
 }
 // Page du set : ligne « Prises filmées »
 function drawTakesRow(set) {
@@ -5839,10 +5908,11 @@ async function vidSheet(id) {
     return;
   }
   if (!vidUrls[id]) vidUrls[id] = URL.createObjectURL(v.blob);
-  const sh = sheet(`<p>🎬 Prise ${prOf(r)}${r.cam ? ' · ' + esc(prCam(r)) : ''} · ${esc(r.title || 'Vidéo')}</p><video class="vplay" src="${vidUrls[id]}" controls playsinline preload="metadata"></video><small class="calsum">${esc(prCam(r))} · ${fmt(r.d)} · ${mo(v.blob.size)} · gardée sur cet appareil seulement${r.fl ? '<br>Fluidité : ' + esc(r.fl) : ''}</small>
+  const sh = sheet(`<p>🎬 Prise ${prOf(r)}${r.cam ? ' · ' + esc(prCam(r)) : ''} · ${esc(r.title || 'Vidéo')}</p><video class="vplay" src="${vidUrls[id]}" controls playsinline preload="metadata"></video><div class="mkbox"></div><small class="calsum">${esc(prCam(r))} · ${fmt(r.d)} · ${mo(v.blob.size)} · gardée sur cet appareil seulement${r.fl ? '<br>Fluidité : ' + esc(r.fl) : ''}</small>
     <button class="ok vshare">📤 Envoyer · WhatsApp, Messages, AirDrop…</button><button class="alt vsave">Enregistrer dans Photos / Fichiers</button>${/webm/.test(v.blob.type) ? '<small class="calsum">Format WebM : WhatsApp peut le refuser. Pour une vidéo compatible partout, filme avec « Caméra du téléphone ».</small>' : ''}${user && myTeamsL().length ? '<button class="alt vsend">Envoyer à des membres de l\'équipe…</button>' : ''}<small class="calsum vtrk"></small><button class="alt vren">Renommer</button>${mine ? '<button class="alt vpos">' + (r.cam ? 'Changer la position de la caméra' : 'Indiquer la position de la caméra') + '</button><button class="alt vprno">Changer le numéro de prise</button>' : ''}${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
   sh.classList.add('vidsh');
   const vid = sh.querySelector('video');
+  mkView(sh, r, vid);
   // Si l'appareil refuse de lire le fichier : on réessaie avec une copie en mémoire puis un autre type,
   // et sinon on explique (avec de quoi diagnostiquer).
   let tries = 0;
@@ -5888,7 +5958,7 @@ async function saveVideo(blob, parentId, team, title, d0, how, x) {
   x = x || {}; const end = now();
   const t = await vidThumb(blob), d = d0 || t.d || 0;
   const t0 = Math.round(x.t0 != null ? x.t0 : x.end === 0 ? 0 : (x.end || end) - d * 1000);
-  const o = newVid(parentId, team, title, d, { ...(x.fl ? { fl: x.fl.replace(/^ · /, '') } : {}), t0, prise: x.fixed && x.prise ? x.prise : prFinal(parentId, t0, d, x.prise) });
+  const o = newVid(parentId, team, title, d, { ...(x.marks && x.marks.length ? { marks: x.marks.map(m => ({ ...m })) } : {}), ...(x.fl ? { fl: x.fl.replace(/^ · /, '') } : {}), t0, prise: x.fixed && x.prise ? x.prise : prFinal(parentId, t0, d, x.prise) });
   await put('video', { id: o.id, blob, thumb: t.thumb || '', at: Date.now(), how: how || '', ok: t.thumb || t.d ? 1 : 0 });
   if (!t.thumb && !t.d) setTimeout(() => toast('⚠️ Vidéo gardée, mais cet appareil n\'arrive pas à la relire. Ouvre-la pour voir le détail.'), 1800);
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
@@ -5927,13 +5997,18 @@ async function vrecOpen(parentId, team, title, opts) {
   opts = opts || {};
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast('Filmer dans l\'app n\'est pas possible ici : choisis « Caméra ».'); return; }
   const ov = document.createElement('div'); ov.className = 'vrec';
-  ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vgrid hidden"></div><div class="vlevel hidden"><i></i><span></span></div><div class="vtop"><span class="vprise"></span><button type="button" class="vposb" aria-label="Position de la caméra"></button><b class="vtitle"></b><span class="vtime">0:00</span><button type="button" class="vset" aria-label="Réglages de la caméra" title="Réglages">⚙︎</button></div><div class="vzoom hidden"><span>1×</span><input type="range" class="vzr" aria-label="Zoom"><button type="button" class="vtorch hidden" aria-label="Lampe">🔦</button></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vland" aria-label="Filmer en paysage" title="Filmer en paysage">▭</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vrot off" aria-label="Retourner l'image" title="Retourner l'image">↻</button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
+  ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vgrid hidden"></div><div class="vlevel hidden"><i></i><span></span></div><div class="vtop"><span class="vprise"></span><button type="button" class="vposb" aria-label="Position de la caméra"></button><b class="vtitle"></b><span class="vtime">0:00</span><button type="button" class="vset" aria-label="Réglages de la caméra" title="Réglages">⚙︎</button></div><div class="vzoom hidden"><span>1×</span><input type="range" class="vzr" aria-label="Zoom"><button type="button" class="vtorch hidden" aria-label="Lampe">🔦</button></div><div class="vmk"></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vland" aria-label="Filmer en paysage" title="Filmer en paysage">▭</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vrot off" aria-label="Retourner l'image" title="Retourner l'image">↻</button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
   ov.querySelector('.vtitle').textContent = title; document.body.append(ov);
   // Mode télécommandé : l'autre appareil (même compte) voit l'image, lance et arrête la vidéo
   let cam = null;
   let forced = null; // prise demandée par la télécommande : { n, sk (écart avec son horloge) }
   const take = () => forced ? { n: forced.n, fixed: true } : cam ? cam.next() : { n: prNext(prScope(parentId)), fixed: false };
   const showPr = () => { const e = ov.querySelector('.vprise'), t = 'Prise ' + (vrec && vrec.ov === ov ? vrec.prise : take().n); if (e.textContent !== t) e.textContent = t; const b = ov.querySelector('.vposb'), q = '📍 ' + (camName() || 'Position ?'); if (b.textContent !== q) b.textContent = q; };
+  mkBar(ov.querySelector('.vmk'), (m, old) => {
+    if (!vrec || vrec.ov !== ov) { if (!old) return ''; } else if (!old) m.t = Math.round(Date.now() + vrec.sk - MK_LEAD);
+    markPut(m); if (cam) camSay('mark', { ps: prScope(parentId), pr: (mkLast || {}).prise, m }); // les autres caméras de la prise le rangent aussi
+    return old ? old.txt : fmt(Math.max(0, m.t - vrec.t0) / 1000);
+  });
   ov.querySelector('.vposb').onclick = () => camPosSheet(camName(), v => { setPref('camName', v); showPr(); if (cam) cam.state(); });
   ov.__pr = () => { showPr(); if (cam) cam.state(); }; showPr();
   const setTarget = (p, t, ti) => { parentId = p; team = t; title = ti; showPr(); ov.querySelector('.vtitle').textContent = title; if (cam) cam.state(); };
@@ -6115,7 +6190,8 @@ async function vrecOpen(parentId, team, title, opts) {
     const key = uid(); let n = 0, pend = Promise.resolve(); const mem = [];
     const tk = take(), fly = { sc: prScope(parentId), n: tk.n }; prFly.add(fly);
     const sk = forced && Number.isFinite(forced.sk) ? forced.sk : clockOff;
-    vrec = { mr, key, mem, prise: tk.n, fixed: tk.fixed, fly, t0: Date.now() + sk, start: Date.now(), parentId, team, title, ov, close: cam ? ready : close, type: mr.mimeType || type || 'video/mp4', cam: !!cam };
+    vrec = { mr, key, mem, marks: [], sk, prise: tk.n, fixed: tk.fixed, fly, t0: Date.now() + sk, start: Date.now(), parentId, team, title, ov, close: cam ? ready : close, type: mr.mimeType || type || 'video/mp4', cam: !!cam };
+    mkLast = vrec;
     const me = vrec; // le dernier morceau arrive après l'arrêt : il faut l'attendre aussi, sinon il reste sur l'appareil
     setPref('vrecPending', JSON.stringify({ key, parentId, team, title, type: vrec.type, prise: tk.n, fixed: tk.fixed, t0: vrec.t0 }));
     mr.ondataavailable = ev => { if (!ev.data || !ev.data.size) return; const k = n++; mem.push(ev.data); pend = pend.then(() => put('video', { id: key + '~' + String(k).padStart(5, '0'), part: key, blob: ev.data })).catch(() => { toast('Plus de place sur l\'appareil : vidéo arrêtée.'); vrecStop(); }); me.pend = pend; };
@@ -6137,7 +6213,7 @@ async function vrecOpen(parentId, team, title, opts) {
 function vrecStop() {
   const v = vrec; if (!v) return; const fl = v.fl ? v.fl() : ''; vrec = null; clearInterval(v.iv);
   const d = (Date.now() - v.start) / 1000;
-  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { const o = await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d, v.mem, { prise: v.prise, fixed: v.fixed, t0: v.t0, fl }); if (v.cam) camSay('saved', { title: 'Prise ' + (o ? o.prise : v.prise) + (o && o.cam ? ' · ' + o.cam : '') + ' · ' + v.title, d, ok: !!o }); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } prFly.delete(v.fly); document.querySelectorAll('.vrec').forEach(x => x.__pr && x.__pr()); };
+  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { const o = await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d, v.mem, { prise: v.prise, fixed: v.fixed, t0: v.t0, fl, marks: v.marks }); v.saved = true; if (v.cam) camSay('saved', { title: 'Prise ' + (o ? o.prise : v.prise) + (o && o.cam ? ' · ' + o.cam : '') + ' · ' + v.title, d, ok: !!o }); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } prFly.delete(v.fly); document.querySelectorAll('.vrec').forEach(x => x.__pr && x.__pr()); };
   try { v.mr.stop(); } catch (e) { v.mr.onstop(); }
 }
 // iPhone / iPad : une vidéo faite de morceaux relus depuis la base de l'appareil peut devenir illisible
@@ -6211,7 +6287,7 @@ function camJoin() {
   camReady = new Promise((res, rej) => {
     try {
       camCh = sb.channel('cam-' + user.id, { config: { private: true, broadcast: { self: false } } });
-      for (const ev of ['st', 'hello', 'cmd', 'saved', 'bye', 'rtc']) camCh.on('broadcast', { event: ev }, ({ payload }) => { camCount(ev.length + JSON.stringify(payload || {}).length + 60); for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
+      for (const ev of ['st', 'hello', 'cmd', 'saved', 'bye', 'rtc', 'mark']) camCh.on('broadcast', { event: ev }, ({ payload }) => { camCount(ev.length + JSON.stringify(payload || {}).length + 60); for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
       let done = false;
       camCh.subscribe(st => {
         if (st === 'SUBSCRIBED' && !done) { done = true; res(camCh); }
@@ -6284,6 +6360,7 @@ function camHost(c) {
   const offs = [
     camListen('st', p => { if (p.from && p.from !== myDev) peers.set(p.from, { p, at: Date.now() }); }),
     camListen('bye', p => { peers.delete(p.from); }),
+    camListen('mark', p => { const v = vrec || mkLast; if (v && p.m && p.ps === prScope(v.parentId) && p.pr === v.prise) markPut(p.m); }),
     camListen('hello', p => { const first = Date.now() - seen > 12000; seen = Date.now(); if (p.from) live.set(p.from, { at: Date.now(), live: !!p.live }); if (first) state(); }),
     camListen('rtc', async p => {
       if (p.to !== myDev || gone) return;
@@ -6309,6 +6386,9 @@ function camHost(c) {
   c.ov.querySelector('.vgo').addEventListener('click', unhold, true); // lancé à la main pendant le compte à rebours
   function onCmd(p) {
       seen = Date.now();
+      if (p.c === 'mark') { // heure de la télécommande → heure de cette caméra → horloge de la prise
+        const v = vrec || mkLast, m = p.m || {}; if (v) markPut({ ...m, t: Number.isFinite(p.sk) ? m.t - p.sk + v.sk : m.t }); return;
+      }
       if (p.c === 'start') {
         if (c.set && p.item) { const it = items.get(p.item); if (it && !it.deleted) { item = it.id; c.setTarget(it.id, it.team, (itemRecTitles({ set: c.set, it })[1] || itemTitle(it)) + ' – ' + dShort(todayISO())); } }
         else if (c.set && !p.item && !item) { const first = itemsOf(c.set.id)[0]; if (first) { item = first.id; c.setTarget(first.id, first.team, (itemRecTitles({ set: c.set, it: first })[1] || itemTitle(first)) + ' – ' + dShort(todayISO())); } }
@@ -6342,7 +6422,7 @@ function camRemote(ctx) {
   rtcCfg();
   ctx = ctx || {};
   const cams = new Map(); // devId → { st, img, at }
-  const sh = sheet('<p>🎮 Télécommande caméra</p><button class="ok camall hidden">● Tout filmer</button><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><small class="calsum camtip">Touche une image pour l\'agrandir et régler la caméra.</small><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
+  const sh = sheet('<p>🎮 Télécommande caméra</p><button class="ok camall hidden">● Tout filmer</button><div class="cammk mkbar hidden"></div><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><small class="calsum camtip">Touche une image pour l\'agrandir et régler la caméra.</small><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
   sh.classList.add('camsh');
   // Réduite : petite fenêtre (image + Filmer / Arrêter) dans un coin, déplaçable ; le reste de l'app
   // (mode scène, note, set) reste utilisable dessous. Le choix est retenu pour la prochaine fois.
@@ -6395,7 +6475,7 @@ function camRemote(ctx) {
   const began = (c, n) => { c.st = { ...c.st, rec: true, pr: n, t0: Date.now() - (c.skew || 0) }; for (const x of cams.values()) if (x.st && x.st.ps === c.st.ps) x.st.pn = Math.max(x.st.pn || 0, n + 1); };
   const draw = () => {
     for (const [k, c] of cams) if (Date.now() - c.at > 9000 && !c.live) { rtcEnd(k); cams.delete(k); }
-    { const all = sh.querySelector('.camall'), anyRec = [...cams.values()].some(c => c.st && c.st.rec); all.classList.toggle('hidden', cams.size < 2); const left = cdown ? Math.max(1, Math.ceil((cdown.at - Date.now()) / 1000)) : 0; all.textContent = cdown ? left + '…  Toucher pour annuler' : anyRec ? '■ Tout arrêter (' + cams.size + ' caméras)' : '● Tout filmer' + (takeNo() ? ' · Prise ' + takeNo() : '') + ' (' + cams.size + ' caméras)'; for (const im of list.querySelectorAll('.camimg')) { const t = cdown && cdown.to.some(x => x.dev === im.parentNode.dataset.dev) ? String(left) : ''; if ((im.dataset.cd || '') !== t) { if (t) im.dataset.cd = t; else delete im.dataset.cd; } } all.className = (anyRec || cdown ? 'danger' : 'ok') + ' camall' + (cams.size < 2 ? ' hidden' : ''); }
+    { const all = sh.querySelector('.camall'), anyRec = [...cams.values()].some(c => c.st && c.st.rec); all.classList.toggle('hidden', cams.size < 2); sh.querySelector('.cammk').classList.toggle('hidden', !anyRec && !sh.querySelector('.cammk.ask')); const left = cdown ? Math.max(1, Math.ceil((cdown.at - Date.now()) / 1000)) : 0; all.textContent = cdown ? left + '…  Toucher pour annuler' : anyRec ? '■ Tout arrêter (' + cams.size + ' caméras)' : '● Tout filmer' + (takeNo() ? ' · Prise ' + takeNo() : '') + ' (' + cams.size + ' caméras)'; for (const im of list.querySelectorAll('.camimg')) { const t = cdown && cdown.to.some(x => x.dev === im.parentNode.dataset.dev) ? String(left) : ''; if ((im.dataset.cd || '') !== t) { if (t) im.dataset.cd = t; else delete im.dataset.cd; } } all.className = (anyRec || cdown ? 'danger' : 'ok') + ' camall' + (cams.size < 2 ? ' hidden' : ''); }
     // trou réseau qui dure : on refait la liaison
     for (const c of cams.values()) if (c.live && c.blip && Date.now() - c.blip > 8000) { c.live = false; c.blip = 0; c.asked = Date.now() - 7000; }
     if (!cams.size) { mosaic(); if (!list.querySelector('.camwait')) list.innerHTML = '<p class="empty-st camwait">Aucune caméra pour l\'instant.<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p>'; return; }
@@ -6492,6 +6572,12 @@ function camRemote(ctx) {
     clearTimeout(zT); zT = setTimeout(() => sendCmd(dev, { c: 'zoom', v: +zr.value }), 60);
   });
   list.addEventListener('change', e => { const sel = e.target.closest('.camit'); if (sel) pick[sel.closest('.camc').dataset.dev] = sel.value; });
+  mkBar(sh.querySelector('.cammk'), (m, old) => {
+    const on = [...cams].filter(([, c]) => c.st && c.st.rec); if (!on.length && !old) return '';
+    if (!old) m.t = Date.now() + clockOff - MK_LEAD;
+    for (const [dev, c] of old ? [...cams] : on) sendCmd(dev, { c: 'mark', m, sk: c.skm != null ? c.skm + clockOff : undefined });
+    return old ? old.txt : fmt(Math.max(0, ...on.map(([, c]) => (Date.now() - (c.st.t0 || 0) - (c.skew || 0) - MK_LEAD) / 1000)));
+  });
   const itemSel = dev => { const el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`), sel = el && el.querySelector('.camit'); return sel && !sel.classList.contains('hidden') ? sel.value : null; };
   // « Tout filmer » : 3-2-1 sur tous les écrans, puis toutes les caméras démarrent au même instant
   const CD = 3000;
@@ -6567,7 +6653,7 @@ function camRemote(ctx) {
 async function vidRecover() {
   let p = null; try { p = JSON.parse(localStorage.getItem('vrecPending') || 'null'); } catch (e) {}
   if (!p || vrec) return;
-  await vidAssemble(p.key, p.parentId, p.team, p.title + ' (récupérée)', p.type, 0, null, { prise: p.prise, fixed: p.fixed, t0: p.t0 });
+  await vidAssemble(p.key, p.parentId, p.team, p.title + ' (récupérée)', p.type, 0, null, { prise: p.prise, fixed: p.fixed, t0: p.t0, marks: p.marks });
 }
 // Restes d'avant la v206 : le dernier morceau de chaque vidéo n'était pas effacé. Une suite sans son premier
 // morceau ne peut rien donner : on libère la place (jamais la vidéo en attente, ni une réception en cours).
@@ -6890,7 +6976,7 @@ async function vtReceive(force) {
       const parent = await vtPlace(t, it);
       // le numéro de prise voyage dans le titre ; heure de début et caméra viennent de la fiche d'origine si on la voit
       const pt = /^Prise (\d{1,3})(?: \[([^\]]{1,40})\])? · /.exec(it.title || ''), or = recDocs.get(it.src);
-      const o = newVid(parent, null, pt ? it.title.slice(pt[0].length) : it.title, it.d, { prise: or ? prOf(or) : pt ? +pt[1] : 0, cam: or ? or.cam ? prCam(or) : '' : (pt && pt[2]) || '', t0: or ? prStart(or) : 0, dev: or ? or.dev : who, devId: or ? prDev(or) : 'rx-' + t.from, from: t.from, fromName: who, src: it.src, rx: t.tid });
+      const o = newVid(parent, null, pt ? it.title.slice(pt[0].length) : it.title, it.d, { prise: or ? prOf(or) : pt ? +pt[1] : 0, cam: or ? or.cam ? prCam(or) : '' : (pt && pt[2]) || '', t0: or ? prStart(or) : 0, ...(or && (or.marks || []).length ? { marks: or.marks.map(m => ({ ...m })) } : {}), dev: or ? or.dev : who, devId: or ? prDev(or) : 'rx-' + t.from, from: t.from, fromName: who, src: it.src, rx: t.tid });
       await put('video', { id: o.id, blob, thumb: it.thumb || '', at: Date.now(), how: 'reçue de ' + who });
       if (!(await vidCheck(o.id, blob.size))) { remove('rec', o); await del('video', o.id).catch(() => {}); throw new Error('rangement'); }
       for (const x of parts) await del('video', x.id);
@@ -10506,6 +10592,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [211, 'Vidéos : pose des repères 🚩 pendant le tournage, sur la télécommande ou l\'appareil qui filme : ⭐ bon moment, 🎵 début, ✂️ à couper, ⚠️ problème. Ils valent pour toutes les caméras de la prise. Retrouve-les sous la vidéo (touche un repère pour y aller) et dans la feuille de montage.'],
   [210, 'Télécommande caméra : « Tout filmer » lance un compte à rebours 3-2-1 sur tous les écrans, puis toutes les caméras démarrent ensemble. Touche encore le bouton pour annuler.'],
   [209, 'Vidéos : indique la position de chaque caméra (Centre, Gauche, Droite, Fond de salle…) avec 📍, sur l\'appareil qui filme ou depuis la télécommande. Elle s\'écrit dans le titre de la vidéo et le nom du fichier : « Prise 03 - Centre - … ».'],
   [208, 'Télécommande caméra : avec plusieurs caméras, les images s\'affichent en mosaïque. Touche une image pour l\'agrandir et régler cette caméra, touche-la encore pour revenir à la mosaïque.'],

@@ -1,4 +1,4 @@
-/* Sets & Notes v210 */
+/* Sets & Notes v211 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2431,3 +2431,32 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 /* Compte à rebours */
 .vrec .vcount{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;color:#fff;font-size:min(46vw,46vh);font-weight:800;line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.7)}
 .camimg[data-cd]::after{content:attr(data-cd);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:56px;font-weight:800;background:rgba(0,0,0,.35);text-shadow:0 2px 12px rgba(0,0,0,.6);pointer-events:none}
+/* Repères de tournage */
+.vrec .vmk,.camsh .cammk{display:grid;grid-template-columns:1.5fr repeat(4,1fr);gap:6px}
+.vrec .vmk{display:none;position:absolute;left:50%;transform:translateX(-50%);width:min(94vw,520px);bottom:calc(118px + env(safe-area-inset-bottom));z-index:2}
+.vrec.on .vmk{display:grid}
+.camsh .cammk{margin:8px 0 0}
+.camsh .cammk.hidden{display:none}
+.vmk button,.cammk button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:auto;height:52px;min-width:0;min-height:0;margin:0;padding:2px;border:0;border-radius:12px;background:var(--fill2);color:var(--ink);line-height:1.15}
+.vmk button{background:rgba(40,40,42,.72);color:#fff}
+.vmk button b,.cammk button b{font-size:19px}
+.vmk button small,.cammk button small{margin:0;max-width:100%;font-size:10.5px;font-weight:600;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vmk .mkgo,.cammk .mkgo{background:#2f6fd6;color:#fff}
+.vmk .mkgo small,.cammk .mkgo small{font-size:12px}
+.vmk.ask button:not(.mkgo),.cammk.ask button:not(.mkgo){box-shadow:0 0 0 2px #2f6fd6 inset}
+.sheet.floatmini .cammk{margin:0 6px 6px;gap:4px}
+.sheet.floatmini .cammk button:not(.mkgo){background:#2a2a2c;color:#fff}
+.sheet.floatmini .cammk button{height:38px}
+.sheet.floatmini .cammk button b{font-size:15px}
+.sheet.floatmini .cammk button:not(.mkgo) small,.sheet.floatmini .cammk .mkgo b{display:none}
+.mkbox{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.mkline{position:relative;height:34px;margin:0 14px}
+.mkline::before{content:"";position:absolute;left:0;right:0;top:15px;height:4px;border-radius:2px;background:var(--line)}
+.mkline button{position:absolute;top:0;width:32px;height:34px;min-height:0;margin:0 0 0 -16px;padding:0;border:0;background:none;font-size:18px;line-height:1}
+.mkline button.on{transform:scale(1.3)}
+.mkchips,.mked{display:flex;flex-wrap:wrap;gap:6px}
+.mkchips button,.mkchips span,.mked button{width:auto;height:36px;min-height:0;margin:0;padding:0 12px;border:0;border-radius:18px;background:var(--fill2);color:var(--ink);font-size:14px;font-weight:600;display:inline-flex;align-items:center;font-variant-numeric:tabular-nums}
+.mkchips.prmk{margin-top:8px}.mkchips.prmk span{height:26px;padding:0 9px;font-size:13px;font-weight:500}
+.mkchips button.on,.mked button.on{box-shadow:0 0 0 2px var(--acc) inset}
+.sheet .mkadd{width:auto;align-self:flex-start;height:38px;min-height:0;margin:0;padding:0 14px;border:0;border-radius:19px;background:var(--fill2);color:var(--acc);font-size:14px;font-weight:600}
+.camsh .camc.rec{align-items:stretch;text-align:left}
