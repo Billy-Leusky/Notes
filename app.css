@@ -1,4 +1,4 @@
-/* Sets & Notes v209 */
+/* Sets & Notes v210 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2428,3 +2428,6 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .camsh .campos.hidden{display:none}
 .sheet.floatmini .campos{height:26px;margin:4px 6px 0;padding:0 8px;background:#2a2a2c;color:#fff;font-size:11.5px}
 .vrec~.sheet.vsheet{z-index:100}
+/* Compte à rebours */
+.vrec .vcount{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;color:#fff;font-size:min(46vw,46vh);font-weight:800;line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.7)}
+.camimg[data-cd]::after{content:attr(data-cd);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:56px;font-weight:800;background:rgba(0,0,0,.35);text-shadow:0 2px 12px rgba(0,0,0,.6);pointer-events:none}

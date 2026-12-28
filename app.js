@@ -1,4 +1,4 @@
-// Sets & Notes v209
+// Sets & Notes v210
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -6254,7 +6254,7 @@ function camHost(c) {
     for (const { p, at } of peers.values()) { if (p.ps !== sc || Date.now() - at > 9000) continue; if (p.rec && p.pr) run = Math.max(run, p.pr); else if (p.pn > n) n = p.pn; }
     return run ? { n: run, fixed: true } : { n, fixed: false };
   };
-  const state = () => camSay('st', { ps: prScope(c.pid()), pn: prNext(prScope(c.pid())), pr: vrec && vrec.ov === c.ov ? vrec.prise : 0, i: c.info ? c.info() : null, land: c.land ? c.land() : false, name: camName() || devName(), pos: camName(), dev: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
+  const state = () => camSay('st', { ps: prScope(c.pid()), pn: prNext(prScope(c.pid())), pr: vrec && vrec.ov === c.ov ? vrec.prise : 0, i: c.info ? c.info() : null, land: c.land ? c.land() : false, cd: 1, name: camName() || devName(), pos: camName(), dev: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
   // Image en direct : uniquement en vidéo pair à pair (WebRTC, ≈ 30 images/s, 360p). Aucune image ne passe
   // par le serveur : le canal ne sert qu'à se présenter, à l'état (prêt / filme) et aux ordres de secours.
   const pcs = new Map(); // id de la télécommande → RTCPeerConnection
@@ -6296,13 +6296,25 @@ function camHost(c) {
     }),
     camListen('cmd', p => { if (p.to === myDev) onCmd(p); })
   ];
+  // Compte à rebours demandé par la télécommande : chaque caméra démarre d'elle-même à l'heure convenue
+  // (heure de cet appareil), donc toutes ensemble même si un ordre arrive un peu plus tard.
+  let hold = 0;
+  const unhold = () => { clearInterval(hold); hold = 0; const e = c.ov.querySelector('.vcount'); if (e) e.remove(); };
+  const startAt = (at, x) => {
+    unhold(); if (at - Date.now() < 80) { c.start(x); return; }
+    const e = document.createElement('div'); e.className = 'vcount'; c.ov.append(e);
+    const tick = () => { const ms = at - Date.now(); if (ms <= 0) { unhold(); c.start(x); state(); return; } const t = String(Math.ceil(ms / 1000)); if (e.textContent !== t) e.textContent = t; };
+    tick(); hold = setInterval(tick, 20);
+  };
+  c.ov.querySelector('.vgo').addEventListener('click', unhold, true); // lancé à la main pendant le compte à rebours
   function onCmd(p) {
       seen = Date.now();
       if (p.c === 'start') {
         if (c.set && p.item) { const it = items.get(p.item); if (it && !it.deleted) { item = it.id; c.setTarget(it.id, it.team, (itemRecTitles({ set: c.set, it })[1] || itemTitle(it)) + ' – ' + dShort(todayISO())); } }
         else if (c.set && !p.item && !item) { const first = itemsOf(c.set.id)[0]; if (first) { item = first.id; c.setTarget(first.id, first.team, (itemRecTitles({ set: c.set, it: first })[1] || itemTitle(first)) + ' – ' + dShort(todayISO())); } }
-        c.start(p.pr > 0 ? { n: Math.min(999, Math.round(p.pr)), sk: p.sk } : null);
-      } else if (p.c === 'stop') c.stop();
+        const x = p.pr > 0 ? { n: Math.min(999, Math.round(p.pr)), sk: p.sk } : null, left = p.at ? p.at - Date.now() : 0;
+        if (p.cd) startAt(Date.now() + (left > 0 && left <= p.cd + 500 ? left : p.at ? 0 : p.cd), x); else { unhold(); c.start(x); }
+      } else if (p.c === 'stop') { unhold(); c.stop(); }
       else if (p.c === 'flip') c.flip();
       else if (p.c === 'land') c.setLand(!c.land());
       else if (p.c === 'rot') c.rotate();
@@ -6323,7 +6335,7 @@ function camHost(c) {
   const bd = document.createElement('span'); bd.className = 'vrmb'; bd.textContent = '📡 Télécommande'; c.ov.querySelector('.vtop').append(bd);
   return { state, next, level: () => lvlTop, lighter() { if (lvl && lvl < 3) setLvl(lvl + 1); }, busy(on) { if (on) lvlTop = 0; cpuN = 0; setLvl(on ? 1 : 0); },
     retrack() { const tr = vtrack(); if (!tr) return; for (const pc of pcs.values()) for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') snd.replaceTrack(tr).then(() => tune(snd, pc.__rel)).catch(() => {}); },
-    end() { gone = true; camUseSave(true); clearInterval(stT); clearInterval(rbT); clearInterval(inT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
+    end() { gone = true; unhold(); camUseSave(true); clearInterval(stT); clearInterval(rbT); clearInterval(inT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
 }
 // Côté télécommande
 function camRemote(ctx) {
@@ -6361,6 +6373,7 @@ function camRemote(ctx) {
   if (pref('camMini', '') && (ctx.set || (topNav() && ['stage', 'set'].includes(topNav().v)) || $('#editor:not(.hidden)'))) { sh.classList.add('floatmini'); placeMini(); }
   const list = sh.querySelector('.camlist');
   const pick = {}; // devId → chant choisi (sets)
+  let cdown = null; // compte à rebours en cours : { at, n, to: [{ dev, c, item }], iv }
   // Mosaïque dès 2 caméras ; toucher une image l'agrandit (avec tous ses réglages), toucher de nouveau la réduit
   let big = null, mosN = 0;
   const mosaic = () => {
@@ -6382,7 +6395,7 @@ function camRemote(ctx) {
   const began = (c, n) => { c.st = { ...c.st, rec: true, pr: n, t0: Date.now() - (c.skew || 0) }; for (const x of cams.values()) if (x.st && x.st.ps === c.st.ps) x.st.pn = Math.max(x.st.pn || 0, n + 1); };
   const draw = () => {
     for (const [k, c] of cams) if (Date.now() - c.at > 9000 && !c.live) { rtcEnd(k); cams.delete(k); }
-    { const all = sh.querySelector('.camall'), anyRec = [...cams.values()].some(c => c.st && c.st.rec); all.classList.toggle('hidden', cams.size < 2); all.textContent = anyRec ? '■ Tout arrêter (' + cams.size + ' caméras)' : '● Tout filmer' + (takeNo() ? ' · Prise ' + takeNo() : '') + ' (' + cams.size + ' caméras)'; all.className = (anyRec ? 'danger' : 'ok') + ' camall' + (cams.size < 2 ? ' hidden' : ''); }
+    { const all = sh.querySelector('.camall'), anyRec = [...cams.values()].some(c => c.st && c.st.rec); all.classList.toggle('hidden', cams.size < 2); const left = cdown ? Math.max(1, Math.ceil((cdown.at - Date.now()) / 1000)) : 0; all.textContent = cdown ? left + '…  Toucher pour annuler' : anyRec ? '■ Tout arrêter (' + cams.size + ' caméras)' : '● Tout filmer' + (takeNo() ? ' · Prise ' + takeNo() : '') + ' (' + cams.size + ' caméras)'; for (const im of list.querySelectorAll('.camimg')) { const t = cdown && cdown.to.some(x => x.dev === im.parentNode.dataset.dev) ? String(left) : ''; if ((im.dataset.cd || '') !== t) { if (t) im.dataset.cd = t; else delete im.dataset.cd; } } all.className = (anyRec || cdown ? 'danger' : 'ok') + ' camall' + (cams.size < 2 ? ' hidden' : ''); }
     // trou réseau qui dure : on refait la liaison
     for (const c of cams.values()) if (c.live && c.blip && Date.now() - c.blip > 8000) { c.live = false; c.blip = 0; c.asked = Date.now() - 7000; }
     if (!cams.size) { mosaic(); if (!list.querySelector('.camwait')) list.innerHTML = '<p class="empty-st camwait">Aucune caméra pour l\'instant.<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p>'; return; }
@@ -6479,14 +6492,25 @@ function camRemote(ctx) {
     clearTimeout(zT); zT = setTimeout(() => sendCmd(dev, { c: 'zoom', v: +zr.value }), 60);
   });
   list.addEventListener('change', e => { const sel = e.target.closest('.camit'); if (sel) pick[sel.closest('.camc').dataset.dev] = sel.value; });
+  const itemSel = dev => { const el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`), sel = el && el.querySelector('.camit'); return sel && !sel.classList.contains('hidden') ? sel.value : null; };
+  // « Tout filmer » : 3-2-1 sur tous les écrans, puis toutes les caméras démarrent au même instant
+  const CD = 3000;
+  const cdStop = cancel => { const k = cdown; if (!k) return; cdown = null; clearInterval(k.iv); if (cancel) for (const x of k.to) if (x.c.st && x.c.st.cd) { if (sh.isConnected) sendCmd(x.dev, { c: 'stop', item: null }); else camSay('cmd', { to: x.dev, c: 'stop', item: null }); } }; // fenêtre fermée : la liaison directe se coupe aussitôt, on passe par le serveur
+  const cdGo = () => {
+    const at = Date.now() + CD, n = takeNo(), to = [...cams].filter(([, c]) => !(c.st && c.st.rec)).map(([dev, c]) => ({ dev, c, item: itemSel(dev) }));
+    for (const x of to) if (x.c.st && x.c.st.cd) sendCmd(x.dev, { ...startMsg(x.c, n, x.item), cd: CD, at: x.c.skm != null ? Math.round(at - x.c.skm) : undefined });
+    cdown = { at, n, to, iv: setInterval(() => {
+      if (Date.now() < at) { draw(); return; }
+      cdStop(false);
+      for (const x of to) { const c = cams.get(x.dev); if (!c || (c.st && c.st.rec)) continue; if (!(c.st && c.st.cd)) sendCmd(x.dev, startMsg(c, n, x.item)); began(c, n); } // caméra restée sur une ancienne version : ordre envoyé à zéro
+      haptic(); draw();
+    }, 100) };
+  };
   sh.querySelector('.camall').onclick = () => {
-    const anyRec = [...cams.values()].some(c => c.st && c.st.rec), n = takeNo(); haptic();
-    for (const [dev, c] of cams) {
-      const rec = c.st && c.st.rec; if (anyRec ? !rec : rec) continue;
-      const el = list.querySelector(`.camc[data-dev="${CSS.escape(dev)}"]`), sel = el && el.querySelector('.camit');
-      if (anyRec) { sendCmd(dev, { c: 'stop', item: null }); c.st = { ...c.st, rec: false, t0: 0 }; continue; }
-      sendCmd(dev, startMsg(c, n, sel && !sel.classList.contains('hidden') ? sel.value : null)); began(c, n);
-    }
+    haptic();
+    if (cdown) { cdStop(true); toast('Compte à rebours annulé'); }
+    else if ([...cams.values()].some(c => c.st && c.st.rec)) { for (const [dev, c] of cams) if (c.st && c.st.rec) { sendCmd(dev, { c: 'stop', item: null }); c.st = { ...c.st, rec: false, t0: 0 }; } }
+    else cdGo();
     draw();
   };
   list.addEventListener('click', e => {
@@ -6537,7 +6561,7 @@ function camRemote(ctx) {
       } catch (e) {}
     }
   }, 1000);
-  new MutationObserver((_, ob) => { if (sh.isConnected) return; ob.disconnect(); clearInterval(hiT); clearInterval(tick); clearInterval(lagT); window.removeEventListener('online', netRetry); try { navigator.connection && navigator.connection.removeEventListener('change', netRetry); } catch (e) {} camUseSave(true); for (const [dev, c] of cams) if (c.pc) { camSay('rtc', { to: dev, t: 'bye' }); rtcEnd(dev); } offs.forEach(f => f()); setTimeout(camLeave, 200); }).observe(document.body, { childList: true });
+  new MutationObserver((_, ob) => { if (sh.isConnected) return; ob.disconnect(); cdStop(true); clearInterval(hiT); clearInterval(tick); clearInterval(lagT); window.removeEventListener('online', netRetry); try { navigator.connection && navigator.connection.removeEventListener('change', netRetry); } catch (e) {} camUseSave(true); for (const [dev, c] of cams) if (c.pc) { camSay('rtc', { to: dev, t: 'bye' }); rtcEnd(dev); } offs.forEach(f => f()); setTimeout(camLeave, 200); }).observe(document.body, { childList: true });
 }
 // Lancement : une vidéo interrompue (app fermée pendant le tournage) est récupérée
 async function vidRecover() {
@@ -10482,6 +10506,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [210, 'Télécommande caméra : « Tout filmer » lance un compte à rebours 3-2-1 sur tous les écrans, puis toutes les caméras démarrent ensemble. Touche encore le bouton pour annuler.'],
   [209, 'Vidéos : indique la position de chaque caméra (Centre, Gauche, Droite, Fond de salle…) avec 📍, sur l\'appareil qui filme ou depuis la télécommande. Elle s\'écrit dans le titre de la vidéo et le nom du fichier : « Prise 03 - Centre - … ».'],
   [208, 'Télécommande caméra : avec plusieurs caméras, les images s\'affichent en mosaïque. Touche une image pour l\'agrandir et régler cette caméra, touche-la encore pour revenir à la mosaïque.'],
   [207, 'Caméra télécommandée : moins d\'à-coups. Pendant une prise, la vidéo enregistrée passe avant l\'image en direct, qui s\'allège toute seule si l\'appareil peine. Le mode paysage suit le rythme de la caméra, et les transferts attendent la fin du tournage. La fluidité mesurée est écrite sur la fiche de la vidéo.'],
