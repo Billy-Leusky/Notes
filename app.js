@@ -1,4 +1,4 @@
-// Sets & Notes v206
+// Sets & Notes v207
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -2684,7 +2684,7 @@ function sync(full) {
   // (ex. on vient de rejoindre une équipe : il faut récupérer tous ses documents)
   if (syncing) { if (full) wantFull = true; return syncing.then(() => { if (wantFull) { wantFull = false; return sync(true); } }); }
   audioErr = '';
-  syncing = (async () => { await push(); await pull(full); await push(); pulledAt = lastSync = Date.now(); syncErr = ''; await audioPass(full); mixDaily().catch(() => {}); await autoOffline().catch(() => {}); vtRun().catch(() => {}); lastSync = Date.now(); purgeTrash(); migrateToR2().catch(() => {}); })()
+  syncing = (async () => { await push(); await pull(full); await push(); pulledAt = lastSync = Date.now(); syncErr = ''; if (vrec) return; /* on filme : les transferts attendront */ await audioPass(full); mixDaily().catch(() => {}); await autoOffline().catch(() => {}); vtRun().catch(() => {}); lastSync = Date.now(); purgeTrash(); migrateToR2().catch(() => {}); })()
     .catch(e => { syncErr = errText(e); console.warn('sync', e); })
     .finally(() => { syncing = null; syncUI(); if ($('#grid .nsync')) renderTab(); });
   syncUI();
@@ -5835,7 +5835,7 @@ async function vidSheet(id) {
     return;
   }
   if (!vidUrls[id]) vidUrls[id] = URL.createObjectURL(v.blob);
-  const sh = sheet(`<p>🎬 Prise ${prOf(r)} · ${esc(r.title || 'Vidéo')}</p><video class="vplay" src="${vidUrls[id]}" controls playsinline preload="metadata"></video><small class="calsum">${esc(prCam(r))} · ${fmt(r.d)} · ${mo(v.blob.size)} · gardée sur cet appareil seulement</small>
+  const sh = sheet(`<p>🎬 Prise ${prOf(r)} · ${esc(r.title || 'Vidéo')}</p><video class="vplay" src="${vidUrls[id]}" controls playsinline preload="metadata"></video><small class="calsum">${esc(prCam(r))} · ${fmt(r.d)} · ${mo(v.blob.size)} · gardée sur cet appareil seulement${r.fl ? '<br>Fluidité : ' + esc(r.fl) : ''}</small>
     <button class="ok vshare">📤 Envoyer · WhatsApp, Messages, AirDrop…</button><button class="alt vsave">Enregistrer dans Photos / Fichiers</button>${/webm/.test(v.blob.type) ? '<small class="calsum">Format WebM : WhatsApp peut le refuser. Pour une vidéo compatible partout, filme avec « Caméra du téléphone ».</small>' : ''}${user && myTeamsL().length ? '<button class="alt vsend">Envoyer à des membres de l\'équipe…</button>' : ''}<small class="calsum vtrk"></small><button class="alt vren">Renommer</button>${mine ? '<button class="alt vprno">Changer le numéro de prise</button>' : ''}${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
   sh.classList.add('vidsh');
   const vid = sh.querySelector('video');
@@ -5883,7 +5883,7 @@ async function saveVideo(blob, parentId, team, title, d0, how, x) {
   x = x || {}; const end = now();
   const t = await vidThumb(blob), d = d0 || t.d || 0;
   const t0 = Math.round(x.t0 != null ? x.t0 : x.end === 0 ? 0 : (x.end || end) - d * 1000);
-  const o = newVid(parentId, team, title, d, { t0, prise: x.fixed && x.prise ? x.prise : prFinal(parentId, t0, d, x.prise) });
+  const o = newVid(parentId, team, title, d, { ...(x.fl ? { fl: x.fl.replace(/^ · /, '') } : {}), t0, prise: x.fixed && x.prise ? x.prise : prFinal(parentId, t0, d, x.prise) });
   await put('video', { id: o.id, blob, thumb: t.thumb || '', at: Date.now(), how: how || '', ok: t.thumb || t.d ? 1 : 0 });
   if (!t.thumb && !t.d) setTimeout(() => toast('⚠️ Vidéo gardée, mais cet appareil n\'arrive pas à la relire. Ouvre-la pour voir le détail.'), 1800);
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
@@ -5939,10 +5939,15 @@ async function vrecOpen(parentId, team, title, opts) {
   const onMotion = e => { const a = e.accelerationIncludingGravity; if (a && a.x != null) gx = a.x; };
   const outStop = () => { if (lt) { cancelAnimationFrame(lt); clearInterval(lt); lt = 0; } if (out) out.getVideoTracks().forEach(t => t.stop()); out = null; if (lv) { lv.srcObject = null; lv = null; } removeEventListener('devicemotion', onMotion); };
   const cur = () => out || stream;
+  const wide = () => { const pv = ov.querySelector('.vprev'); return pv.srcObject === stream && pv.videoWidth > pv.videoHeight; };
+  const outFit = () => { if (vrec || !land || !stream || wide() === !out) return; outStart(); if (cam) { cam.retrack(); cam.state(); } };
   const outStart = () => {
     outStop(); if (!land || !stream) return;
+    // Image déjà en largeur (iPad ou téléphone tourné) : rien à redresser, on filme la caméra directement
+    // (bien plus léger et parfaitement régulier).
+    if (wide()) return;
     const v = lv = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = new MediaStream(stream.getVideoTracks()); v.play().catch(() => {});
-    const cv = document.createElement('canvas'), g = cv.getContext('2d');
+    const cv = document.createElement('canvas'), g = cv.getContext('2d', { alpha: false });
     const st = stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings() : {};
     const big = Math.max(st.width || 1280, st.height || 720), small = Math.min(st.width || 1280, st.height || 720);
     cv.width = big; cv.height = Math.round(big * 9 / 16) || small;
@@ -5959,12 +5964,17 @@ async function vrecOpen(parentId, team, title, opts) {
         g.restore();
       }
     };
-    lt = setInterval(draw, 33);
-    out = new MediaStream([cv.captureStream(30).getVideoTracks()[0], ...stream.getAudioTracks()]);
+    // On dessine au rythme exact de la caméra : avec une simple minuterie, des images étaient sautées et
+    // d'autres doublées (à-coups). La minuterie reste en secours si l'appareil ne prévient pas.
+    let fAt = 0;
+    if (v.requestVideoFrameCallback) { const f = () => { if (lv !== v) return; fAt = performance.now(); draw(); v.requestVideoFrameCallback(f); }; v.requestVideoFrameCallback(f); }
+    lt = setInterval(() => { if (performance.now() - fAt > 250) draw(); }, 33);
+    out = new MediaStream([cv.captureStream().getVideoTracks()[0], ...stream.getAudioTracks()]);
   };
   // aperçu : l'image de la caméra telle quelle (tenue de côté, elle apparaît droite à celui qui filme) ;
   // seules la vidéo enregistrée et l'image envoyée sont tournées
   const showPrev = () => { const pv = ov.querySelector('.vprev'); try { if (pv.srcObject !== stream) pv.srcObject = stream; } catch (e) {} pv.classList.toggle('mirror', facing === 'user'); ov.querySelector('.vland').classList.toggle('on', land); ov.querySelector('.vrot').classList.toggle('off', !land); };
+  for (const ev of ['loadedmetadata', 'resize']) ov.querySelector('.vprev').addEventListener(ev, outFit);
   const setLand = on => { if (vrec) return; land = on; setPref('camLand', on ? '1' : ''); outStart(); showPrev(); if (cam) { cam.retrack(); cam.state(); } };
   const open = async () => {
     if (stream) stream.getTracks().forEach(t => t.stop());
@@ -6030,8 +6040,18 @@ async function vrecOpen(parentId, team, title, opts) {
   // Surveillance de l'image : si l'aperçu se fige (iPhone / iPad le mettent en pause après une fenêtre
   // du système, ex. autorisation des capteurs ; caméra interrompue), on le relance, et au besoin on
   // rouvre la caméra (pas pendant une prise : la vidéo en cours n'est jamais coupée).
+  // Fluidité (images par seconde de la caméra, mesurées toutes les 2 s) : si elle baisse pendant une prise,
+  // on allège l'image en direct pour laisser la puissance à la vidéo enregistrée.
+  let flN = -1, flAt = 0, flRef = 0, flLow = 0, flL = [];
+  const flT = setInterval(() => {
+    const t = performance.now(), n = wdF, dt = (t - flAt) / 1000, ps = flN >= 0 && dt < 3 && !document.hidden ? Math.max(0, n - flN) / dt : 0, on = vrec && vrec.ov === ov;
+    flN = n; flAt = t; if (!ps) return;
+    if (!on) { flRef = Math.max(ps, flRef * 0.9); flLow = 0; flL = []; return; }
+    if (Date.now() - vrec.start < 2500) return;
+    flL.push(ps); if (cam && ps < flRef * 0.8 && ++flLow >= 2) { flLow = 0; cam.lighter(); } else if (ps >= flRef * 0.8) flLow = 0;
+  }, 2000);
   let wdT0 = -1, wdN = 0, wdAt = 0, wdF = 0;
-  { const pv = ov.querySelector('.vprev'); if (pv.requestVideoFrameCallback) { const f = () => { wdF++; if (pv.isConnected) pv.requestVideoFrameCallback(f); }; pv.requestVideoFrameCallback(f); } }
+  { const pv = ov.querySelector('.vprev'); if (pv.requestVideoFrameCallback) { const f = (t, m) => { wdF = m && m.presentedFrames ? m.presentedFrames : wdF + 1; if (pv.isConnected) pv.requestVideoFrameCallback(f); }; pv.requestVideoFrameCallback(f); } }
   const wdT = setInterval(async () => {
     showPr();
     const pv = ov.querySelector('.vprev'); if (!stream || !pv.isConnected) return;
@@ -6072,9 +6092,9 @@ async function vrecOpen(parentId, team, title, opts) {
       if (nq !== q || nm !== cm) { setPref('camQ', nq); setPref('camMic', nm); if (await open() && cam) { cam.retrack(); cam.state(); } toast('Caméra : ' + nq + 'p' + (nm ? ' · micro externe' : '')); }
     };
   };
-  const close = () => { if (cam) { cam.end(); cam = null; } outStop(); clearInterval(wdT); document.removeEventListener('visibilitychange', onVis); clearInterval(estT); clearInterval(lvT); clearInterval(lvlT); removeEventListener('devicemotion', onGrav); try { actx && actx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
+  const close = () => { if (cam) { cam.end(); cam = null; } outStop(); clearInterval(wdT); clearInterval(flT); document.removeEventListener('visibilitychange', onVis); clearInterval(estT); clearInterval(lvT); clearInterval(lvlT); removeEventListener('devicemotion', onGrav); try { actx && actx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
   // après une prise en mode télécommandé, la caméra reste prête pour la suivante
-  const ready = () => { ov.classList.remove('on'); ov.querySelector('.vtime').textContent = '0:00'; showPr(); if (cam) cam.state(); };
+  const ready = () => { ov.classList.remove('on'); ov.querySelector('.vtime').textContent = '0:00'; showPr(); outFit(); if (cam) { cam.busy(false); cam.state(); } };
   audioSess('play-and-record');
   if (!(await open())) return;
   ov.querySelector('.vx').onclick = () => { if (vrec && !cam) vrecStop(); else if (vrec) { vrecStop(); setTimeout(close, 300); } else close(); };
@@ -6083,7 +6103,7 @@ async function vrecOpen(parentId, team, title, opts) {
   ov.querySelector('.vflip').onclick = async () => { if (vrec) return; facing = facing === 'environment' ? 'user' : 'environment'; if (await open() && cam) cam.retrack(); };
   ov.querySelector('.vgo').onclick = () => {
     if (vrec) { vrecStop(); return; }
-    const type = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+    const type = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', ...(/Android/.test(navigator.userAgent) ? ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus'] : ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus']), 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
     const ro = { videoBitsPerSecond: vbps(), audioBitsPerSecond: 128000 }; if (type) ro.mimeType = type;
     let mr; try { mr = new MediaRecorder(cur(), ro); } catch (e) { mr = new MediaRecorder(cur()); }
     const key = uid(); let n = 0, pend = Promise.resolve(); const mem = [];
@@ -6095,7 +6115,9 @@ async function vrecOpen(parentId, team, title, opts) {
     mr.ondataavailable = ev => { if (!ev.data || !ev.data.size) return; const k = n++; mem.push(ev.data); pend = pend.then(() => put('video', { id: key + '~' + String(k).padStart(5, '0'), part: key, blob: ev.data })).catch(() => { toast('Plus de place sur l\'appareil : vidéo arrêtée.'); vrecStop(); }); me.pend = pend; };
     stream.getVideoTracks()[0].addEventListener('ended', () => { if (vrec && vrec.mr === mr) vrecStop(); });
     { const v = vrec; mr.onstart = () => { v.t0 = Date.now() + sk; }; }
+    if (cam) cam.busy(true);
     mr.start(2000); keepAwake(true); ov.classList.add('on'); showPr();
+    me.fl = () => { if (flL.length < 2) return ''; const l = flL.slice().sort((a, b) => a - b), m = l.reduce((a, b) => a + b, 0) / l.length; return ' · ' + Math.round(m) + ' images/s (mini ' + Math.round(l[0]) + ', avant ' + Math.round(flRef) + ')' + (cam ? ' · direct ' + cam.level() : '') + (land ? out ? ' · redressée' : ' · paysage' : ''); };
     vrec.iv = setInterval(() => { ov.querySelector('.vtime').textContent = fmt((Date.now() - vrec.start) / 1000); }, 500);
     if (cam) cam.state();
   };
@@ -6107,9 +6129,9 @@ async function vrecOpen(parentId, team, title, opts) {
   }
 }
 function vrecStop() {
-  const v = vrec; if (!v) return; vrec = null; clearInterval(v.iv);
+  const v = vrec; if (!v) return; const fl = v.fl ? v.fl() : ''; vrec = null; clearInterval(v.iv);
   const d = (Date.now() - v.start) / 1000;
-  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { const o = await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d, v.mem, { prise: v.prise, fixed: v.fixed, t0: v.t0 }); if (v.cam) camSay('saved', { title: 'Prise ' + (o ? o.prise : v.prise) + ' · ' + v.title, d, ok: !!o }); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } prFly.delete(v.fly); document.querySelectorAll('.vrec').forEach(x => x.__pr && x.__pr()); };
+  v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { const o = await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d, v.mem, { prise: v.prise, fixed: v.fixed, t0: v.t0, fl }); if (v.cam) camSay('saved', { title: 'Prise ' + (o ? o.prise : v.prise) + ' · ' + v.title, d, ok: !!o }); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } prFly.delete(v.fly); document.querySelectorAll('.vrec').forEach(x => x.__pr && x.__pr()); };
   try { v.mr.stop(); } catch (e) { v.mr.onstop(); }
 }
 // iPhone / iPad : une vidéo faite de morceaux relus depuis la base de l'appareil peut devenir illisible
@@ -6128,7 +6150,7 @@ async function vidAssemble(key, parentId, team, title, type, d, mem, x) {
   const src = mem && mem.length && mem.length >= parts.length ? mem : parts.map(x => x.blob); // morceaux encore en mémoire : les plus sûrs
   if (!src.length) { try { localStorage.removeItem('vrecPending'); } catch (e) {} toast('Vidéo vide : rien n\'a été gardé.'); return; }
   let blob; try { blob = await solidBlob(src, t); } catch (e) { blob = new Blob(src, { type: t }); }
-  const o = await saveVideo(blob, parentId, team, title, d, 'app ' + type + ' · ' + src.length + ' morceaux' + (src === mem ? ' (mémoire)' : ''), x);
+  const o = await saveVideo(blob, parentId, team, title, d, 'app ' + type + ' · ' + src.length + ' morceaux' + (src === mem ? ' (mémoire)' : '') + ((x && x.fl) || ''), x);
   if (!(await vidCheck(o.id, blob.size))) { remove('rec', o); await del('video', o.id).catch(() => {}); refreshUI(true); toast('⚠️ La vidéo n\'a pas pu être rangée correctement : les morceaux sont gardés, elle sera reconstruite au prochain lancement.'); return; }
   try { const p = JSON.parse(localStorage.getItem('vrecPending') || 'null'); if (!p || p.key === key) localStorage.removeItem('vrecPending'); } catch (e) {}
   for (const x of parts) await del('video', x.id);
@@ -6234,7 +6256,12 @@ function camHost(c) {
   const vtrack = () => { const st = c.stream(); return st && st.getVideoTracks ? st.getVideoTracks()[0] : null; };
   // Par le relais (réseau mobile) : débit plus bas et image un peu moins fine plutôt que des images figées.
   // 'maintain-framerate' : en cas de réseau faible, le navigateur baisse la netteté pour garder l'image fluide.
-  const tune = async (snd, relay) => { try { const p = snd.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; Object.assign(p.encodings[0], { maxBitrate: relay ? 600000 : 1100000, maxFramerate: relay ? 25 : 30, scaleResolutionDownBy: (() => { let h = 720; try { const st = snd.track.getSettings(); h = Math.min(st.width || 1280, st.height || 720); } catch (e) {} return Math.max(1, h / (relay ? 288 : 360)); })(), priority: 'high', networkPriority: 'high' }); p.degradationPreference = 'maintain-framerate'; await snd.setParameters(p); } catch (e) {} };
+  // Pendant une prise, la vidéo enregistrée passe avant l'image en direct : niveau 1 dès le départ, puis
+  // 2 et 3 si l'appareil peine. Hors prise : qualité normale (niveau 0).
+  let lvl = 0, lvlTop = 0;
+  const LV = [[1, 1, 30], [1, 0.75, 24], [1.35, 0.45, 15], [1.8, 0.25, 10]];
+  const setLvl = n => { if (n === lvl) return; lvl = n; lvlTop = Math.max(lvlTop, n); for (const pc of pcs.values()) for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') tune(snd, pc.__rel); };
+  const tune = async (snd, relay) => { try { const p = snd.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; Object.assign(p.encodings[0], { maxBitrate: Math.round((relay ? 600000 : 1100000) * LV[lvl][1]), maxFramerate: Math.min(relay ? 25 : 30, LV[lvl][2]), scaleResolutionDownBy: (() => { let h = 720; try { const st = snd.track.getSettings(); h = Math.min(st.width || 1280, st.height || 720); } catch (e) {} return Math.max(1, h / (relay ? 288 : 360) * LV[lvl][0]); })(), priority: 'high', networkPriority: 'high' }); p.degradationPreference = 'maintain-framerate'; await snd.setParameters(p); } catch (e) {} };
   const pcEnd = rid => { const pc = pcs.get(rid); if (pc) { try { pc.close(); } catch (e) {} pcs.delete(rid); } };
   async function pcStart(rid) {
     pcEnd(rid); const tr = vtrack(); if (!tr || !window.RTCPeerConnection) return;
@@ -6282,10 +6309,13 @@ function camHost(c) {
   stT = setInterval(state, 3000);
   // vumètre et état de la caméra par la liaison directe, 4 fois par seconde (gratuit, ne passe pas par le serveur)
   const inT = setInterval(() => { const open = [...pcs.values()].filter(pc => pc.__dc && pc.__dc.readyState === 'open'); if (!open.length || !c.info) return; const m = JSON.stringify({ t: 'i', i: c.info() }); for (const pc of open) try { pc.__dc.send(m); } catch (e) {} }, 250);
-  const rbT = setInterval(async () => { for (const pc of pcs.values()) { const { add, relay } = await relayBytes(pc, pc.__m); if (pc.__rel !== relay) { pc.__rel = relay; for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') tune(snd, relay); } if (add) { camUse.rb = (camUse.rb || 0) + add; camUseDirty = true; } } }, 2000);
+  let cpuN = 0;
+  const rbT = setInterval(async () => { for (const pc of pcs.values()) { const { add, relay } = await relayBytes(pc, pc.__m); if (pc.__rel !== relay) { pc.__rel = relay; for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') tune(snd, relay); } if (add) { camUse.rb = (camUse.rb || 0) + add; camUseDirty = true; }
+    // le navigateur signale lui-même qu'il manque de puissance pour encoder
+    if (lvl) try { (await pc.getStats()).forEach(r => { if (r.type === 'outbound-rtp' && r.kind === 'video') { if (r.qualityLimitationReason === 'cpu' && lvl) { if (++cpuN >= 2) { cpuN = 0; if (lvl < 3) setLvl(lvl + 1); } } else cpuN = 0; } }); } catch (e) {} } }, 2000);
   // badge sur l'image : indique que l'appareil est pilotable
   const bd = document.createElement('span'); bd.className = 'vrmb'; bd.textContent = '📡 Télécommande'; c.ov.querySelector('.vtop').append(bd);
-  return { state, next,
+  return { state, next, level: () => lvlTop, lighter() { if (lvl && lvl < 3) setLvl(lvl + 1); }, busy(on) { if (on) lvlTop = 0; cpuN = 0; setLvl(on ? 1 : 0); },
     retrack() { const tr = vtrack(); if (!tr) return; for (const pc of pcs.values()) for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') snd.replaceTrack(tr).then(() => tune(snd, pc.__rel)).catch(() => {}); },
     end() { gone = true; camUseSave(true); clearInterval(stT); clearInterval(rbT); clearInterval(inT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
 }
@@ -6672,6 +6702,7 @@ async function vtSheet(firstId, preIds) {
   draw();
 }
 async function vtRun(force) {
+  if (vrec) { clearTimeout(vtRun.t); vtRun.t = setTimeout(() => vtRun(force), 15000); return; } // on filme : l'envoi attendra
   if (vtBusy || !linked() || !sb || !navigator.onLine) return; vtBusy = true;
   let retry = false;
   try { await vtUpload(); } catch (e) { console.warn('envoi vidéo', e); vtBar(''); retry = true; }
@@ -6701,6 +6732,7 @@ async function vtSelf() {
         for (let i = 0; i < need.length; i += 20) {
           const batch = need.slice(i, i + 20), { urls } = await vtCall({ op: 'mine-get', tid: x.tid, keys: batch.map(p => '0-' + p) });
           for (const p of batch) {
+          while (vrec) await vtWait(1000); // on filme : le transfert attend
             let blob = null;
             for (let a = 0; a < 4 && !blob; a++) { try { const res = await fetch(urls['0-' + p]); if (res.ok) blob = await res.blob(); } catch (e) {} if (!blob) await vtWait(1500 * (a + 1)); }
             if (!blob) throw new Error('réseau');
@@ -6736,6 +6768,7 @@ async function vtSelf() {
       for (let i = 0; i < need.length; i += 20) {
         const batch = need.slice(i, i + 20), { urls } = await vtCall({ op: 'put', tid, keys: batch.map(p => '0-' + p) });
         for (const p of batch) {
+          while (vrec) await vtWait(1000); // on filme : le transfert attend
           const part = v.blob.slice(p * VT_PART, Math.min(size, (p + 1) * VT_PART));
           let ok = false;
           for (let a = 0; a < 4 && !ok; a++) { try { const res = await fetch(urls['0-' + p], { method: 'PUT', body: part }); ok = res.ok; } catch (e) {} if (!ok) await vtWait(1500 * (a + 1)); }
@@ -6803,6 +6836,7 @@ async function vtReceive(force) {
       for (let i = 0; i < need.length; i += 20) {
         const batch = need.slice(i, i + 20), { urls } = await vtCall({ op: 'get', from: t.from, tid: t.tid, keys: batch.map(p => it.n + '-' + p) });
         for (const p of batch) {
+          while (vrec) await vtWait(1000); // on filme : le transfert attend
           let blob = null;
           for (let a = 0; a < 4 && !blob; a++) { try { const r = await fetch(urls[it.n + '-' + p]); if (r.ok) blob = await r.blob(); } catch (e) {} if (!blob) await vtWait(1500 * (a + 1)); }
           if (!blob) throw new Error('réseau');
@@ -10431,6 +10465,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [207, 'Caméra télécommandée : moins d\'à-coups. Pendant une prise, la vidéo enregistrée passe avant l\'image en direct, qui s\'allège toute seule si l\'appareil peine. Le mode paysage suit le rythme de la caméra, et les transferts attendent la fin du tournage. La fluidité mesurée est écrite sur la fiche de la vidéo.'],
   [206, 'Vidéos : chaque vidéo d\'un set (ou d\'une note) a un numéro de prise. Avec « Tout filmer », toutes les caméras portent le même numéro, écrit aussi dans le nom des fichiers. Touche « Prises du set » pour les voir par prise, marquer les bonnes ⭐, ajouter une note et partager une feuille de montage. Chaque caméra peut avoir un nom (Face, Batterie…).'],
   [205, 'Notes : ajoute des photos, des images, des PDF ou d\'autres fichiers avec le bouton 📎. Ils s\'ouvrent en écran partagé avec ta note, comme en mode scène, ou en plein écran.'],
   [204, 'Envoi groupé d\'audios vers WhatsApp réparé : les audios partent seuls, sans texte joint. Au-delà de 10, l\'envoi se fait en plusieurs fois. Sur Android, la liste des noms s\'envoie ensuite, à part.'],
