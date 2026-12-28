@@ -1,4 +1,4 @@
-/* Sets & Notes v205 */
+/* Sets & Notes v206 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2370,3 +2370,27 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .stdtxt{margin:0;padding:6px 8px;color:#eee;font:15px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .stdmsg p{margin:0 0 12px}
 @media (max-width:480px){.tools{padding-left:2px;padding-right:2px}#editor .tools .ib{flex:1 1 0;width:auto;min-width:0}#editor .tools .mic{flex:0 0 44px;width:44px;height:44px}}
+
+/* Prises */
+.prn{font-style:normal;font-weight:700;color:var(--acc);font-size:.92em;margin-right:2px}
+.vrec .vprise{flex:none;padding:3px 9px;border-radius:9px;background:#fff;color:#111;font-size:14px;font-weight:700;white-space:nowrap}
+.vrec.on .vprise{background:#ff3b30;color:#fff}
+.camsh .camn{cursor:pointer}
+.prsh .prlist{display:flex;flex-direction:column;gap:12px;margin:8px 0}
+.prsh .prk{padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);text-align:left}
+.prsh .prh{display:flex;align-items:center;gap:8px}
+.prsh .prh b{flex:none;font-size:16px}
+.prsh .prh span{flex:1;min-width:0;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prsh .prstar{flex:none;width:44px;height:44px;min-height:0;margin:-6px -8px -6px 0;padding:0;border:0;background:none;color:var(--mute);font-size:24px;line-height:1}
+.prsh .prstar.on{color:#f5a800}
+.prsh .prc{display:flex;align-items:center;gap:10px;width:100%;height:auto;min-height:44px;margin:6px 0 0;padding:4px;border:0;border-radius:10px;background:var(--fill2);color:var(--ink);text-align:left;font-weight:400}
+.prsh .prc .vth{flex:none;width:64px;height:36px;border-radius:7px;overflow:hidden;background:#1c1c1e;display:flex;align-items:center;justify-content:center;font-size:16px}
+.prsh .prc img{width:100%;height:100%;object-fit:cover}
+.prsh .prc .vtx{flex:1;min-width:0;display:flex;flex-direction:column}
+.prsh .prc b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prsh .prc small{margin:0;color:var(--mute);font-size:12.5px;text-align:left}
+.prsh .prmemo{margin:8px 2px 0;font-size:14px;font-weight:400;text-align:left}
+.prsh .pra{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.prsh .pra button{flex:1 1 auto;width:auto;height:36px;min-height:0;margin:0;padding:0 12px;border:0;border-radius:18px;background:var(--fill2);color:var(--acc);font-size:14px;font-weight:600}
+.toast.tact{width:max-content;max-width:calc(100vw - 32px)}
+.camsh .camn,.prsh .prh b{overflow-wrap:anywhere}
