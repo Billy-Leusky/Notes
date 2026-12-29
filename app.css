@@ -1,4 +1,4 @@
-/* Sets & Notes v212 */
+/* Sets & Notes v213 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2539,18 +2539,11 @@ input:placeholder-shown{text-overflow:ellipsis}
 .tagbar button,.nfold button{height:36px;border-radius:18px;font-size:14px}
 .tagbar button em{font-style:normal;margin-left:6px;opacity:.8}
 .xsearch button{height:36px;border-radius:18px;font-size:14px}
-.grid{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
 .grid h4{margin:14px 2px 0;font-size:14px;font-weight:600;letter-spacing:0;text-transform:none}
-/* barre du bas : les onglets, et « + » au bout, sous le pouce, sans rien cacher de la liste */
+/* barre du bas : les onglets ; « + » flotte au-dessus, à droite */
 .tabs{padding:4px 8px calc(2px + env(safe-area-inset-bottom))}
 .tabs button{gap:1px;padding:5px 0 7px;min-height:52px;font-size:12px;font-weight:500}
 .tabs button.on::after{bottom:1px}
-.fab{right:calc(14px + env(safe-area-inset-right));bottom:calc(6px + env(safe-area-inset-bottom));width:48px;height:48px;z-index:3;box-shadow:0 3px 10px var(--gold-sh)}
-.fab svg{width:26px;height:26px;stroke-width:2.3}
-body.xmas .fab{box-shadow:0 3px 10px rgba(165,123,36,.35)}
-#list:not(.nofab) .tabs{padding-right:calc(74px + env(safe-area-inset-right))}
-#list.nofab .fab{display:none}
-.resume{bottom:calc(70px + env(safe-area-inset-bottom))}
 .vday .vh span{font-size:12px;letter-spacing:.04em}
 .vday{padding:8px 8px 8px 14px}
 .vday .vh button{width:36px;height:36px;margin:-2px 0 -4px}

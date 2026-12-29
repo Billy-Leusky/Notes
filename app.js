@@ -1,4 +1,4 @@
-// Sets & Notes v212
+// Sets & Notes v213
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -3852,7 +3852,6 @@ function renderTab() {
   $('#q').placeholder = { sets: 'Rechercher un set ou un chant', songs: 'Titre, auteur, paroles…', notes: 'Rechercher une note', members: 'Rechercher un membre' }[tab];
   $('#new').setAttribute('aria-label', { sets: 'Nouveau set', songs: 'Nouveau chant', notes: 'Nouvelle note', members: 'Inviter' }[tab]);
   $('#new').classList.toggle('hidden', tab === 'members' || (tab !== 'notes' && !canEdit(space || null)));
-  $('#list').classList.toggle('nofab', $('#new').classList.contains('hidden'));
   // boutons à côté de la recherche : trier et ⋯ pour les chants, filtrer pour les notes
   if (tab !== 'songs') for (const x of ['#l-sort', '#l-more']) $(x).classList.add('hidden');
   if (tab !== 'notes') $('#l-filt').classList.add('hidden');
@@ -10699,8 +10698,9 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [213, 'Accueil : le bouton + est revenu à sa place, au-dessus de la barre du bas, à droite.'],
   [212, 'L\'app est plus claire et plus facile à toucher : textes plus lisibles, boutons plus grands, menus « ⋯ » écrits en toutes lettres. Rien n\'a été retiré, mais quelques boutons ont changé de place :'],
-  [212, 'Accueil : le bouton + est dans la barre du bas. Trier, filtrer, sélectionner et importer sont à côté de la recherche.'],
+  [212, 'Accueil : trier, filtrer, sélectionner et importer sont à côté de la recherche.'],
   [212, 'Set : « Ordre » affiche les flèches pour déplacer les chants. Dans un chant du set, le précédent et le suivant sont en haut de l\'écran.'],
   [212, 'Notes, accords et mode scène : « Aa » ouvre la mise en forme, la taille du texte, le capo et la notation.'],
   [212, 'Mode scène : les paroles prennent toute la place. Sur téléphone, la courbe d\'intensité est en dessous.'],
