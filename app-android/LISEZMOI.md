@@ -7,7 +7,7 @@ rapide, partage depuis les autres apps, liaison MIDI Wi-Fi avec Logic Pro (iPad)
 ## Publier une version
 
 1. Monter le numéro dans `VERSION` (la page « App Android » propose alors la mise à jour).
-2. Pousser sur la branche. GitHub Actions (« App Android ») fabrique l'app, l'essaie sur huit téléphones simulés
+2. Pousser sur la branche. GitHub Actions (« App Android ») fabrique l'app, l'essaie sur dix téléphones simulés
    (Android 11 à 17), puis met `SetsNotes.apk` dans la release `app-android`.
 
 Les améliorations du site arrivent toutes seules dans l'app : une nouvelle version n'est utile que si ce dossier change.
@@ -32,5 +32,5 @@ publication s'arrête si elle ne correspond plus. La même empreinte est dans `.
 | `RtpMidi` | liaison MIDI Wi-Fi avec l'iPad |
 | `Galerie`, `Partage`, `Boite` | vidéos dans la galerie, fichiers reçus, enregistrements en attente |
 
-`test/echanges.py` et `test/medias.py` vérifient le cœur sans téléphone ; `test/emulateur.sh <API> <ouverture|micro|autour>`
+`test/echanges.py` et `test/medias.py` vérifient le cœur sans téléphone ; `test/emulateur.sh <API> <ouverture|micro|autour|son>`
 lance un téléphone simulé.
