@@ -1,4 +1,4 @@
-// Sets & Notes v221
+// Sets & Notes v222
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -6764,6 +6764,7 @@ async function apStop() {
   const r = await apAsk('/rec?do=stop', true, 180000); clearTimeout(slow);
   if (!r) toast('L\'app du téléphone ne répond plus. Ce qui est enregistré est gardé : il arrivera ici quand tu la rouvriras.');
   else if (r.why === 'vide') toast('Rien n\'a été enregistré.');
+  else if (r.why === 'tard') toast('Téléphone plein : le son est gardé, il se rangera ici quand tu auras libéré de la place.');
   await apBox(); apOff = '';
 }
 // Niveau du micro : une valeur toutes les 66 ms, 0 à 100 ; 127 = ça sature
@@ -6944,8 +6945,8 @@ const findSet = (title, done) => findSheet(title, 'Chercher un set…', f => { c
 const AP_DL = 'https://github.com/Billy-Leusky/Notes/releases/download/app-android/SetsNotes.apk';
 // Dernière version publiée (nom de la publication : « Sets & Notes 1.4 »), au plus une question par heure
 async function apLast() {
-  const o = apJson('apLast', null); if (o && Date.now() - o.at < 3600000) return o.v;
-  try { const r = await fetch('https://api.github.com/repos/Billy-Leusky/Notes/releases/tags/app-android', { cache: 'no-store' }), v = r.ok ? ((await r.json()).name || '').replace(/^\D+/, '') : r.status === 404 ? '' : null; if (v !== null) setPref('apLast', JSON.stringify({ at: Date.now(), v })); return v; } catch (e) { return o ? o.v : null; }
+  const o = apJson('apLast', null); if (o && o.v && Date.now() - o.at < 3600000) return o.v;
+  try { const r = await fetch('https://api.github.com/repos/Billy-Leusky/Notes/releases/tags/app-android', { cache: 'no-store' }), v = r.ok ? ((await r.json()).name || '').replace(/^\D+/, '') : r.status === 404 ? '' : null; if (v) setPref('apLast', JSON.stringify({ at: Date.now(), v })); return v; } catch (e) { return o ? o.v : null; }
 }
 const verCmp = (a, b) => { const x = String(a).split('.'), y = String(b).split('.'); for (let i = 0; i < 4; i++) { const d = (+x[i] || 0) - (+y[i] || 0); if (d) return d; } return 0; };
 function apSheet() {
@@ -11185,6 +11186,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [222, 'Android : une seule app « Sets & Notes », avec l\'enregistrement écran éteint, deux appuis sur le bouton d\'alimentation pour enregistrer, tes vidéos dans la galerie, des widgets et le partage depuis les autres apps. Réglages › App Android.'],
   [219, 'En haut de l\'écran du téléphone, la barre prend la bonne couleur dès que tu passes du clair au sombre.'],
   [218, 'Un enregistrement sauvage continue maintenant quand tu changes de page dans l\'app.'],
   [217, 'Logic Pro : l\'option « Nouvelle piste à chaque prise » est retirée. Le départ et l\'arrêt avec tes vidéos ne changent pas.'],
