@@ -20,6 +20,11 @@ def wait(f,t=10,p=.4):
         except Exception: v=None
         if v or time.time()>end: return v
         time.sleep(p)
+def bords():
+    """Couleurs tout en haut et tout en bas de l'écran."""
+    from PIL import Image
+    try: i=Image.open(io.BytesIO(adb('exec-out','screencap','-p',raw=True))).convert('RGB'); return i.getpixel((i.width//4,12)),i.getpixel((10,i.height-12))
+    except Exception as e: return str(e)
 def shot(name,w=330):
     from PIL import Image
     b=adb('exec-out','screencap','-p',raw=True)

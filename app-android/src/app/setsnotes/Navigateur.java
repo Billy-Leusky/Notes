@@ -4,8 +4,10 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.*;
 import android.content.pm.*;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.*;
+import android.util.SparseArray;
 import java.util.*;
 
 /**
@@ -41,11 +43,17 @@ final class Navigateur implements ServiceConnection {
   private void go(boolean session) {
     if (gone) return; gone = true; h.removeCallbacksAndMessages(null); int c = a.getColor(R.color.fond); Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
     if (pkg != null) {
-      i.setPackage(pkg); Bundle x = new Bundle(); x.putBinder(X + "SESSION", session ? CB : null); if (session) x.putParcelable(X + "SESSION_ID", id()); i.putExtras(x);
+      i.setPackage(pkg); Bundle x = new Bundle(); x.putBinder(X + "SESSION", session ? CB : null); if (session) x.putParcelable(X + "SESSION_ID", id()); SparseArray<Bundle> tints = new SparseArray<>(); tints.put(1, tint(false)); tints.put(2, tint(true)); x.putSparseParcelableArray(Y + "COLOR_SCHEME_PARAMS", tints); i.putExtras(x);
       if (session) i.putExtra(X + "LAUNCH_AS_TRUSTED_WEB_ACTIVITY", true); i.putExtra(X + "TOOLBAR_COLOR", c).putExtra(Y + "NAVIGATION_BAR_COLOR", c).putExtra(Y + "COLOR_SCHEME", 0).putExtra(Y + "SHARE_STATE", 2).putExtra(X + "ENABLE_URLBAR_HIDING", true);
     }
     try { a.startActivity(i); } catch (RuntimeException e) { try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (RuntimeException f) { Reg.log(a, "aucun navigateur : " + f); android.widget.Toast.makeText(a, "Installe ou active Chrome pour ouvrir Sets & Notes.", android.widget.Toast.LENGTH_LONG).show(); } }
     done.run();
+  }
+
+  /** Couleur des barres du téléphone en clair (1) et en sombre (2) : le navigateur choisit, et change si le téléphone change. */
+  private Bundle tint(boolean dark) {
+    Configuration f = new Configuration(a.getResources().getConfiguration()); f.uiMode = f.uiMode & ~Configuration.UI_MODE_NIGHT_MASK | (dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+    int c = a.createConfigurationContext(f).getColor(R.color.fond); Bundle b = new Bundle(); b.putInt(X + "TOOLBAR_COLOR", c); b.putInt(Y + "NAVIGATION_BAR_COLOR", c); return b;
   }
 
   /** Navigateurs capables d'ouvrir le site en plein écran. */

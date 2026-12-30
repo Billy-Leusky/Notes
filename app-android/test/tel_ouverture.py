@@ -12,7 +12,15 @@ ok('app active derrière',wait(lambda: etat().get('ok'),10),etat()); token(); e=
 note('volet',re.findall(r'foregroundServiceType=\S+|types=\S+',sh('dumpsys activity services '+APP))[:4])
 tap('^Ouvrir Sets & Notes$'); time.sleep(1); p=wait(lambda: [x for x in pages() if '/Notes/' in x['url']],40); ok('Sets & Notes ouvert dans le navigateur',p,[x['url'][:90] for x in pages()]); time.sleep(6); shot('web'); note('accès de la page à l’app :',relier(True)); ok('la page est reliée à l’app',wait(lambda: js("(async()=>!!(await (await fetch('http://127.0.0.1:47816/etat?k='+localStorage.apKey)).json()).rec)()"),15)); shot('web-reliee')
 x=wait(lambda: find('^Passer$'),8); ok('puis la visite de bienvenue, seule à l’écran',x and js("document.querySelectorAll('.sheet').length")==1,texts()[-12:]); x and sh('input tap %d %d'%x.mid()); time.sleep(1.5); ok('plus rien par-dessus l’accueil',js("document.querySelectorAll('.sheet').length")==0); shot('web-accueil')
-n=ui(); ids={x.id for x in n if x.id}; ok('plein écran, sans barre d’adresse',not any(re.search('toolbar|url_bar|close_button|title_bar',i) for i in ids),[i for i in ids if 'chrome' in i][:12]); note('devant',top())
+# un set, le mode scène en plein écran, et la touche Retour qui revient d'un écran à la fois
+VUE="[...document.querySelectorAll('section.view:not(.hidden)')].pop().id"
+tap("^Créer un set d.exemple$",10,pkg='com.android.chrome'); time.sleep(5); x=find("^Set d.exemple$",pkg='com.android.chrome'); ok('set d’exemple dans la liste',x,texts()[:20]); x and sh('input tap %d %d'%x.mid()); time.sleep(1.5)
+ok('set ouvert',js(VUE)=='set',js(VUE)); shot('web-set'); tap('^Mode scène$',8,pkg='com.android.chrome'); time.sleep(3); ok('mode scène en plein écran',js(VUE)=='stage' and js('!!document.fullscreenElement'),(js(VUE),js('!!document.fullscreenElement'))); shot('web-scene')
+sh('input keyevent BACK'); time.sleep(1.5); a=js(VUE); sh('input keyevent BACK'); time.sleep(1.5); b=js(VUE); note('Retour, Retour :',a,b,top())
+if b=='stage': sh('input keyevent BACK'); time.sleep(1.5); b=js(VUE)
+if b=='set': sh('input keyevent BACK'); time.sleep(1.5); b=js(VUE)
+ok('Retour : un écran à la fois, sans quitter l’app',a in ('stage','set') and b=='list' and 'chrome' in top(),(a,b,top()))
+n=ui(); ids={x.id for x in n if x.id}; ok('plein écran, sans barre d’adresse',not any(re.search('toolbar$|url_bar|close_button|title_bar',i) for i in ids),[i for i in ids if 'chrome' in i][:12]); note('devant',top())
 act=sh('dumpsys activity activities'); ok('dans la même fenêtre que l’app',re.search(r'Task\{[^\n]*A=\d+:'+APP.replace('.',r'\.')+r'[^\n]*\n(?:.*\n){0,40}?.*com\.android\.chrome',act))
 note('adresse',js('location.href'),'référent',js('document.referrer'),'plein écran',js("matchMedia('(display-mode: standalone)').matches"))
 js('window.__ici=1'); go(data='setsnotes://ouvrir/note'); time.sleep(3); u=js('location.href'); ok('raccourci : la page ouverte réagit, sans se recharger',js('window.__ici')==1,u); ok('une seule page ouverte',len([x for x in pages() if '/Notes/' in x['url']])==1,[x['url'][:80] for x in pages()]); note('devant',top())
@@ -20,7 +28,7 @@ home(); go(data='setsnotes://ouvrir/set%3Aabc'); time.sleep(3); ok('depuis l’a
 home(); go(); time.sleep(2); ok('icône : retrouve la page telle quelle',js('window.__ici')==1 and 'chrome' in top(),top())
 sh('input keyevent BACK'); time.sleep(2); note('après Retour',top()); shot('retour')
 go(); time.sleep(4); ok('rouvre après fermeture','chrome' in top(),top())
-go('Reglages'); time.sleep(2); shot('reglages'); t=texts(); ok('réglages complets',any('Autorisations' in x for x in t),t[:8]); [swipe() for _ in range(2)]; shot('reglages-2'); [swipe() for _ in range(3)]; shot('reglages-3'); sh('cmd uimode night yes'); time.sleep(2); shot('reglages-sombre'); go(); time.sleep(3); shot('web-sombre'); sh('cmd uimode night no')
+go('Reglages'); time.sleep(2); shot('reglages'); t=texts(); ok('réglages complets',any('Autorisations' in x for x in t),t[:8]); [swipe() for _ in range(2)]; shot('reglages-2'); [swipe() for _ in range(3)]; shot('reglages-3'); sh('cmd uimode night yes'); time.sleep(2); shot('reglages-sombre'); go(); time.sleep(3); shot('web-sombre'); note('en sombre, haut et bas de l’écran :',bords()); sh('cmd uimode night no')
 # fermeture depuis les apps récentes
 home(); tid=re.search(r'Task\{\w+ #(\d+)[^\n]*A=\d+:%s[ }]'%APP.replace('.',r'\.'),sh('dumpsys activity recents')); note('tâche',tid and tid[0]); 
 if tid: sh('am stack remove '+tid[1]); time.sleep(2.5); ok('app fermée : tout s’arrête','Moteur' not in sh('dumpsys activity services '+APP),sh('dumpsys activity services '+APP)[:300])
