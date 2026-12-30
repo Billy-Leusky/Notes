@@ -1,11 +1,11 @@
 #!/bin/bash
 # Démarre un téléphone Android simulé (avec un son dans le micro) puis lance un essai : emulateur.sh <API> <essai>
-set -uo pipefail
+set -u
 API=$1; ESSAI=$2; cd "$(dirname "$0")"; SM=$ANDROID_HOME/cmdline-tools/latest/bin; export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
 (sudo apt-get install -y -q ffmpeg pulseaudio pulseaudio-utils > /tmp/apt.log 2>&1 || (sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ffmpeg pulseaudio pulseaudio-utils > /tmp/apt.log 2>&1); pip install -q --break-system-packages pillow websocket-client 2>&1 | tail -1) & P=$!
 $SM/sdkmanager --list 2>/dev/null | grep -oE 'system-images;android-3[4-9][^ ]*x86_64' | sort -u | tr '\n' ' '; echo
-IMG="system-images;android-$API;google_apis;x86_64"; yes | $SM/sdkmanager --install "$IMG" emulator platform-tools > /tmp/sdk.log 2>&1 || { tail -5 /tmp/sdk.log; exit 1; }
+IMG="system-images;android-$API;google_apis;x86_64"; yes 2>/dev/null | $SM/sdkmanager --install "$IMG" emulator platform-tools > /tmp/sdk.log 2>&1 || { tail -5 /tmp/sdk.log; exit 1; }
 wait $P
 pulseaudio --start --exit-idle-time=-1 2>/dev/null; pactl load-module module-null-sink sink_name=faux > /dev/null; pactl set-default-sink faux; pactl set-default-source faux.monitor
 ffmpeg -nostdin -loglevel error -re -f lavfi -i "sine=440:r=48000,volume=0.5" -t 3000 -f pulse -device faux essai > /dev/null 2>&1 &
