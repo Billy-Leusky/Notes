@@ -1,4 +1,4 @@
-// Sets & Notes v222
+// Sets & Notes v223
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -3275,6 +3275,7 @@ function setV(sel, v) {
   } else e.value = v;
 }
 const parseDur = v => { const m = String(v || '').trim().match(/^(\d{1,3})(?:\s*[:h'.,]\s*(\d{1,2}))?$/); return m ? (+m[1]) * 60 + (+(m[2] || 0)) : 0; };
+const localISO = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const dParse = iso => /^\d{4}-\d\d-\d\d$/.test(iso || '') ? new Date(iso + 'T12:00:00') : null;
 const dShort = iso => { const d = dParse(iso); return d ? d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : ''; };
@@ -6713,14 +6714,14 @@ async function apLoop() {
     await new Promise(z => setTimeout(z, Math.min(15000, 1500 * 2 ** miss++)));
   }
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { apRun++; apSets(); if (meter && meter.stop) meter.stop.abort(); } else apLoop(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { apRun++; apSets(); if (Date.now() - apSavAt > 60000) apSav(true); if (meter && meter.stop) meter.stop.abort(); } else apLoop(); });
 function apSync(r) {
   ap = r; const n = r.rec;
   if (n.on && n.id !== apOff) { if (rec && rec.tel && rec.id === n.id) apClock(n); else if (!rec && !recStarting) apShow(n); }
   else if (!n.on && rec && rec.tel) apBye(); // arrêté depuis le téléphone (deux appuis, notification, widget)
   if (r.boite) apBox();
   if (r.ipad && r.ipad.length && !lgMine()) { setPref('lgLocal', '1'); lgRelay(); } // ce téléphone est celui qui parle à Logic
-  apGalRun(); apSets();
+  apGalRun(); apSets(); apScene(); apSav();
 }
 // Réveil de l'app, si le téléphone l'a arrêtée (il faut qu'un bouton vienne d'être touché)
 async function apWake() {
@@ -6854,10 +6855,69 @@ const apNext = () => { const today = todayISO(), k = s => s.date + (s.time || '9
 let apSent = '', apGen = -1;
 function apSets() {
   if (!ap || apGen === dataGen + notation || !sets.size && (user ? !pulledAt : performance.now() < 8000)) return; apGen = dataGen + notation; // rien ici : on attend la synchro, ou de savoir s'il y a un compte
-  const j = JSON.stringify({ v: 1, sets: apNext().slice(0, 12).map(s => ({ id: s.id, d: s.date, h: s.time || '', n: clean(s.name || '') || 'Set sans nom', p: clean(s.place || ''), c: itemsOf(s.id).slice(0, 40).map(it => ({ t: itemTitle(it), k: itemKey(it) ? keyLabel(itemKey(it)) : '' })) })) });
-  if (j === apSent) return; apSent = j; apAsk('/sets', true, 5000, new Blob([j], { type: 'text/plain' })).then(r => { if (!r || !r.ok) apSent = ''; });
+  const j = JSON.stringify({ v: 1, sets: apNext().slice(0, 12).map(s => ({ id: s.id, d: s.date, h: s.time || '', n: clean(s.name || '') || 'Set sans nom', p: clean(s.place || ''), c: itemsOf(s.id).slice(0, 40).map(it => ({ t: itemTitle(it), k: itemKey(it) ? keyLabel(itemKey(it)) : '', a: (apRecOf(it) || {}).id || '', y: itemYt(it) || '' })) })) });
+  if (j === apSent) return; apSent = j; apAsk('/sets', true, 5000, new Blob([j], { type: 'text/plain' })).then(r => { if (!r || !r.ok) apSent = ''; else { apNoSon = r.manque || []; apSonGen = -1; apSons(); } });
 }
-setInterval(() => { if (ap && !document.hidden) apSets(); }, 4000);
+setInterval(() => { if (ap && !document.hidden) { apSets(); apSons(); apScene(); apSav(); } }, 4000);
+// ---------- Widget « À travailler » : l'app garde les sons des deux prochains sets et les joue elle-même ----------
+// Même choix que « Écouter le set » : l'officiel, sinon la dernière répétition, sinon celui de la fiche
+const apRecOf = it => { if (it.listen === 'yt') return null; const off = officialOf(it.songId), rep = listenRecOf(it); return (it.listen === 'rep' ? rep || off : off || rep) || (it.songId ? fullRecs(it.songId).slice(-1)[0] : null) || null; };
+let apNoSon = [], apSonGen = -1, apSonP = null;
+function apSons() {
+  if (apSonP || !ap || !apNoSon.length || apSonGen === audGen + (navigator.onLine ? .5 : 0)) return;
+  apSonP = (async () => {
+    for (const id of apNoSon.slice()) {
+      let a = await getAudio(id), out = false;
+      if (!(a && a.blob) && user && navigator.onLine) { out = evicted().has(id); try { if (await fetchAudioFile(id, (recDocs.get(id) || {}).owner || user.id)) a = await getAudio(id); } catch (e) {} }
+      if (!a || !a.blob) continue; // pas encore ici : au prochain son reçu
+      const r = await apAsk('/son?id=' + id, true, 120000, new Blob([a.blob], { type: 'text/plain' }));
+      if (out) { await delAudio(id); const ev = evicted(); ev.add(id); setEvicted(ev); } // la place avait été libérée exprès : elle le reste
+      if (!r || r.why === 'place') break; apNoSon = apNoSon.filter(x => x !== id);
+    }
+  })().catch(e => console.warn('sons du widget', e)).finally(() => { apSonP = null; apSonGen = audGen + (navigator.onLine ? .5 : 0); });
+}
+// ---------- Mode culte : « Ne pas déranger » tant que le mode scène est ouvert ----------
+let apScP = null;
+function apScene() {
+  if (!ap || !ap.calme || apScP) return; const t = topNav(), want = !!t && t.v === 'stage' && pref('apCalme', '1') === '1';
+  if (want && !ap.calme.acces) { // proposé deux fois au plus, puis seulement dans Réglages › App Android
+    const n = +pref('apCalmeAsk', '0'); if (n < 2 && !apScene.said) { apScene.said = 1; setPref('apCalmeAsk', String(n + 1)); actionToast('Couper appels et notifications en mode scène\u00a0?', 'Autoriser', () => { location.href = apLink('reglages'); }, 9000); } return;
+  }
+  if (want === ap.calme.on) return;
+  apScP = apAsk('/scene?on=' + (want ? 1 : 0), true, 5000).then(r => { if (r && r.calme && ap) { ap.calme = r.calme; if (want && r.calme.on) toast('Ne pas déranger : activé jusqu\'à la sortie du mode scène'); } }).finally(() => { apScP = null; });
+}
+addEventListener('pagehide', () => { if (ap && ap.calme && ap.calme.on) { ap.calme.on = false; try { fetch(LG_URL + apK('/scene?on=0'), { method: 'POST', keepalive: true }).catch(() => {}); } catch (e) {} } }); // app quittée depuis le mode scène
+// ---------- Copie de sécurité dans le téléphone : Documents › Sets & Notes ----------
+// Les données à l'ouverture puis au plus toutes les 10 min si elles ont changé ; les sons un par un, une seule fois chacun.
+const apSavOn = () => !!(ap && ap.sauve !== undefined) && pref('apSauve', '1') === '1';
+let apSavSig = '', apSavAt = 0, apSavP = null, apSavHas = null, apSavGen = '', apSavFull = false; const apSavNo = new Set();
+function apSav(now) {
+  if (apSavP) return apSavP; if (!apSavOn() || user && !pulledAt && performance.now() < 60000 || !now && (performance.now() < 15000 || rec || vrec)) return Promise.resolve(false);
+  const s = dataGen + '.' + noteGen, a = audGen + '.' + s, d = s !== apSavSig && (now || Date.now() - apSavAt > 600000); if (!d && a === apSavGen && now !== 'tout') return Promise.resolve(true);
+  return apSavP = apSav0(d || now === 'tout', s, a, now === 'tout').catch(e => { console.warn('sauvegarde', e); return false; }).finally(() => { apSavP = null; });
+}
+async function apSav0(d, s, a, all0) {
+  if (d) {
+    const data = await backupData(); if (!data.songs.length && !data.sets.length && !data.notes.length) return false; // rien ici (déconnecté, app vidée) : surtout ne pas remplacer une bonne copie
+    apSavAt = Date.now(); const r = await apAsk('/sauve', true, 60000, new Blob([JSON.stringify(data)], { type: 'text/plain' })); if (!r || !r.ok) { apSavFull = !!r && r.why === 'place'; return false; }
+    apSavSig = s; apSavFull = false; if (ap) ap.sauve = r.at;
+  }
+  if (all0) { apSavNo.clear(); apSavHas = null; } else if (a === apSavGen || document.hidden) return true;
+  if (!apSavHas) { const l = await apAsk('/sauve', false, 8000); if (!l || !l.ok) return false; apSavHas = new Set(l.l); }
+  let bad = 0; const todo = (await tx('audio', 'readonly', st => st.getAllKeys())).filter(id => !apSavHas.has(id) && !apSavNo.has(id));
+  if (todo.length) {
+    const inNote = new Map(); for (const n of await all('notes')) if (!n.deleted && n.html) for (const m of n.html.matchAll(/<[^>]*\bdata-id="([^"]+)"[^>]*>/g)) inNote.set(m[1], { t: (/data-title="([^"]*)"/.exec(m[0]) || [])[1] || '', n });
+    for (const id of todo) {
+      while (rec || vrec) await vtWait(2000); // on enregistre ou on filme : la copie attend
+      if (!ap || !apSavOn()) return false; const r = recDocs.get(id), w = inNote.get(id); if (!r && !w) { apSavNo.add(id); continue; }
+      const x = await getAudio(id); if (!x || !x.blob || !x.blob.size) { apSavNo.add(id); continue; }
+      const it = r && items.get(r.parentId), of = clean(r ? it ? itemTitle(it) : (songs.get(r.parentId) || {}).title || '' : w.n.title || ''), ti = document.createElement('i'); ti.innerHTML = r ? '' : w.t; const t = clean(r ? r.title || '' : ti.textContent), at = (r && r.at) || (w && (w.n.created || w.n.edited)) || 0;
+      const nom = [of, t && t !== of ? t : '', at ? localISO(at) : ''].filter(Boolean).join(' – '), z = await apAsk('/sauve?id=' + id + '&nom=' + encodeURIComponent(nom.slice(0, 100)) + '&type=' + encodeURIComponent(x.blob.type || ''), true, 300000, new Blob([x.blob], { type: 'text/plain' }));
+      if (!z) return false; if (z.why === 'place') { apSavFull = true; return false; } if (z.ok) apSavHas.add(id); else { bad++; apSavNo.add(id); }
+    }
+  }
+  apSavGen = a; return !bad;
+}
 // ---------- Endroit demandé par un widget, un raccourci ou une notification de l'app ----------
 async function apGo(o) {
   if (/^(partage|sauvages)$/.test(o) && !ap && await apPerm() === 'prompt') { if (o === 'sauvages') inboxSheet(); return; } // pas encore relié : « Relier l'app » d'abord, le partage est proposé juste après
@@ -6953,21 +7013,32 @@ function apSheet() {
   const has = !!apKey(), sh = sheet(`<p>App Android</p><div class="mlno apst"><b>Recherche…</b><small></small></div><div class="apupd hidden"><b>Une mise à jour de l'app est prête</b><small>Ouvre le fichier téléchargé : tes données ne bougent pas.</small><button type="button" class="ok" data-href="${AP_DL}">Télécharger</button></div>`
     + (has ? `<label class="rhauto"><input type="checkbox" class="aprec"${pref('apRec', '1') === '1' ? ' checked' : ''}> <span>Enregistrer avec le téléphone<small>Continue écran éteint ou dans une autre app</small></span></label>
       <label class="rhauto"><input type="checkbox" class="apgal"${pref('apGal', '1') === '1' ? ' checked' : ''}> <span>Copier mes vidéos dans la galerie<small>Album « Sets & Notes », dès qu'elles sont filmées ou reçues</small></span></label>
+      <label class="rhauto ap12 hidden"><input type="checkbox" class="apcalme"${pref('apCalme', '1') === '1' ? ' checked' : ''}> <span>Ne pas déranger en mode scène<small class="apcalmes">Appels et notifications silencieux, jusqu'à la sortie</small></span></label>
+      <label class="rhauto ap12 hidden"><input type="checkbox" class="apsauve"${pref('apSauve', '1') === '1' ? ' checked' : ''}> <span>Copie de sécurité dans le téléphone<small class="apsauves"></small></span></label>
+      <button type="button" class="alt apsavb ap12 hidden">Sauvegarder maintenant</button>
       <button type="button" class="alt apold hidden"></button><button type="button" class="alt apset" data-href="${apLink('reglages')}">Réglages de l'app</button><small class="rqh">Deux appuis sur le bouton d'alimentation, widgets, micro, autorisations.</small>`
-      : `<ul class="aplist"><li>🎙 Enregistrer <b>écran éteint</b>, ou en utilisant une autre app.</li><li>⚡ <b>Deux appuis sur le bouton d'alimentation</b> pour lancer un enregistrement.</li><li>🎬 Tes vidéos copiées dans la <b>galerie</b>.</li><li>📱 <b>Widgets</b> : prochain set, enregistrer, raccourcis.</li><li>↗️ « Partager » vers Sets & Notes depuis WhatsApp, YouTube, tes fichiers…</li><li>🎹 Logic Pro sur iPad, relié dès l'ouverture.</li></ul>
+      : `<ul class="aplist"><li>🎙 Enregistrer <b>écran éteint</b>, ou en utilisant une autre app.</li><li>⚡ <b>Deux appuis sur le bouton d'alimentation</b> pour lancer un enregistrement.</li><li>🎬 Tes vidéos copiées dans la <b>galerie</b>.</li><li>🤫 <b>Ne pas déranger</b> pendant le mode scène.</li><li>💾 Une <b>copie de tes données</b> et de tes enregistrements dans un dossier du téléphone.</li><li>📱 <b>Widgets</b> : prochain set, chants à travailler, enregistrer, raccourcis.</li><li>↗️ « Partager » vers Sets & Notes depuis WhatsApp, YouTube, tes fichiers…</li><li>🎹 Logic Pro sur iPad, relié dès l'ouverture.</li></ul>
       <button type="button" class="ok apdl hidden" data-href="${AP_DL}">Télécharger l'app</button><small class="rqh apwait">Même compte, mêmes notes, mêmes sets : rien n'est à refaire. Ouvre le fichier téléchargé et accepte l'installation (Android prévient parce qu'elle ne vient pas du Play Store).</small>`)
     + '<button class="cancel">Fermer</button>');
   sh.addEventListener('click', e => { const b = e.target.closest('[data-href]'); if (b) location.href = b.dataset.href; });
   sh.classList.add('apsheet'); const box = sh.querySelector('.apst'), say = (ok, t, s) => { box.className = (ok ? 'mlok' : 'mlno') + ' apst'; html(box, `<b>${t}</b><small>${s}</small>`); };
-  const draw = async () => {
+  const extra = () => {
+    const n = !!(ap && ap.calme); sh.querySelectorAll('.ap12').forEach(e => e.classList.toggle('hidden', !n)); if (!n) return;
+    html(sh.querySelector('.apcalmes'), ap.calme.acces ? 'Appels et notifications silencieux, jusqu\'à la sortie' : '<b>À autoriser</b> : Réglages de l\'app › Mode culte');
+    const s = sh.querySelector('.apsauve').checked; sh.querySelector('.apsavb').classList.toggle('hidden', !s); sh.querySelector('.apsauves').textContent = 'Documents › Sets & Notes' + (!s ? '' : apSavFull ? ' · téléphone presque plein : libère de la place' : ap.sauve ? ' · dernière : ' + (localISO(ap.sauve) === todayISO() ? 'aujourd\'hui' : dShort(localISO(ap.sauve))) + ' à ' + new Date(ap.sauve).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', 'h') : '');
+  };
+  const draw = async () => { extra();
     if (ap) say(true, '✓ App reliée', 'Version ' + esc(ap.ver || '?') + (ap.perm === false ? ' · <b>micro pas encore autorisé</b> : ouvre les réglages de l\'app.' : ap.batterie === false ? ' · autorise la batterie dans les réglages de l\'app, pour les longs enregistrements.' : ' · prête.'));
     else if (has) say(false, 'L\'app ne répond pas', AP_IN ? await lgDenied() ? 'Le navigateur bloque l\'accès : dans Chrome, ouvre ce site › Autorisations, et autorise les applis de l\'appareil.' : `<a href="${apLink('reveil')}">Réveiller l'app</a>` : 'Ouvre l\'app « Sets & Notes » sur ce téléphone.');
     else say(false, 'Pas installée sur ce téléphone', 'Ici, tu es dans le navigateur.');
   };
   const old = async () => { const b = sh.querySelector('.apold'); if (!b) return; const l = ap ? (await all('video')).filter(v => v.blob && !v.part && !apInGal(v.id)) : []; b.classList.toggle('hidden', !l.length); b.textContent = l.length > 1 ? 'Copier aussi les ' + l.length + ' vidéos déjà là' : 'Copier aussi la vidéo déjà là'; b.onclick = async () => { b.disabled = true; await apGalNow(l.map(v => v.id)); b.disabled = false; old(); }; };
   draw(); old(); apLast().then(v => { if (!sh.isConnected) return; if (has) { if (v && ap && ap.ver && verCmp(v, ap.ver) > 0) sh.querySelector('.apupd').classList.remove('hidden'); } else if (v) sh.querySelector('.apdl').classList.remove('hidden'); else sh.querySelector('.apwait').textContent = v === '' ? 'L\'app arrive bientôt ici.' : 'Pas de connexion : reviens avec Internet pour la télécharger.'; });
-  if (has) { sh.querySelector('.aprec').onchange = e => { setPref('apRec', e.target.checked ? '1' : '0'); haptic(); }; sh.querySelector('.apgal').onchange = e => { setPref('apGal', e.target.checked ? '1' : '0'); haptic(); }; }
-  let was = !!ap; const t = setInterval(() => { if (!sh.isConnected) { clearInterval(t); return; } if (!!ap !== was) { was = !!ap; draw(); old(); } }, 700);
+  if (has) { sh.querySelector('.aprec').onchange = e => { setPref('apRec', e.target.checked ? '1' : '0'); haptic(); }; sh.querySelector('.apgal').onchange = e => { setPref('apGal', e.target.checked ? '1' : '0'); haptic(); };
+    sh.querySelector('.apcalme').onchange = e => { setPref('apCalme', e.target.checked ? '1' : '0'); haptic(); apScene(); if (e.target.checked && ap && ap.calme && !ap.calme.acces) location.href = apLink('reglages'); };
+    sh.querySelector('.apsauve').onchange = e => { setPref('apSauve', e.target.checked ? '1' : '0'); haptic(); extra(); apSav(); };
+    sh.querySelector('.apsavb').onclick = async e => { const b = e.currentTarget; b.disabled = true; b.textContent = 'Copie en cours…'; if (apSavP) await apSavP; const ok = await apSav('tout'); if (!sh.isConnected) return; b.disabled = false; b.textContent = 'Sauvegarder maintenant'; extra(); toast(ok ? 'Copie faite : ' + (apSavHas ? apSavHas.size : 0) + ' enregistrement' + (apSavHas && apSavHas.size > 1 ? 's' : '') + ' et toutes tes données' : apSavFull ? 'Téléphone presque plein : libère de la place, puis réessaie.' : 'La copie n\'a pas marché : réessaie.'); }; }
+  let was = !!ap; const t = setInterval(() => { if (!sh.isConnected) { clearInterval(t); return; } if (!!ap !== was) { was = !!ap; draw(); old(); } else extra(); }, 700);
   if (has && !ap) apLoop();
 }
 // Côté télécommande
@@ -7605,7 +7676,7 @@ function openStage(set, i = 0) {
   stageLead = false; stageFollow = true; leaderSeen = null;
   go('stage', { id: set.id, i });
   stageJoin(set);
-  keepAwake(true);
+  keepAwake(true); apScene();
   stagePart = null;
   if (pref('midiOn', '') === '1') midiInit().then(() => { midiSendSong(set.id, i); drawMidiTransport(); }).catch(() => {});
   try { const d = document.documentElement; if (d.requestFullscreen && !document.fullscreenElement) d.requestFullscreen().catch(() => {}); } catch (e) {}
@@ -7613,7 +7684,7 @@ function openStage(set, i = 0) {
 function closeStage() {
   stageArmed = false; stageScroll(false);
   if (M.src === 'stage') metroStop();
-  keepAwake(false); stageLeave();
+  keepAwake(false); stageLeave(); setTimeout(apScene, 0);
   if (stDocV) stDocV.clear();
   try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {}
 }
@@ -11066,7 +11137,7 @@ async function audioUsage() {
 }
 const moFmt = b => (b / 1048576).toFixed(1).replace('.', ',') + ' Mo';
 async function dataSheet() {
-  const sh = sheet(`<p>Données et sauvegarde</p><small>Sauvegarde</small><button class="alt dexp">Télécharger une sauvegarde (chants, sets, notes)</button><button class="alt dimp">Restaurer depuis une sauvegarde…</button><input type="file" class="dfile" accept=".json,application/json" hidden><small class="rqh">La sauvegarde est un fichier que tu gardes où tu veux (Fichiers, Drive…). Elle contient le texte, les structures, les accords et la liste des enregistrements, mais pas le son lui-même (il reste dans le cloud).</small>
+  const sh = sheet(`<p>Données et sauvegarde</p><small>Sauvegarde</small><button class="alt dexp">Télécharger une sauvegarde (chants, sets, notes)</button><button class="alt dimp">Restaurer depuis une sauvegarde…</button><input type="file" class="dfile" accept=".json,application/json" hidden><small class="rqh">La sauvegarde est un fichier que tu gardes où tu veux (Fichiers, Drive…). Elle contient le texte, les structures, les accords et la liste des enregistrements, mais pas le son lui-même (il reste dans le cloud).${apSavOn() ? ' L\'app Android en garde aussi une copie, sons compris, dans Documents › Sets & Notes.' : ''}</small>
     <small>Synchronisation des audios</small><div class="dsync"><em>Calcul…</em></div><button class="alt dsyncgo">Synchroniser les audios maintenant</button>
     <small>Place sur cet appareil</small><div class="dusage"><em>Calcul…</em></div><div class="dmix hidden"><div class="mixq"></div><label class="rhauto"><input type="checkbox" class="mixdev"> Garder mes nouveaux audios seulement sur cet appareil</label><button type="button" class="alt mixopen">📱 Anciens audios : libérer le cloud…</button></div><button class="alt dfree">Libérer la place (garder dans le cloud)</button><small class="rqh">Efface de ce téléphone les audios déjà envoyés dans le cloud. Ils se retéléchargent quand tu les écoutes.</small>
     <small>Vidéos (seulement sur cet appareil)</small><div class="dvid"><em>Calcul…</em></div><button class="alt dvall">Voir mes vidéos</button><button class="alt dvclean">Effacer les vidéos de plus de 30 jours</button><small class="rqh">Les vidéos ne vont pas dans le cloud : une fois effacées, elles sont perdues. Enregistre d'abord dans Photos celles que tu veux garder (ouvre la vidéo › Partager).</small>
@@ -11104,11 +11175,13 @@ async function dataSheet() {
     toast(n + ' audio' + (n > 1 ? 's' : '') + ' effacé' + (n > 1 ? 's' : '') + ' de l\'appareil'); drawU();
   }, 'Libérer la place');
 }
-function exportBackup() {
+async function backupData() {
   const pick = o => { const d = { ...o }; for (const k of ['dirty', 'seq', 'base', 'uid']) delete d[k]; return d; };
   const data = { app: 'Sets & Notes', version: 1, at: new Date().toISOString(), songs: [...songs.values()].map(pick), sets: [...sets.values()].map(pick), items: [...items.values()].map(pick), recs: [...recDocs.values()].map(pick), notes: [] };
-  all('notes').then(ns => {
-    data.notes = ns.filter(n => !n.deleted).map(pick);
+  data.notes = (await all('notes')).filter(n => !n.deleted).map(pick); return data;
+}
+function exportBackup() {
+  backupData().then(data => {
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'sets-notes-sauvegarde-' + todayISO() + '.json';
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -11186,6 +11259,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [223, 'App Android 1.2 : en mode scène, le téléphone passe en «\u00a0Ne pas déranger\u00a0». Tes données et tes enregistrements sont copiés dans un dossier du téléphone. Et un widget «\u00a0À travailler\u00a0» fait écouter les chants du prochain set. Mise à jour : Réglages › App Android.'],
   [222, 'Android : une seule app « Sets & Notes », avec l\'enregistrement écran éteint, deux appuis sur le bouton d\'alimentation pour enregistrer, tes vidéos dans la galerie, des widgets et le partage depuis les autres apps. Réglages › App Android.'],
   [219, 'En haut de l\'écran du téléphone, la barre prend la bonne couleur dès que tu passes du clair au sombre.'],
   [218, 'Un enregistrement sauvage continue maintenant quand tu changes de page dans l\'app.'],
@@ -11505,7 +11579,9 @@ function helpSheet() {
       <li><b>Écran éteint</b> : un enregistrement continue quand tu éteins l'écran ou changes d'app. La notification permet la pause, les repères et l'arrêt.</li>
       <li><b>Deux appuis sur le bouton d'alimentation</b> : à régler une fois (Réglages › App Android › Réglages de l'app). Deux appuis de plus pour arrêter ; c'est rangé dans « Enregistrements sauvages ».</li>
       <li><b>Galerie</b> : tes vidéos sont copiées dans l'album « Sets & Notes ».</li>
-      <li><b>Widgets</b> : prochain set, enregistrer, raccourcis. Et un bouton « Enregistrer » dans le volet rapide.</li>
+      <li><b>Mode culte</b> : en mode scène, le téléphone passe en « Ne pas déranger » (appels et notifications), puis la sonnerie revient quand tu en sors. À autoriser une fois : Réglages de l'app › Mode culte.</li>
+      <li><b>Copie de sécurité</b> : chaque jour où tu ouvres l'app, tes chants, sets et notes, et tes enregistrements, sont copiés dans Documents › Sets & Notes (14 derniers jours gardés). Pour revenir en arrière : Données et sauvegarde › Restaurer.</li>
+      <li><b>Widgets</b> : prochain set, chants à travailler (avec un bouton pour écouter chacun), enregistrer, raccourcis. Et un bouton « Enregistrer » dans le volet rapide.</li>
       <li><b>Partager vers Sets & Notes</b> : depuis WhatsApp, YouTube, tes fichiers… (texte, lien, son, image, PDF, vidéo).</li></ul></details>` : ''}
     <details class="hdet"><summary>Mode scène, accordeur et Ableton</summary><ul>
       <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe ; un minuteur affiche la durée.</li>
