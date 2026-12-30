@@ -1,0 +1,19 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@drawable/w_fond" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="12dp">
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="4dp" android:paddingEnd="4dp" android:text="@string/ex_quand" android:textColor="@color/or" android:textSize="12sp" android:textStyle="bold" android:maxLines="1"/>
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="4dp" android:paddingEnd="4dp" android:paddingBottom="4dp" android:text="@string/ex_nom" android:textColor="@color/encre" android:textSize="18sp" android:textStyle="bold" android:maxLines="1"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:orientation="horizontal" android:gravity="center_vertical">
+    <ImageView android:layout_width="44dp" android:layout_height="44dp" android:padding="5dp" android:src="@drawable/w_pause" android:importantForAccessibility="no"/>
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:paddingStart="6dp" android:paddingEnd="0dp" android:text="@string/ex_c1" android:textColor="@color/encre" android:textSize="15sp" android:maxLines="1"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="8dp" android:paddingEnd="4dp" android:text="E" android:textColor="@color/or" android:textSize="14sp" android:textStyle="bold"/>
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:orientation="horizontal" android:gravity="center_vertical">
+    <ImageView android:layout_width="44dp" android:layout_height="44dp" android:padding="5dp" android:src="@drawable/w_lire" android:importantForAccessibility="no"/>
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:paddingStart="6dp" android:paddingEnd="0dp" android:text="@string/ex_c2" android:textColor="@color/encre" android:textSize="15sp" android:maxLines="1"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="8dp" android:paddingEnd="4dp" android:text="G" android:textColor="@color/or" android:textSize="14sp" android:textStyle="bold"/>
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:orientation="horizontal" android:gravity="center_vertical">
+    <ImageView android:layout_width="44dp" android:layout_height="44dp" android:padding="5dp" android:src="@drawable/w_lire" android:importantForAccessibility="no"/>
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:paddingStart="6dp" android:paddingEnd="0dp" android:text="@string/ex_c3" android:textColor="@color/encre" android:textSize="15sp" android:maxLines="1"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="8dp" android:paddingEnd="4dp" android:text="A" android:textColor="@color/or" android:textSize="14sp" android:textStyle="bold"/>
+  </LinearLayout>
+</LinearLayout>

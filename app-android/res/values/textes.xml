@@ -9,6 +9,10 @@
   <string name="w_rec_quoi">Lance ou arrête un enregistrement, même sans ouvrir l\'app.</string>
   <string name="w_boutons">Raccourcis</string>
   <string name="w_boutons_quoi">Enregistrer, nouvelle note, prochain set, accordeur.</string>
+  <string name="w_travail">À travailler</string>
+  <string name="w_travail_titre">À TRAVAILLER</string>
+  <string name="w_travail_quoi">Les chants du prochain set, avec un bouton pour écouter chacun sans ouvrir l\'app.</string>
+  <string name="w_travail_vide">Ouvre Sets &amp; Notes : les chants du prochain set s\'afficheront ici.</string>
   <string name="note">Nouvelle note</string>
   <string name="note_court">Note</string>
   <string name="set_court">Set</string>

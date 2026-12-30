@@ -15,7 +15,11 @@ final class Pont {
     JSONObject rec(String go, Map<String, String> q) throws Exception;
     int niveau(); // 0 à 100, 127 : ça sature, -1 : pas d'enregistrement
     JSONObject galerie(File f, Map<String, String> q) throws Exception;
-    void sets(String json) throws Exception;
+    JSONArray sets(String json) throws Exception; // rend les sons qui manquent pour le widget « À travailler »
+    boolean son(File f, String id) throws Exception;
+    void scene(boolean on);
+    JSONObject sauves() throws Exception;
+    JSONObject sauve(File f, Map<String, String> q) throws Exception; // avec id : un son ; sans : chants, sets et notes
     void regle(Map<String, String> q);
     File temp();
   }
@@ -64,6 +68,7 @@ final class Pont {
       if (p.equals("/attente")) { // répond dès que quelque chose change, au plus tard après 25 s
         long end = System.currentTimeMillis() + 25_000, want = q.num("vu"); synchronized (key) { long left; while (vu == want && (left = end - System.currentTimeMillis()) > 0) key.wait(left); } web = System.currentTimeMillis(); r.json(etat(true));
       } else if (p.equals("/niveau")) { OutputStream o = r.live(); int n; while ((n = tel.niveau()) >= 0) { o.write(n); o.flush(); Thread.sleep(66); } }
+      else if (p.equals("/sauve")) r.json(tel.sauves());
       else if (p.equals("/boite")) r.json(ok(true).put("l", boite.list()));
       else if (p.startsWith("/boite/")) {
         String[] a = p.substring(7).split("/"); JSONObject o = boite.get(a[0]); int n = a.length > 1 && a[1].matches("\\d{1,3}") ? Integer.parseInt(a[1]) : 0; if (o == null || o.optBoolean("brut")) return;
@@ -74,12 +79,13 @@ final class Pont {
     switch (p) {
       case "/rec": r.json(tel.rec(q.arg("do"), q.q)); return;
       case "/recu": if (Boite.good(q.arg("id"))) { boite.taken(q.arg("id")); moved(); on.changed(); r.json(ok(true)); } return;
-      case "/sets": tel.sets(q.text(1 << 19)); r.json(ok(true)); return;
+      case "/sets": r.json(ok(true).put("manque", tel.sets(q.text(1 << 19)))); return;
+      case "/scene": tel.scene(q.arg("on").equals("1")); moved(); r.json(etat(true)); return;
       case "/regle": tel.regle(q.q); r.json(etat(true)); return;
-      case "/galerie": {
+      case "/galerie": case "/sauve": case "/son": { // gros contenu : écrit d'abord à part, puis rangé
         if (q.len <= 0) { r.json(ok(false).put("why", "vide")); return; }
-        File f = File.createTempFile("video", ".tmp", tel.temp());
-        try { if (f.getUsableSpace() < q.len * 2 + (100L << 20)) { r.json(ok(false).put("why", "place")); return; } try (OutputStream o = new FileOutputStream(f)) { q.to(o); } web = System.currentTimeMillis(); r.json(tel.galerie(f, q.q)); } finally { f.delete(); }
+        File f = File.createTempFile("recu", ".tmp", tel.temp());
+        try { if (f.getUsableSpace() < q.len * 2 + ((p.equals("/galerie") ? 100L : 500L) << 20)) { r.json(ok(false).put("why", "place")); return; } try (OutputStream o = new FileOutputStream(f)) { q.to(o); } web = System.currentTimeMillis(); r.json(p.equals("/galerie") ? tel.galerie(f, q.q) : p.equals("/sauve") ? tel.sauve(f, q.q) : ok(tel.son(f, q.arg("id")))); } finally { f.delete(); }
         return;
       }
       default:

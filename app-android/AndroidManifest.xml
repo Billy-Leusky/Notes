@@ -8,6 +8,9 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+  <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.USE_LOOPBACK_INTERFACE"/>
@@ -52,12 +55,21 @@
       <intent-filter android:label="@string/app"><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/pdf"/></intent-filter>
     </activity>
     <service android:name=".Moteur" android:exported="false" android:foregroundServiceType="microphone|connectedDevice"/>
+    <!-- Widget « À travailler » : appui sur un chant (invisible), lecture, lignes de la liste -->
+    <activity android:name=".Ecouter" android:exported="false" android:theme="@style/Voile" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"/>
+    <service android:name=".Lecteur" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+    <service android:name=".ListeTravail" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS"/>
+    <!-- Téléphone rallumé en plein mode scène : remet la sonnerie -->
+    <receiver android:name=".Demarrage" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>
     <service android:name=".Tuile" android:exported="true" android:label="@string/enregistrer" android:icon="@drawable/ic_micro" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
       <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
       <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/><meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
     </service>
     <receiver android:name=".WidgetSet" android:exported="false" android:label="@string/w_set">
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_set"/>
+    </receiver>
+    <receiver android:name=".WidgetTravail" android:exported="false" android:label="@string/w_travail">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_travail"/>
     </receiver>
     <receiver android:name=".WidgetRec" android:exported="false" android:label="@string/enregistrer">
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_rec"/>

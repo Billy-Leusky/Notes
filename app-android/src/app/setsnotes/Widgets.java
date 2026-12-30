@@ -12,10 +12,10 @@ import java.text.*;
 import java.util.*;
 import org.json.*;
 
-/** Contenu des trois widgets de l'écran d'accueil : prochain set, enregistrer, raccourcis. */
+/** Contenu des widgets de l'écran d'accueil : prochain set, enregistrer, raccourcis. */
 final class Widgets {
   private static int[] ids(Context c, Class<?> k) { return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, k)); }
-  static int count(Context c) { try { return ids(c, WidgetSet.class).length + ids(c, WidgetRec.class).length + ids(c, WidgetBoutons.class).length; } catch (RuntimeException e) { return 0; } }
+  static int count(Context c) { try { return ids(c, WidgetSet.class).length + ids(c, WidgetRec.class).length + ids(c, WidgetBoutons.class).length + ids(c, WidgetTravail.class).length; } catch (RuntimeException e) { return 0; } }
   private static PendingIntent web(Context c, String what) { return Accueil.open(c, what); }
 
   // ---------- Prochain set ----------
@@ -25,10 +25,10 @@ final class Widgets {
     File f = new File(c.getFilesDir(), "sets.json"); if (!f.exists()) return null;
     try (InputStream i = new FileInputStream(f)) {
       ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = i.read(b)) > 0) o.write(b, 0, n);
-      JSONArray l = new JSONObject(new String(o.toByteArray(), StandardCharsets.UTF_8)).getJSONArray("sets"); String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
-      JSONObject best = null; for (int k = 0; k < l.length(); k++) { JSONObject s = l.getJSONObject(k); String d = s.optString("d"); if (d.compareTo(today) >= 0 && (best == null || (d + s.optString("h")).compareTo(best.optString("d") + best.optString("h")) < 0)) best = s; } return best == null ? new JSONObject() : best;
+      JSONObject s = Travail.next(new JSONObject(new String(o.toByteArray(), StandardCharsets.UTF_8)), today(), 0); return s == null ? new JSONObject() : s;
     } catch (IOException | JSONException e) { return null; }
   }
+  static String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date()); }
   static String when(String iso) {
     try {
       Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(iso); Calendar a = Calendar.getInstance(), t = Calendar.getInstance(); a.setTime(d); for (Calendar k : new Calendar[] {a, t}) { k.set(Calendar.HOUR_OF_DAY, 12); k.set(Calendar.MINUTE, 0); k.set(Calendar.SECOND, 0); k.set(Calendar.MILLISECOND, 0); }
@@ -48,6 +48,19 @@ final class Widgets {
     v.setImageViewResource(R.id.rec, on ? R.drawable.w_stop : R.drawable.w_rec); v.setContentDescription(R.id.rec, c.getString(on ? R.string.arreter : R.string.enregistrer)); v.setOnClickPendingIntent(R.id.rec, Enregistrer.open(c, "bascule")); m.updateAppWidget(id, v);
   }
   private static String join(String... p) { StringBuilder b = new StringBuilder(); for (String s : p) if (!s.isEmpty()) b.append(b.length() > 0 ? " · " : "").append(s); return b.toString(); }
+
+  // ---------- À travailler ----------
+  static void work(Context c) {
+    try {
+      AppWidgetManager m = AppWidgetManager.getInstance(c); int[] l = ids(c, WidgetTravail.class); if (l.length == 0) return; JSONObject s = next(c); boolean no = s == null || s.length() == 0; int n = no || s.optJSONArray("c") == null ? 0 : s.optJSONArray("c").length();
+      PendingIntent tap = PendingIntent.getActivity(c, 0, new Intent(c, Ecouter.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK), PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)); // chaque ligne y ajoute son chant
+      for (int i : l) {
+        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.w_travail); v.setTextViewText(R.id.quand, no ? c.getString(R.string.w_travail_titre) : when(s.optString("d"))); v.setTextViewText(R.id.nom, s == null ? "Ouvre Sets & Notes" : no ? "Aucun set à venir" : s.optString("n", "Set")); v.setOnClickPendingIntent(R.id.tete, web(c, no ? "" : "set:" + s.optString("id")));
+        v.setRemoteAdapter(R.id.liste, new Intent(c, ListeTravail.class)); v.setPendingIntentTemplate(R.id.liste, tap); v.setViewVisibility(R.id.vide, s == null || !no && n == 0 ? View.VISIBLE : View.GONE); if (s != null && !no) v.setTextViewText(R.id.vide, "Pas encore de chant dans ce set."); m.updateAppWidget(i, v);
+      }
+      m.notifyAppWidgetViewDataChanged(l, R.id.liste);
+    } catch (RuntimeException e) { Reg.log(c, "widget : " + e); }
+  }
 
   // ---------- Enregistrer, raccourcis ----------
   /** Montre l'enregistrement en cours (durée, bouton arrêter) sur tous les widgets. */

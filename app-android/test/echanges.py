@@ -15,7 +15,7 @@ def probe(f): return json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show
 P, _ = lance()
 try:
     s, e, _ = req('GET', '/etat', k=None); ok('sans code : juste l’état de la liaison', s == 200 and e['v'] == 2 and e['app'] and 'rec' not in e and 'boite' not in e, e)
-    ok('sans code : enregistrements, galerie et widgets refusés', all(req(m, p, k=k)[0] == 401 for k in (None, 'faux') for m, p in (('GET', '/boite'), ('GET', '/attente'), ('GET', '/niveau'), ('POST', '/rec'), ('POST', '/galerie'), ('POST', '/sets'), ('POST', '/recu'), ('POST', '/regle'))))
+    ok('sans code : enregistrements, galerie et widgets refusés', all(req(m, p, k=k)[0] == 401 for k in (None, 'faux') for m, p in (('GET', '/boite'), ('GET', '/attente'), ('GET', '/niveau'), ('POST', '/rec'), ('POST', '/galerie'), ('POST', '/sets'), ('POST', '/recu'), ('POST', '/regle'), ('GET', '/sauve'), ('POST', '/sauve'), ('POST', '/son'), ('POST', '/scene'))))
     ok('autre site ou autre machine : refusés', req('GET', '/etat', origin='https://exemple.com')[0] == 403 and req('GET', '/etat', origin=None)[0] == 403 and req('GET', '/etat', host='exemple.com:47816')[0] == 403)
     ok('mauvaise méthode : refusée', req('GET', '/envoi', m='rec')[0] == 405 and req('POST', '/etat')[0] == 405 and req('PUT', '/etat')[0] == 405)
     s, _, h = req('OPTIONS', '/galerie'); ok('autorisation demandée par Chrome', s == 204 and h['Access-Control-Allow-Private-Network'] == 'true' and h['Access-Control-Allow-Origin'] == O)
@@ -44,6 +44,12 @@ try:
     c = http.client.HTTPConnection('127.0.0.1', 47816, timeout=5); c.putrequest('POST', '/galerie?k=cle-de-test-pour-les-essais&nom=coupe.mp4'); c.putheader('Origin', O); c.putheader('Content-Length', '5000000'); c.endheaders(); c.send(b'x' * 100000); c.close(); time.sleep(.5); ok('envoi coupé en route : rien dans la galerie', not os.path.exists(D + '/galerie/coupe.mp4') and not [x for x in os.listdir(D) if x.endswith('.tmp')])
     # widgets, réglages
     d = json.dumps({'sets': [{'n': 'Culte été', 'd': '2027-01-03'}]}); ok('liste des sets pour le widget', req('POST', '/sets', body=d.encode())[1]['ok'] and open(D + '/sets.json', encoding='utf-8').read() == d); ok('liste abîmée : refusée', req('POST', '/sets', body=b'{zz')[1]['ok'] is False)
+    j = lambda n: time.strftime('%Y-%m-%d', time.localtime(time.time() + 86400 * n)); A = ['aaaaaaaa-%d%d%d%d-4111-8111-111111111111' % (i, i, i, i) for i in range(1, 6)]; c = lambda *l: [{'t': 'x', 'a': x} for x in l]
+    S = [{'id': 'v', 'd': j(-1), 'c': c(A[4])}, {'id': 'b', 'd': j(8), 'c': c(A[1], '')}, {'id': 'a', 'd': j(1), 'c': c(A[0], '../../sets.json')}, {'id': 'z', 'd': j(20), 'c': c(A[3])}]; sets = lambda l: req('POST', '/sets', body=json.dumps({'sets': l}).encode())[1].get('manque')
+    ok('widget « À travailler » : demande les sons des deux prochains sets', sets(S) == [A[0], A[1]], sets(S)); ok('son reçu', req('POST', '/son', body=son1, id=A[0])[1]['ok'] and open(D + '/travail/' + A[0], 'rb').read() == son1 and sets(S) == [A[1]]); ok('nom bricolé ou son vide : refusé', req('POST', '/son', body=b'x', id='../x')[1]['ok'] is False and req('POST', '/son', id=A[1])[1]['ok'] is False)
+    ok('set passé ou retiré : son effacé', sets(S[:2]) == [A[1]] and not os.listdir(D + '/travail'))
+    ok('mode culte : allumé puis éteint', req('POST', '/scene', on='1')[1]['calme']['on'] is True and req('POST', '/scene', on='0')[1]['calme']['on'] is False)
+    r = req('POST', '/sauve', body=b'{"songs":[]}')[1]; ok('copie de sécurité : données puis sons', r['ok'] and req('POST', '/sauve', body=son1, id=A[2], nom='Hosanna')[1]['ok'] and req('GET', '/sauve')[1]['l'] == [A[2]] and req('GET', '/etat')[1]['sauve'] == r['at'], r)
     ok('Logic coupé puis rallumé', req('POST', '/regle', logic='0')[1]['midi'] is False and req('POST', '/regle', logic='1')[1]['midi'] is True); ok('page inconnue', req('GET', '/zz')[0] == 404 and req('POST', '/zz')[0] == 404)
     # beaucoup de demandes à la fois
     res = []; T = [threading.Thread(target=lambda: res.append(req('GET', '/etat')[0])) for _ in range(20)]; [t.start() for t in T]; [t.join() for t in T]; ok('20 demandes à la fois', res == [200] * 20, res)

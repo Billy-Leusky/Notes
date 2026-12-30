@@ -37,5 +37,5 @@ final class Galerie {
     } catch (IOException | RuntimeException e) { Reg.log(c, "copie : " + e); if (u != null) r.delete(u, null, null); return false; }
   }
   private static boolean there(Context c, Uri u) { try (Cursor k = c.getContentResolver().query(u, new String[] {MediaStore.MediaColumns._ID}, null, null, null)) { return k != null && k.moveToFirst(); } catch (RuntimeException e) { return false; } }
-  private static String clean(String s, String d) { s = s == null ? "" : s.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "-").trim(); if (s.length() > 120) { int p = s.lastIndexOf('.'); String x = p > 0 && s.length() - p < 6 ? s.substring(p) : ""; s = s.substring(0, 110) + x; } return s.isEmpty() ? d : s; }
+  static String clean(String s, String d) { s = s == null ? "" : s.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "-").trim(); if (s.length() > 120) { int p = s.lastIndexOf('.'); String x = p > 0 && s.length() - p < 6 ? s.substring(p) : ""; s = s.substring(0, 110) + x; } return s.isEmpty() ? d : s; }
 }

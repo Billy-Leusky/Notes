@@ -31,7 +31,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   @Override public IBinder onBind(Intent i) { return null; }
 
   @Override public void onCreate() {
-    super.onCreate(); me = this; bornAt = System.currentTimeMillis(); error = ""; channels(); boite = Reg.box(this); pont = new Pont(Reg.key(this), boite, this, this);
+    super.onCreate(); me = this; Calme.set(this, false); /* arrêtée net en mode scène : la page le redemandera */ bornAt = System.currentTimeMillis(); error = ""; channels(); boite = Reg.box(this); pont = new Pont(Reg.key(this), boite, this, this);
     PowerManager pm = getSystemService(PowerManager.class); wakeRec = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "setsnotes:micro"); wakeMidi = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "setsnotes:midi"); wakeRec.setReferenceCounted(false); wakeMidi.setReferenceCounted(false);
     WifiManager wm = getApplicationContext().getSystemService(WifiManager.class); wifi = wm.createWifiLock(Build.VERSION.SDK_INT >= 34 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "setsnotes:midi"); wifi.setReferenceCounted(false); multi = wm.createMulticastLock("setsnotes:midi"); multi.setReferenceCounted(false);
     cm = getSystemService(ConnectivityManager.class);
@@ -70,7 +70,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
     catch (IOException e) { error = Reg.installed(this, "app.setsnotes.midi") ? "L'ancienne mini-app « Sets & Notes MIDI » est ouverte : ferme-la ou désinstalle-la." : "Impossible de démarrer : " + e.getMessage(); if (n == 0) { Reg.log(this, error); changed(); } main.postDelayed(() -> { if (me == this) work.execute(() -> open(n + 1)); }, 3000); }
   }
   /** Fermeture de l'app dans la liste des apps récentes : on s'arrête, sauf si un enregistrement est en cours. */
-  @Override public void onTaskRemoved(Intent root) { if (enr == null && root != null && root.getComponent() != null && root.getComponent().getClassName().endsWith("Accueil")) quit(); }
+  @Override public void onTaskRemoved(Intent root) { if (root != null && root.getComponent() != null && root.getComponent().getClassName().endsWith("Accueil")) Calme.set(this, false); if (enr == null && root != null && root.getComponent() != null && root.getComponent().getClassName().endsWith("Accueil")) quit(); }
   private void idle() {
     if (me != this) return; long t = System.currentTimeMillis(); if (!pont.peers().isEmpty() || enr != null) bornAt = t; locks();
     if (t - Math.max(pont.web, bornAt) > IDLE) { Reg.log(this, "arrêt : plus utilisée"); quit(); return; } main.postDelayed(this::idle, 60_000);
@@ -78,7 +78,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   private void quit() { front = false; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
 
   @Override public void onDestroy() {
-    me = null; main.removeCallbacksAndMessages(null); unannounce(); try { cm.unregisterNetworkCallback(net); } catch (RuntimeException e) { /* déjà retiré */ }
+    me = null; Calme.set(this, false); main.removeCallbacksAndMessages(null); unannounce(); try { cm.unregisterNetworkCallback(net); } catch (RuntimeException e) { /* déjà retiré */ }
     Pont p = pont; new Thread(() -> { if (enr != null) quiet("stop"); p.stop(); work.shutdown(); for (PowerManager.WakeLock w : new PowerManager.WakeLock[] {wakeRec, wakeMidi}) if (w.isHeld()) w.release(); if (wifi.isHeld()) wifi.release(); if (multi.isHeld()) multi.release(); }).start(); // réseau et fichiers : jamais sur le fil de l'écran
     Widgets.recording(this, false, 0, false); tile(); super.onDestroy();
   }
@@ -125,7 +125,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
       @Override public void mute(boolean on) { Reg.log(Moteur.this, on ? "micro pris par une autre app" : "micro rendu"); if (on) buzz(2); state(); }
       @Override public void ended(String why) { sure.countDown(); main.post(() -> work.execute(() -> { synchronized (Moteur.this) { if (enr == it[0]) try { stop(why); } catch (Exception x) { Reg.log(Moteur.this, "fin : " + x); } } })); }
     });
-    if (!wakeRec.isHeld()) wakeRec.acquire(24 * 3600_000L);
+    Lecteur.hush(); if (!wakeRec.isHeld()) wakeRec.acquire(24 * 3600_000L);
     e.start(); sure.await(4, TimeUnit.SECONDS);
     if (!good[0]) { e.end(); boite.drop(id); fail = "micro"; Reg.log(this, "micro : " + e.why); locks(); state(); return r(false, "micro").put("detail", e.why); }
     fiche = o; enr = e; lastSaved = ""; locks(); state(); buzz(3); return r(true, null).put("id", id).put("t", t).put("micro", e.mic).put("ch", e.channels);
@@ -151,11 +151,15 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   // ---------- Demandes de la page ----------
   @Override public void etat(JSONObject o) throws JSONException {
     Enregistreur e = enr; JSONObject f = fiche; o.put("rec", new JSONObject().put("on", e != null).put("pause", e != null && e.paused()).put("tu", e != null && e.muted).put("ms", e == null ? 0 : e.ms()).put("id", f == null ? "" : f.optString("id")).put("t", f == null ? "" : f.optString("t")).put("n", marks()));
-    o.put("micro", micOk && Reg.mic(this)).put("perm", Reg.mic(this)).put("batterie", getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())).put("ancienne", Reg.installed(this, "app.setsnotes.midi")).put("ver", Reg.version(this)).put("sdk", Build.VERSION.SDK_INT).put("widgets", Widgets.count(this)).put("gal", true).put("erreur", error);
+    o.put("micro", micOk && Reg.mic(this)).put("perm", Reg.mic(this)).put("batterie", getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())).put("ancienne", Reg.installed(this, "app.setsnotes.midi")).put("ver", Reg.version(this)).put("sdk", Build.VERSION.SDK_INT).put("widgets", Widgets.count(this)).put("gal", true).put("calme", new JSONObject().put("acces", Calme.may(this)).put("on", Calme.on(this))).put("sauve", Sauve.at(this)).put("erreur", error);
   }
   @Override public File temp() { return getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(); }
   @Override public JSONObject galerie(File f, Map<String, String> q) throws Exception { return Galerie.save(this, f, q); }
-  @Override public void sets(String json) throws Exception { JSONObject o = new JSONObject(json); try (FileOutputStream w = new FileOutputStream(new File(getFilesDir(), "sets.json"))) { w.write(o.toString().getBytes("UTF-8")); } Widgets.sets(this); }
+  @Override public void scene(boolean on) { Calme.set(this, on); changed(); }
+  @Override public JSONObject sauves() throws Exception { return Sauve.list(this); }
+  @Override public JSONObject sauve(File f, Map<String, String> q) throws Exception { return q.containsKey("id") ? Sauve.sound(this, f, q) : Sauve.data(this, f); }
+  @Override public boolean son(File f, String id) throws Exception { boolean ok = Travail.put(Lecteur.dir(this), f, id); Widgets.work(this); return ok; }
+  @Override public JSONArray sets(String json) throws Exception { JSONObject o = new JSONObject(json); try (FileOutputStream w = new FileOutputStream(new File(getFilesDir(), "sets.json"))) { w.write(o.toString().getBytes("UTF-8")); } JSONArray no = Travail.sync(Lecteur.dir(this), o, Widgets.today()); Widgets.sets(this); Widgets.work(this); return no; }
   @Override public void regle(Map<String, String> q) {
     if (q.containsKey("mode")) Reg.set(this, "mode", "voice".equals(q.get("mode")) ? "voice" : "music");
     if (q.containsKey("logic") && !q.get("logic").equals(Reg.get(this, "logic", "1"))) logic("1".equals(q.get("logic")));
@@ -199,14 +203,14 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
       if (!wait) b.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - e.ms());
       Bundle x = new Bundle(); x.putBoolean("android.requestPromotedOngoing", true); b.addExtras(x); // Android 16 et plus : durée visible en haut de l'écran
     } else {
-      String l = link(); b.setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.or)).setContentTitle(!toFile ? "Prêt à enregistrer" : "Enregistrement gardé (" + Reg.time(lastMs) + ")").setContentText(!error.isEmpty() ? error : l.startsWith("Relié") ? "Logic · " + l : !toFile ? "Même écran éteint" : "Il t'attend dans Sets & Notes").setContentIntent(Accueil.open(this, toFile ? "sauvages" : ""))
+      String l = link(); b.setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.or)).setContentTitle(!toFile ? "Prêt à enregistrer" : "Enregistrement gardé (" + Reg.time(lastMs) + ")").setContentText(!error.isEmpty() ? error : Calme.on(this) ? "Mode scène : appels et notifications silencieux" : l.startsWith("Relié") ? "Logic · " + l : !toFile ? "Même écran éteint" : "Il t'attend dans Sets & Notes").setContentIntent(Accueil.open(this, toFile ? "sauvages" : ""))
         .addAction(act(R.drawable.ic_rec, "Enregistrer", micOk ? tap("start", 14) : Enregistrer.open(this, "bascule"))).addAction(act(R.drawable.ic_stop, "Fermer", tap("fermer", 15)));
     }
     return b.build();
   }
   private void refresh() {
     if (me != this || !front) return; if (toFile) { JSONObject o = boite.get(lastSaved); toFile = o != null && o.optLong("pris") == 0; } // rangé dans Sets & Notes : la notification redevient « Prêt »
-    Enregistreur e = enr; String s = (e == null ? "-" : e.paused() + "" + e.muted) + marks() + link() + error + lastSaved + toFile + micOk; if (s.equals(shown)) return; shown = s; getSystemService(NotificationManager.class).notify(NOTE, note());
+    Enregistreur e = enr; String s = (e == null ? "-" : e.paused() + "" + e.muted) + marks() + link() + error + lastSaved + toFile + micOk + Calme.on(this); if (s.equals(shown)) return; shown = s; getSystemService(NotificationManager.class).notify(NOTE, note());
   }
   private void info(String t, String s) { Reg.log(this, t); getSystemService(NotificationManager.class).notify(INFO, new Notification.Builder(this, "info").setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.or)).setContentTitle(t).setContentText(s).setStyle(new Notification.BigTextStyle().bigText(s)).setAutoCancel(true).setContentIntent(Accueil.open(this, "sauvages")).build()); }
 }

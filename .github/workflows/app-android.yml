@@ -20,7 +20,7 @@ jobs:
         run: |
           (sudo apt-get install -y -q ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)) > /dev/null 2>&1
           mkdir -p /tmp/b && curl -sfL -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
-          cd app-android && javac --release 11 -encoding UTF-8 -cp /tmp/json.jar -d /tmp/b src/app/setsnotes/{Atom,Mp4,Stereo,RtpMidi,LocalHttp,Boite,Pont}.java test/*.java
+          cd app-android && javac --release 11 -encoding UTF-8 -cp /tmp/json.jar -d /tmp/b src/app/setsnotes/{Atom,Mp4,Stereo,RtpMidi,LocalHttp,Boite,Travail,Pont}.java test/*.java
           ffmpeg -v error -f lavfi -i "sine=440:r=48000:d=6" -ac 2 -c:a aac -b:a 192k -f adts /tmp/son.aac
       - name: Son et vidéo
         run: python3 -u app-android/test/medias.py /tmp/b
@@ -60,6 +60,10 @@ jobs:
           - { api: '37.2', essai: ouverture }
           - { api: '37.2', essai: micro }
           - { api: '37.2', essai: autour }
+          - { api: '30', essai: culte }
+          - { api: '34', essai: culte }
+          - { api: '36', essai: culte }
+          - { api: '37.2', essai: culte }
           - { api: '34', essai: son }
           - { api: '36', essai: son }
     steps:

@@ -7,7 +7,7 @@ rapide, partage depuis les autres apps, liaison MIDI Wi-Fi avec Logic Pro (iPad)
 ## Publier une version
 
 1. Monter le numéro dans `VERSION` (la page « App Android » propose alors la mise à jour).
-2. Pousser sur la branche. GitHub Actions (« App Android ») fabrique l'app, l'essaie sur dix téléphones simulés
+2. Pousser sur la branche. GitHub Actions (« App Android ») fabrique l'app, l'essaie sur quatorze téléphones simulés
    (Android 11 à 17), puis met ce même fichier, `SetsNotes.apk`, dans la release `app-android`.
 
 Les améliorations du site arrivent toutes seules dans l'app : une nouvelle version n'est utile que si ce dossier change.
@@ -29,9 +29,12 @@ publication s'arrête si elle ne correspond plus. La même empreinte est dans `.
 | `Enregistreur`, `Mp4`, `Stereo` | micro → fichier .m4a, récupérable même après une coupure nette |
 | `Enregistrer`, `Tuile`, `Widget*` | deux appuis sur le bouton d'alimentation, volet rapide, widgets |
 | `bouton/` | petite app « Enregistrer » (`app.setsnotes.rec`) : lance l'enregistreur, pour la liste des deux appuis de Samsung |
+| `Calme`, `Demarrage` | mode culte : « Ne pas déranger » pendant le mode scène, toujours remis ensuite |
+| `Sauve` | copie des données et des sons dans Documents › Sets & Notes |
+| `Travail`, `Lecteur`, `Ecouter`, `ListeTravail` | widget « À travailler » : sons des prochains sets et lecture |
 | `Pont`, `LocalHttp` | la page parle à l'app sur 127.0.0.1:47816, avec une clé propre au téléphone |
 | `RtpMidi` | liaison MIDI Wi-Fi avec l'iPad |
 | `Galerie`, `Partage`, `Boite` | vidéos dans la galerie, fichiers reçus, enregistrements en attente |
 
-`test/echanges.py` et `test/medias.py` vérifient le cœur sans téléphone ; `test/emulateur.sh <API> <ouverture|micro|autour|son>`
+`test/echanges.py` et `test/medias.py` vérifient le cœur sans téléphone ; `test/emulateur.sh <API> <ouverture|micro|autour|culte|son>`
 lance un téléphone simulé.
