@@ -161,8 +161,8 @@ def relance(): open('/tmp/micro.relance','w').write(str(time.time()))
 def tuile():
     """Ce qu'affiche notre bouton du volet rapide (lu dans le système : uiautomator attend le calme et n'y arrive pas pendant un enregistrement)."""
     x=re.findall(r'custom\(app\.setsnotes[^\n]*?[,\[]label=([^,\]]*)[^\n]*?secondaryLabel=([^,\]]*)',sh('dumpsys activity service com.android.systemui/.SystemUIService QSTileHost',t=30)); return ' / '.join(x[-1]) if x else ''
-def flags(*more): # Chrome sans écran de bienvenue ; « site vérifié » simulé tant que le petit dépôt de preuve n'existe pas
-    f='chrome --disable-fre --no-first-run --no-default-browser-check --disable-notifications-permission-prompt '+' '.join(more); subprocess.run(['adb','shell',"echo '%s' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line"%f]); sh('am force-stop com.android.chrome')
+def flags(*more): # Chrome sans écran de bienvenue ; app signée avec la clé d'essai : « site vérifié » simulé, sinon Chrome lit la preuve sur le site
+    f='chrome --disable-fre --no-first-run --no-default-browser-check --disable-notifications-permission-prompt '+('' if os.environ.get('VRAIE_CLE') else '--disable-digital-asset-link-verification-for-url='+ORI+' ')+' '.join(more); note('site et app :','vraie clé, vérifiés par Chrome' if os.environ.get('VRAIE_CLE') else 'clé d’essai, vérification simulée'); subprocess.run(['adb','shell',"echo '%s' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line"%f]); sh('am force-stop com.android.chrome')
 def prepare(perms=True,seen=True):
     """App neuve, prête à l'emploi."""
     sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put system screen_off_timeout 600000; settings put secure immersive_mode_confirmations confirmed'); '7816' in adb('forward','tcp:7816','tcp:47816') or note('accès au téléphone :',adb('forward','tcp:7816','tcp:47816'))

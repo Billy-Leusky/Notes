@@ -1,7 +1,7 @@
 """Enregistreur : écran éteint, veille profonde, deux appuis, écran verrouillé, notification, volet rapide, coupure nette."""
 from tel import *
 from tel import key
-flags('--disable-digital-asset-link-verification-for-url='+ORI,'--use-fake-ui-for-media-stream'); prepare(); sdk=int(sh('getprop ro.build.version.sdk')); M='app.setsnotes/app.setsnotes.'
+flags('--use-fake-ui-for-media-stream'); prepare(); sdk=int(sh('getprop ro.build.version.sdk')); M='app.setsnotes/app.setsnotes.'
 e=etat(); ok('app prête, micro permis',e.get('micro') and not e['rec']['on'],e); note(journal())
 def notif():
     """Ouvre le volet et déplie notre notification ; rend ce qui est à l'écran."""

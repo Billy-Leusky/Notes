@@ -1,6 +1,6 @@
 """Première ouverture, autorisations, Sets & Notes en plein écran, retour au bon endroit sans recharger, fermeture."""
 from tel import *
-note('Android',sh('getprop ro.build.version.release'),'API',sh('getprop ro.build.version.sdk'),'Chrome',re.findall(r'versionName=(\S+)',sh('dumpsys package com.android.chrome'))[:1]); flags('--disable-digital-asset-link-verification-for-url='+ORI)
+note('Android',sh('getprop ro.build.version.release'),'API',sh('getprop ro.build.version.sdk'),'Chrome',re.findall(r'versionName=(\S+)',sh('dumpsys package com.android.chrome'))[:1]); flags()
 prepare(perms=False,seen=False); sdk=int(sh('getprop ro.build.version.sdk'))
 go(); time.sleep(3); n=ui(); t=' '.join(texts(n)); ok('première ouverture : page de bienvenue','Bienvenue' in t and 'Micro' in t,t[:300]); shot('bienvenue')
 def allow(): return tap('id:(permission_allow_foreground_only_button|permission_allow_button)$',10)

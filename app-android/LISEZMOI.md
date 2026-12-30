@@ -8,7 +8,7 @@ rapide, partage depuis les autres apps, liaison MIDI Wi-Fi avec Logic Pro (iPad)
 
 1. Monter le numéro dans `VERSION` (la page « App Android » propose alors la mise à jour).
 2. Pousser sur la branche. GitHub Actions (« App Android ») fabrique l'app, l'essaie sur dix téléphones simulés
-   (Android 11 à 17), puis met `SetsNotes.apk` dans la release `app-android`.
+   (Android 11 à 17), puis met ce même fichier, `SetsNotes.apk`, dans la release `app-android`.
 
 Les améliorations du site arrivent toutes seules dans l'app : une nouvelle version n'est utile que si ce dossier change.
 
