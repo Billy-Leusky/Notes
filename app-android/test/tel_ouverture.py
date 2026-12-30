@@ -14,7 +14,7 @@ tap('^Ouvrir Sets & Notes$'); time.sleep(1); p=wait(lambda: [x for x in pages() 
 x=wait(lambda: find('^Passer$'),8); ok('puis la visite de bienvenue, seule à l’écran',x and js("document.querySelectorAll('.sheet').length")==1,texts()[-12:]); x and sh('input tap %d %d'%x.mid()); time.sleep(1.5); ok('plus rien par-dessus l’accueil',js("document.querySelectorAll('.sheet').length")==0); shot('web-accueil')
 # un set, le mode scène en plein écran, et la touche Retour qui revient d'un écran à la fois
 VUE="[...document.querySelectorAll('section.view:not(.hidden)')].pop().id"
-tap("^Créer un set d.exemple$",10,pkg='com.android.chrome'); time.sleep(5); x=find("^Set d.exemple$",pkg='com.android.chrome'); ok('set d’exemple dans la liste',x,texts()[:20]); x and sh('input tap %d %d'%x.mid()); time.sleep(1.5)
+tap("^Créer un set d.exemple$",10,pkg='com.android.chrome'); time.sleep(5); x=touche("document.querySelector('#grid .hero h2')"); ok('set d’exemple dans la liste',x,texts()[:20]); time.sleep(1.5)
 ok('set ouvert',js(VUE)=='set',js(VUE)); shot('web-set'); tap('^Mode scène$',8,pkg='com.android.chrome'); time.sleep(3); ok('mode scène en plein écran',js(VUE)=='stage' and js('!!document.fullscreenElement'),(js(VUE),js('!!document.fullscreenElement'))); shot('web-scene')
 sh('input keyevent BACK'); time.sleep(1.5); a=js(VUE); sh('input keyevent BACK'); time.sleep(1.5); b=js(VUE); note('Retour, Retour :',a,b,top())
 if b=='stage': sh('input keyevent BACK'); time.sleep(1.5); b=js(VUE)

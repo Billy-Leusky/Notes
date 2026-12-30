@@ -111,6 +111,11 @@ def js(expr,url='Notes',t=20,gesture=False):
     while True:
         m=json.loads(w.recv())
         if m.get('id')==1: w.close(); r=m.get('result',{}); return r.get('result',{}).get('value') if 'exceptionDetails' not in r else {'exc':r['exceptionDetails'].get('exception',{}).get('description') or r['exceptionDetails'].get('text')}
+def touche(expr,t=10):
+    """Vrai appui du doigt sur un élément de la page (expression JS), là où il se trouve à l'écran."""
+    r=wait(lambda: js("(()=>{const e=%s;if(!e)return null;const b=e.getBoundingClientRect();return b.width?[(b.x+b.width/2)*devicePixelRatio,(b.y+b.height/2)*devicePixelRatio]:null})()"%expr),t); w=next((x for x in ui() if x.cls.endswith('WebView')),None)
+    if not r or not w: note('introuvable dans la page :',expr); return None
+    x,y=round(r[0]+w.b[0]),round(r[1]+w.b[1]); sh('input tap %d %d'%(x,y)); return x,y
 LNA="(async()=>{for(const name of ['loopback-network','local-network-access'])try{return (await navigator.permissions.query({name})).state}catch(e){}return ''})()"
 def relier(photo=False):
     """Chrome récent : la page explique, puis Chrome demande (une seule fois) l'accès aux applis du téléphone."""
@@ -118,6 +123,34 @@ def relier(photo=False):
     if s!='prompt': return s or 'pas demandé'
     x=wait(lambda: find('^Continuer$'),20); photo and shot('relier'); x and sh('input tap %d %d'%x.mid()); time.sleep(2); photo and shot('relier-chrome'); tap('^(Autoriser|Allow)$',10); time.sleep(2); return js(LNA)
 FICHES="""(async()=>{const d=await new Promise((o,n)=>{const r=indexedDB.open('notes-app');r.onsuccess=()=>o(r.result);r.onerror=n}),a=n=>new Promise(o=>{const r=d.transaction(n).objectStore(n).getAll();r.onsuccess=()=>o(r.result)}),R=await a('recs'),A=await a('audio');d.close();return R.filter(r=>!r.deleted).map(r=>({t:r.title,ou:r.parentId,tel:!!(r.cap||{}).tel,m:(r.marks||[]).length,s:((A.find(x=>x.id===r.id)||{}).blob||{}).size||0}))})()""" # enregistrements rangés dans la page
+# ---------- son ----------
+def take(id,name='son.m4a'):
+    b=http('/boite/%s/0'%id,raw=True,_t=60); open(name,'wb').write(b); return probe(name)
+def dur(p): return float(p.get('format',{}).get('duration',0) or 0)
+def son(name):
+    """Pour chaque côté : niveau (dB), hauteur (Hz) et nombre de coupures. Le micro simulé reçoit 440 Hz à gauche, 660 Hz à droite."""
+    import numpy as np
+    a=np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',name,'-f','f32le','-ac','2','-ar','48000','-'],capture_output=True).stdout,'<f4').reshape(-1,2)[9600:-4800]; r=[]
+    for x in a.T:
+        lv=20*np.log10(np.sqrt((x**2).mean())+1e-9)
+        if lv<-60: r.append((round(float(lv)),0,0)); continue
+        hz=np.abs(np.fft.rfft(x*np.hanning(len(x)))).argmax()*48000/len(x); f=min((440,660),key=lambda h: abs(h-hz)); f=f if abs(f-hz)<15 else hz; z=x*np.exp(-2j*np.pi*f*np.arange(len(x))/48000); z=z[:len(z)//480*480].reshape(-1,480).mean(1)
+        d=np.angle(z[1:]*z[:-1].conj()); m=float(np.median(d)); r.append((round(float(lv),1),round(f+m*100/2/np.pi,1),int((np.abs(np.angle(np.exp(1j*(d-m))))>.5).sum()))) # hauteur la plus fréquente ; coupure = la note saute d'un coup
+    return r
+def essai(aide=None):
+    r=rec('start',t='Essai du micro'); time.sleep(.6); aide and aide(); time.sleep(3); r=rec('stop'); take(r['id']); http('/recu',data=b'',id=r['id']); v=son('son.m4a'); return v if max(x[0] for x in v)>-60 else (note('micro simulé muet',v) or None)
+def temoin():
+    """Le même micro simulé, écouté par d'autres que nous : Chrome, puis le matériel en direct."""
+    sh('pm grant com.android.chrome android.permission.RECORD_AUDIO'); go(); wait(lambda: js('document.visibilityState')=='visible',15)
+    b=js("""(async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:{channelCount:2,echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),m=new MediaRecorder(s,{audioBitsPerSecond:256000}),o=[];m.ondataavailable=e=>o.push(e.data);m.start();await new Promise(z=>setTimeout(z,6000));await new Promise(z=>{m.onstop=z;m.stop()});s.getTracks().forEach(t=>t.stop());const b=new Uint8Array(await new Blob(o).arrayBuffer());let t='';for(let i=0;i<b.length;i+=8192)t+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(t)})()""",t=40,gesture=True); home()
+    if isinstance(b,str): open('chrome.webm','wb').write(base64.b64decode(b)); note('témoin, Chrome :',son('chrome.webm'))
+    else: note('témoin, Chrome : raté',b)
+    x=sh('tinycap /data/local/tmp/m.wav -D 0 -d 0 -c 2 -r 48000 -b 16 -T 5 2>&1',t=20); w=adb('exec-out','cat','/data/local/tmp/m.wav',raw=True); open('direct.wav','wb').write(w)
+    note('témoin, matériel :',son('direct.wav') if len(w)>99000 else x[-200:])
+def relance(): open('/tmp/micro.relance','w').write(str(time.time()))
+def tuile():
+    """Ce qu'affiche notre bouton du volet rapide (lu dans le système : uiautomator attend le calme et n'y arrive pas pendant un enregistrement)."""
+    x=re.findall(r'custom\(app\.setsnotes[^\n]*?[,\[]label=([^,\]]*)[^\n]*?secondaryLabel=([^,\]]*)',sh('dumpsys activity service com.android.systemui/.SystemUIService QSTileHost',t=30)); return ' / '.join(x[-1]) if x else ''
 def flags(*more): # Chrome sans écran de bienvenue ; « site vérifié » simulé tant que le petit dépôt de preuve n'existe pas
     f='chrome --disable-fre --no-first-run --no-default-browser-check --disable-notifications-permission-prompt '+' '.join(more); subprocess.run(['adb','shell',"echo '%s' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line"%f]); sh('am force-stop com.android.chrome')
 def prepare(perms=True,seen=True):

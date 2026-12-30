@@ -3,18 +3,6 @@ from tel import *
 from tel import key
 flags('--disable-digital-asset-link-verification-for-url='+ORI,'--use-fake-ui-for-media-stream'); prepare(); sdk=int(sh('getprop ro.build.version.sdk')); M='app.setsnotes/app.setsnotes.'
 e=etat(); ok('app prête, micro permis',e.get('micro') and not e['rec']['on'],e); note(journal())
-def take(id,name='son.m4a'):
-    b=http('/boite/%s/0'%id,raw=True,_t=60); open(name,'wb').write(b); return probe(name)
-def dur(p): return float(p.get('format',{}).get('duration',0) or 0)
-def son(name):
-    """Pour chaque côté : niveau (dB), hauteur (Hz) et nombre de coupures. Le micro simulé reçoit 440 Hz à gauche, 660 Hz à droite."""
-    import numpy as np
-    a=np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',name,'-f','f32le','-ac','2','-ar','48000','-'],capture_output=True).stdout,'<f4').reshape(-1,2)[9600:-4800]; r=[]
-    for x in a.T:
-        lv=20*np.log10(np.sqrt((x**2).mean())+1e-9)
-        if lv<-60: r.append((round(float(lv)),0,0)); continue
-        hz=np.abs(np.fft.rfft(x*np.hanning(len(x)))).argmax()*48000/len(x); f=min((440,660),key=lambda h: abs(h-hz)); f=f if abs(f-hz)<8 else hz; z=x*np.exp(-2j*np.pi*f*np.arange(len(x))/48000); z=z[:len(z)//960*960].reshape(-1,960).mean(1); r.append((round(float(lv),1),round(float(hz),1),int((np.abs(np.angle(z[1:]*z[:-1].conj()))>.5).sum())))
-    return r
 def notif():
     """Ouvre le volet et déplie notre notification ; rend ce qui est à l'écran."""
     sh('cmd statusbar expand-notifications'); time.sleep(1.5); n=ui()
@@ -23,9 +11,6 @@ def notif():
         if y: sh('input tap %d %d'%y.mid()); time.sleep(1); n=ui()
     return n
 # 0. le micro simulé donne-t-il un son ? (selon les versions d'Android, il faut l'aider)
-def essai(aide=None):
-    r=rec('start',t='Essai du micro'); time.sleep(.6); aide and aide(); time.sleep(3); r=rec('stop'); take(r['id']); http('/recu',data=b'',id=r['id']); v=son('son.m4a'); return v if max(x[0] for x in v)>-60 else (note('micro simulé muet',v) or None)
-def relance(): open('/tmp/micro.relance','w').write(str(time.time()))
 sonne=None
 for nom,aide in (('tel quel',None),('relancé micro ouvert',relance),('micro de l’ordinateur permis',lambda: note(adb('emu','avd','hostmicon'))),('permis et relancé',relance)):
     v=essai(aide)
@@ -33,10 +18,8 @@ for nom,aide in (('tel quel',None),('relancé micro ouvert',relance),('micro de 
 def ecoute(): time.sleep(.6); sonne and sonne()
 if not sonne: # muet pour nous : l'est-il pour tout le monde ? (Chrome, puis le matériel simulé lui-même)
     r=rec('start',t='Essai du micro',mode='voice'); time.sleep(3); r=rec('stop'); take(r['id']); http('/recu',data=b'',id=r['id']); note('témoin, l’app en mode voix :',son('son.m4a'))
-    sh('pm grant com.android.chrome android.permission.RECORD_AUDIO'); go(); wait(lambda: js('document.visibilityState')=='visible',15)
-    note('témoin, Chrome (dB) :',js("""(async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),c=new AudioContext();await c.resume();const a=c.createAnalyser(),b=new Float32Array(2048);c.createMediaStreamSource(s).connect(a);let m=0;for(let i=0;i<30;i++){await new Promise(z=>setTimeout(z,100));a.getFloatTimeDomainData(b);m=Math.max(m,Math.sqrt(b.reduce((r,x)=>r+x*x,0)/b.length));}s.getTracks().forEach(t=>t.stop());await c.close();return Math.round(20*Math.log10(m+1e-9))})()""",gesture=True)); home()
-    note('matériel :',sh('getprop | grep -iE "audio|virtio|snd"; cat /proc/asound/cards /proc/asound/pcm; which tinycap').replace('\n',' | ')); note('témoin, direct :',sh('tinycap /data/local/tmp/m.wav -D 0 -d 0 -c 2 -r 48000 -b 16 -T 2 2>&1',t=20)); b=adb('exec-out','cat','/data/local/tmp/m.wav',raw=True)
-    if len(b)>9000: import array; z=array.array('h',b[44:44+(len(b)-44)//2*2]); note('témoin, direct : crête',max(map(abs,z)),'sur 32767')
+    note('matériel :',sh('getprop | grep -iE "audio|virtio|snd"; cat /proc/asound/cards /proc/asound/pcm; which tinycap').replace('\n',' | '))
+temoin()
 # 1. écran éteint, veille profonde, 12 s
 r=rec('start',t='Essai écran éteint'); ecoute(); ok('démarre (demandé par la page)',r.get('ok'),r); note(re.findall(r'types=\S+|foregroundServiceType=\S+',sh('dumpsys activity services '+APP))[:3]); time.sleep(3); t0=etat()['rec']['ms']; w0=time.time()
 screen(False); sh('dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle'); note('veille',sh('dumpsys deviceidle get deep')); time.sleep(6); rec('marque'); time.sleep(5); e=etat(); gap=e['rec']['ms']-t0-(time.time()-w0)*1000; ok('écran éteint et veille profonde : aucun trou',not awake() and -400<gap<1500,'écart %d ms'%gap); ok('micro pas coupé par Android',e['rec']['tu']==False,e['rec'])
@@ -64,7 +47,7 @@ if ok('bouton dans la notification',x,texts(n)[:20]):
     y=find('^Reprendre$',n); y and sh('input tap %d %d'%y.mid()); time.sleep(1); ok('notification : Reprendre',y and not etat()['rec']['pause']); rec('pause'); time.sleep(1.2); y=find('^Arrêter$',notif()); y and sh('input tap %d %d'%y.mid()); ok('notification : Arrêter',wait(lambda: not on(),6))
 sh('cmd statusbar collapse')
 # 6. volet rapide
-sh('cmd statusbar add-tile '+M+'Tuile'); time.sleep(2); sh('cmd statusbar expand-settings'); time.sleep(1.5); shot('volet-rapide'); sh('cmd statusbar click-tile '+M+'Tuile'); ok('volet rapide : ça enregistre',wait(on,8)); time.sleep(1.5); sh('cmd statusbar expand-settings'); y=wait(lambda: find('^Arrêter',pkg='com.android.systemui'),14); shot('volet-rapide-en-cours'); ok('volet rapide : montre « Arrêter »',y); sh('cmd statusbar click-tile '+M+'Tuile'); ok('volet rapide : arrêté',wait(lambda: not on(),8)); sh('cmd statusbar collapse'); [http('/recu',data=b'',id=x['id']) for x in boite()]
+sh('cmd statusbar add-tile '+M+'Tuile'); time.sleep(2); sh('cmd statusbar expand-settings'); time.sleep(1.5); shot('volet-rapide'); sh('cmd statusbar click-tile '+M+'Tuile'); ok('volet rapide : ça enregistre',wait(on,8)); time.sleep(1.5); sh('cmd statusbar expand-settings'); y=wait(lambda: tuile().startswith('Arrêter'),8) or find('^Arrêter',pkg='com.android.systemui'); shot('volet-rapide-en-cours'); ok('volet rapide : montre « Arrêter »',y,tuile()); sh('cmd statusbar click-tile '+M+'Tuile'); ok('volet rapide : arrêté',wait(lambda: not on(),8)); sh('cmd statusbar collapse'); [http('/recu',data=b'',id=x['id']) for x in boite()]
 # 7. app fermée pendant un enregistrement : continue ; puis coupure nette
 go(); time.sleep(4); r=rec('start',t='Répétition'); time.sleep(1); tid=re.search(r'Task\{\w+ #(\d+)[^\n]*A=\d+:%s[ }]'%APP.replace('.',r'\.'),sh('dumpsys activity recents')); tid and sh('am stack remove '+tid[1]); time.sleep(2); ok('app balayée pendant un enregistrement : il continue',tid and on(),journal()[:200]); time.sleep(3); ms=etat()['rec']['ms']
 sh('kill -9 '+pid()); auto=wait(lambda: etat().get('ok'),15); time.sleep(1); l=boite() if auto else []; note('relancée toute seule :',bool(auto),journal()[:300])
