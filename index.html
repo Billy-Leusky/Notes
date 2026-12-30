@@ -13,14 +13,14 @@
 <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>Sets & Notes</title>
-<link rel="stylesheet" href="app.css?v=214">
+<link rel="stylesheet" href="app.css?v=215">
 </head>
 <body>
 <div id="splash" aria-hidden="true"><div><i></i><span>SETS &amp; NOTES</span></div></div>
 <!-- ========== Accueil : onglets Sets / Chants / Notes ========== -->
 <section id="list" class="view">
   <div class="top"><div class="topl"><div class="brand"><span class="neu glyph" aria-hidden="true"></span><span class="neu">SETS &amp; NOTES</span><img class="mar-only" src="logo-mark.png" alt=""><span class="mar-only">MARANATHA</span></div><h1 id="h1">Sets</h1></div><button class="cloud wildb" data-wild type="button" aria-label="Enregistrements sauvages" title="Enregistrements sauvages"><svg viewBox="0 0 24 24"><path d="M4 13.5V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4.5M4 13.5h4l1.5 2.5h5l1.5-2.5h4"/><path d="M8 5.5v4M12 3.5v8M16 5.5v4"/></svg><i class="wbadge hidden"></i><span class="cl">À ranger</span></button><button class="cloud rehb" id="rehb" aria-label="Mes répétitions" title="Mes répétitions"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m9 15 2 2 4-4"/></svg><i class="rbadge hidden"></i><span class="cl">Répétitions</span></button><button class="cloud" id="cloud" aria-label="Réglages" title="Réglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="cl">Réglages</span></button></div>
-  <div class="subl"><button id="space" class="space hidden" type="button"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.4 5 2.8 5 5.8"/></svg><span></span><i>▾</i></button><p><span id="count"></span> <span id="sync"></span> <span class="ver">· v214</span></p></div>
+  <div class="subl"><button id="space" class="space hidden" type="button"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.4 5 2.8 5 5.8"/></svg><span></span><i>▾</i></button><p><span id="count"></span> <span id="sync"></span> <span class="ver">· v215</span></p></div>
   <div class="srow"><label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Rechercher"></label><button id="l-sort" class="sbtn hidden" type="button" aria-label="Trier les chants" title="Trier"><svg viewBox="0 0 24 24"><path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5"/></svg></button><button id="l-filt" class="sbtn hidden" type="button" aria-label="Filtrer les notes" title="Filtrer"><svg viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button><button id="l-more" class="sbtn hidden" type="button" aria-label="Plus d'options" title="Plus d'options"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button></div>
   <div class="batchrow hidden" id="batchrow"><button id="cp-batch" type="button">Importer des fichiers ChordPro, NWC (ou .zip)</button><input id="cp-batchfile" type="file" multiple accept=".cho,.chopro,.chordpro,.crd,.pro,.txt,.onsong,.nwc,.nwctxt,.zip,text/plain,application/zip,application/octet-stream" hidden></div>
   <div id="nfold" class="nfold hidden" role="toolbar" aria-label="Dossiers"></div>
@@ -331,6 +331,6 @@
 <script src="vendor/supabase.js?v=2.45.4"></script>
 <script src="vendor/diff_match_patch.js?v=1"></script>
 <script src="saisons.js?v=1"></script>
-<script src="app.js?v=214"></script>
+<script src="app.js?v=215"></script>
 </body>
 </html>

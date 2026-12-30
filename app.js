@@ -1,4 +1,4 @@
-// Sets & Notes v214
+// Sets & Notes v215
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -6089,7 +6089,7 @@ async function vrecOpen(parentId, team, title, opts) {
   opts = opts || {};
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast('Filmer dans l\'app n\'est pas possible ici : choisis « Caméra ».'); return; }
   const ov = document.createElement('div'); ov.className = 'vrec';
-  ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vgrid hidden"></div><div class="vlevel hidden"><i></i><span></span></div><div class="vtop"><span class="vprise"></span><button type="button" class="vposb" aria-label="Position de la caméra"></button><b class="vtitle"></b><span class="vtime">0:00</span><button type="button" class="vset" aria-label="Réglages de la caméra" title="Réglages">⚙︎</button></div><div class="vzoom hidden"><span>1×</span><input type="range" class="vzr" aria-label="Zoom"><button type="button" class="vtorch hidden" aria-label="Lampe">🔦</button></div><div class="vmk"></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vland" aria-label="Filmer en paysage" title="Filmer en paysage">▭</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vrot off" aria-label="Retourner l'image" title="Retourner l'image">↻</button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
+  ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vgrid hidden"></div><div class="vlevel hidden"><i></i><span></span></div><div class="vtop"><span class="vprise"></span><button type="button" class="vposb" aria-label="Position de la caméra"></button><b class="vtitle"></b><span class="vtime">0:00</span><button type="button" class="vlg hidden" aria-label="Lancer Logic Pro en filmant" title="Logic Pro">🎹</button><button type="button" class="vset" aria-label="Réglages de la caméra" title="Réglages">⚙︎</button></div><div class="vzoom hidden"><span>1×</span><input type="range" class="vzr" aria-label="Zoom"><button type="button" class="vtorch hidden" aria-label="Lampe">🔦</button></div><div class="vmk"></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vland" aria-label="Filmer en paysage" title="Filmer en paysage">▭</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vrot off" aria-label="Retourner l'image" title="Retourner l'image">↻</button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
   ov.querySelector('.vtitle').textContent = title; document.body.append(ov);
   // Mode télécommandé : l'autre appareil (même compte) voit l'image, lance et arrête la vidéo
   let cam = null;
@@ -6265,7 +6265,23 @@ async function vrecOpen(parentId, team, title, opts) {
       if (nq !== q || nm !== cm) { setPref('camQ', nq); setPref('camMic', nm); if (await open() && cam) { cam.retrack(); cam.state(); } toast('Caméra : ' + nq + 'p' + (nm ? ' · micro externe' : '')); }
     };
   };
-  const close = () => { if (cam) { cam.end(); cam = null; } outStop(); clearInterval(wdT); clearInterval(flT); document.removeEventListener('visibilitychange', onVis); clearInterval(estT); clearInterval(lvT); clearInterval(lvlT); removeEventListener('devicemotion', onGrav); try { actx && actx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
+  // Logic Pro en vidéo normale (en mode télécommandé, c'est la télécommande qui s'en charge)
+  const lgB = ov.querySelector('.vlg'); let lgS = '?', lgHold = false;
+  const lgDraw = s => { if (s) lgS = s; lgB.classList.toggle('hidden', !!opts.remote || !(lgMine() || lgOn() || lgCam())); for (const k of ['on', 'off', 'ko']) lgB.classList.toggle('s-' + k, lgCam() && lgS === k); lgB.setAttribute('aria-pressed', lgCam()); };
+  const lgLook = async () => {
+    if (opts.remote || !lgCam()) return;
+    if (!lgMine() && !lgHold && sb && linked()) { lgHold = true; camJoin().catch(() => { camUsers = Math.max(0, camUsers - 1); lgHold = false; }); } // liaison gardée : départ plus rapide
+    const r = await lgState(); if (ov.isConnected && !(vrec && vrec.ov === ov)) lgDraw(r && r.ipad && r.ipad.length ? 'off' : 'ko');
+  };
+  lgB.onclick = () => {
+    haptic(); if (vrec) { toast(lgS === 'on' ? 'Départ envoyé à Logic. Il s\'arrêtera avec la vidéo.' : 'Logic n\'est pas lancé pour cette vidéo.'); return; }
+    if (lgCam() && lgS === 'ko') { logicSheet(); return; }
+    setPref('lgCam', lgCam() ? '' : '1'); lgDraw('?'); lgLook(); toast(lgCam() ? 'Logic se lancera avec la vidéo' + (lgNew() ? ', sur une nouvelle piste' : '') : 'Logic ne se lancera pas avec la vidéo');
+  };
+  const lgEnd = () => { clearInterval(lgT); if (lgHold) { lgHold = false; lgBusy.then(camLeave); } };
+  const lgT = setInterval(() => { if (!ov.isConnected) { lgEnd(); return; } lgDraw(); if (!vrec) lgLook(); }, 8000);
+  lgDraw(); lgLook();
+  const close = () => { lgEnd(); if (cam) { cam.end(); cam = null; } outStop(); clearInterval(wdT); clearInterval(flT); document.removeEventListener('visibilitychange', onVis); clearInterval(estT); clearInterval(lvT); clearInterval(lvlT); removeEventListener('devicemotion', onGrav); try { actx && actx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
   // après une prise en mode télécommandé, la caméra reste prête pour la suivante
   const ready = () => { ov.classList.remove('on'); ov.querySelector('.vtime').textContent = '0:00'; showPr(); outFit(); if (cam) { cam.busy(false); cam.state(); } };
   audioSess('play-and-record');
@@ -6290,7 +6306,7 @@ async function vrecOpen(parentId, team, title, opts) {
     stream.getVideoTracks()[0].addEventListener('ended', () => { if (vrec && vrec.mr === mr) vrecStop(); });
     { const v = vrec; mr.onstart = () => { v.t0 = Date.now() + sk; }; }
     if (cam) cam.busy(true);
-    mr.start(2000); keepAwake(true); ov.classList.add('on'); showPr();
+    mr.start(2000); if (!opts.remote && lgCam()) { me.lg = lgDraw; lgPress(true, lgDraw, true); } keepAwake(true); ov.classList.add('on'); showPr();
     me.fl = () => { if (flL.length < 2) return ''; const l = flL.slice().sort((a, b) => a - b), m = l.reduce((a, b) => a + b, 0) / l.length; return ' · ' + Math.round(m) + ' images/s (mini ' + Math.round(l[0]) + ', avant ' + Math.round(flRef) + ')' + (cam ? ' · direct ' + cam.level() : '') + (land ? out ? ' · redressée' : ' · paysage' : ''); };
     vrec.iv = setInterval(() => { ov.querySelector('.vtime').textContent = fmt((Date.now() - vrec.start) / 1000); }, 500);
     if (cam) cam.state();
@@ -6303,7 +6319,7 @@ async function vrecOpen(parentId, team, title, opts) {
   }
 }
 function vrecStop() {
-  const v = vrec; if (!v) return; const fl = v.fl ? v.fl() : ''; vrec = null; clearInterval(v.iv);
+  const v = vrec; if (!v) return; const fl = v.fl ? v.fl() : ''; vrec = null; clearInterval(v.iv); if (v.lg) lgPress(false, v.lg, true);
   const d = (Date.now() - v.start) / 1000;
   v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { const o = await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d, v.mem, { prise: v.prise, fixed: v.fixed, t0: v.t0, fl, marks: v.marks }); v.saved = true; if (v.cam) camSay('saved', { title: 'Prise ' + (o ? o.prise : v.prise) + (o && o.cam ? ' · ' + o.cam : '') + ' · ' + v.title, d, ok: !!o }); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } prFly.delete(v.fly); document.querySelectorAll('.vrec').forEach(x => x.__pr && x.__pr()); };
   try { v.mr.stop(); } catch (e) { v.mr.onstop(); }
@@ -6515,7 +6531,8 @@ function camHost(c) {
 // même compte, l'ordre passe par ce téléphone, app ouverte (« relais », canal privé des caméras).
 const LG_URL = 'http://127.0.0.1:47816', LG_APK = 'https://github.com/Billy-Leusky/Notes/releases/download/midi-android/SetsNotesMIDI.apk';
 const isAndroid = () => /Android/i.test(navigator.userAgent);
-const lgMine = () => pref('lgLocal', '') === '1', lgOn = () => pref('lgOn', '') === '1';
+const lgMine = () => pref('lgLocal', '') === '1', lgOn = () => pref('lgOn', '') === '1',
+  lgCam = () => pref('lgCam', '') === '1', lgNew = () => pref('lgNew', '') === '1'; // vidéo normale ; nouvelle piste à chaque prise
 let lgRec = false, lgBusy = Promise.resolve(), lgJoined = null;
 // Demande à la mini-app de ce téléphone. ms long la première fois : Chrome peut demander l'autorisation.
 async function lgAsk(path, post, ms = 2500) {
@@ -6542,11 +6559,14 @@ const lgSend = m => { const id = uid(); return lgMine() ? lgAsk('/envoi?m=' + m 
 const lgWhy = r => !r ? (lgMine() ? 'ouvre la mini-app « Sets & Notes MIDI ».' : 'le téléphone Android ne répond pas (app ouverte, écran allumé ?).') : 'l\'iPad n\'est pas relié (coche « Sets & Notes » dans RTP-MIDI).';
 // Départ et arrêt, l'un après l'autre. Si Logic tourne peut-être encore, on l'arrête d'abord : « Enregistrer »
 // appuyé deux fois l'arrêterait au lieu de le lancer.
-function lgPress(go, note) {
-  if (!lgOn()) return;
-  const stop = pref('lgStop', 'stop');
+// Nouvelle piste : la mini-app n'a que trois signaux, « Lecture » (play) sert donc à « nouvelle piste ».
+const lgStopKey = () => { const s = pref('lgStop', 'stop'); return s === 'play' && lgNew() ? 'stop' : s; };
+function lgPress(go, note, on = lgOn()) {
+  if (!on) return;
+  const stop = lgStopKey();
   lgBusy = lgBusy.then(async () => {
     if (go && lgRec && stop === 'stop') { await lgSend('stop'); await new Promise(r => setTimeout(r, 350)); }
+    if (go && lgNew()) { const p = await lgSend('play'); if (p && p.ok) await new Promise(r => setTimeout(r, 700)); } // le temps que Logic crée la piste
     const r = await lgSend(go ? 'rec' : stop), ok = !!(r && r.ok);
     if (ok) lgRec = go;
     if (note) note(ok ? (go ? 'on' : 'off') : 'ko');
@@ -6572,6 +6592,15 @@ function logicSheet() {
   const sh = sheet(`<p>Logic Pro (iPad)</p><div class="mlno lgst"><b>Recherche…</b><small></small></div>`
     + (and ? '<button class="ok lgpair">Relier ce téléphone</button>' : '')
     + '<label class="rhauto"><input type="checkbox" class="lgon"' + (lgOn() ? ' checked' : '') + '> Lancer Logic quand je filme avec la télécommande</label>'
+    + '<label class="rhauto"><input type="checkbox" class="lgcam"' + (lgCam() ? ' checked' : '') + '> Lancer Logic quand je filme une vidéo normale sur cet appareil</label>'
+    + '<label class="rhauto"><input type="checkbox" class="lgnew"' + (lgNew() ? ' checked' : '') + '> Nouvelle piste à chaque prise</label>'
+    + `<details class="hdet lgnewh hidden"><summary>Préparer « Nouvelle piste » dans Logic (une seule fois)</summary><ol class="mhelp">
+      <li>Dans Logic, touche ta piste audio pour la sélectionner.</li>
+      <li>⋯ › Learn MIDI. Dans cette fenêtre, ⋯ › <b>Create Assignment to Keyboard Shortcut</b>.</li>
+      <li>Cherche « track » (ou « piste ») et choisis le raccourci qui <b>duplique la piste</b>, sans son contenu. À défaut, celui qui crée une nouvelle piste.</li>
+      <li>Touche <b>« ＋ Piste »</b> ci-dessous, puis Stop Learning.</li>
+      <li>Vérifie : « ＋ Piste » doit ajouter une piste vide, sans ouvrir de fenêtre. Sinon, essaie un autre raccourci.</li>
+      <li>Si tu avais associé « Lecture » à autre chose dans Logic, supprime cette association : c'est le même signal.</li></ol></details>`
     + '<small>Tester (et associer dans Logic)</small><div class="mrow lgtest"><button type="button" data-lg="rec">● Départ</button><button type="button" data-lg="stop">■ Arrêt</button><button type="button" data-lg="play">▶ Lecture</button></div>'
     + '<small>Pour arrêter, envoyer</small><div class="seg lgseg"><button data-ls="stop">Arrêt</button><button data-ls="play">Lecture</button><button data-ls="rec">Départ</button></div>'
     + `<details class="hdet"${pref('lgLocal', '') || lgOn() ? '' : ' open'}><summary>Installer et relier (une seule fois)</summary><ol class="mhelp">
@@ -6595,7 +6624,10 @@ function logicSheet() {
     sh.querySelectorAll('[data-lg]').forEach(b => { b.disabled = !link; });
   };
   const look = async () => { if (busy) return; busy = true; try { const r = await lgState(); if (sh.isConnected) draw(r); } finally { busy = false; } };
-  const seg = () => sh.querySelectorAll('[data-ls]').forEach(b => b.classList.toggle('on', b.dataset.ls === pref('lgStop', 'stop')));
+  const seg = () => {
+    sh.querySelectorAll('[data-ls]').forEach(b => { b.classList.toggle('on', b.dataset.ls === lgStopKey()); if (b.dataset.ls === 'play') b.classList.toggle('hidden', lgNew()); });
+    sh.querySelector('[data-lg=play]').textContent = lgNew() ? '＋ Piste' : '▶ Lecture'; sh.querySelector('.lgnewh').classList.toggle('hidden', !lgNew());
+  };
   sh.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.ls) { setPref('lgStop', b.dataset.ls); seg(); haptic(); return; }
@@ -6613,6 +6645,8 @@ function logicSheet() {
     }
   });
   sh.querySelector('.lgon').onchange = e => { setPref('lgOn', e.target.checked ? '1' : ''); haptic(); };
+  sh.querySelector('.lgcam').onchange = e => { setPref('lgCam', e.target.checked ? '1' : ''); haptic(); };
+  sh.querySelector('.lgnew').onchange = e => { setPref('lgNew', e.target.checked ? '1' : ''); if (e.target.checked) sh.querySelector('.lgnewh').open = true; seg(); haptic(); };
   seg(); if (and && !lgMine()) draw(null); else look();
   const t = setInterval(() => { if (!sh.isConnected) { clearInterval(t); return; } if (!document.hidden && !(and && !lgMine())) look(); }, 4000);
 }
@@ -10813,6 +10847,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [215, 'Logic Pro : il peut aussi se lancer quand tu filmes une vidéo normale (bouton 🎹 en haut de la caméra), et créer une nouvelle piste à chaque prise. À activer dans Réglages › Logic Pro (iPad).'],
   [214, 'Logic Pro sur iPad : « Tout filmer » peut aussi lancer et arrêter l\'enregistrement dans Logic, par le Wi-Fi. Il faut la mini-app « Sets & Notes MIDI » sur un téléphone Android : tout est expliqué dans Réglages › Logic Pro (iPad).'],
   [213, 'Accueil : le bouton + est revenu à sa place, au-dessus de la barre du bas, à droite.'],
   [212, 'L\'app est plus claire et plus facile à toucher : textes plus lisibles, boutons plus grands, menus « ⋯ » écrits en toutes lettres. Rien n\'a été retiré, mais quelques boutons ont changé de place :'],
