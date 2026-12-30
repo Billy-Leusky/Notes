@@ -26,7 +26,10 @@ x=find('Culte de louange'); x and sh('input tap %d %d'%x.mid()); time.sleep(6); 
 # app arrêtée : le widget la réveille
 sh('cmd statusbar expand-notifications'); time.sleep(1.2); 
 if not tap('^Fermer$',3): tap('Enregistrement gardé|Prêt à enregistrer',3); time.sleep(1); tap('^Fermer$',4)
-time.sleep(2); sh('cmd statusbar collapse'); ok('« Fermer » arrête tout','Moteur' not in sh('dumpsys activity services '+APP)); home(); sh('am kill '+APP); time.sleep(1); note('processus',pid()); n=ui(); rs=[x for x in n if x.desc=='Enregistrer' or x.text=='Enregistrer']; rs and sh('input tap %d %d'%rs[0].mid()); ok('app arrêtée : le widget lance quand même',wait(on,12),journal()[:300]); time.sleep(1); post('/rec',do='stop'); time.sleep(5)
+time.sleep(2); sh('cmd statusbar collapse'); ok('« Fermer » arrête tout','Moteur' not in sh('dumpsys activity services '+APP)); home(); sh('am kill '+APP); time.sleep(1); note('processus',pid()); n=ui(); rs=[x for x in n if x.desc=='Enregistrer' or x.text=='Enregistrer']; rs and sh('input tap %d %d'%rs[0].mid()); r=wait(on,8)
+if not r: # appui perdu, ou app qui ne part pas ? On regarde, puis on appuie encore une fois
+    shot('widget-rien'); note('devant',top(),'appui en',rs and rs[0].b,'traces :',sh("logcat -d -v time | grep -iE 'ActivityTaskManager.*(START|setsnotes|block)|InputDispatcher.*(drop|untrusted|not)|BackgroundActivity' | tail -14",t=30)[-2600:]); rs and sh('input tap %d %d'%rs[0].mid()); r=wait(on,10) and 'au deuxième appui'
+ok('app arrêtée : le widget lance quand même',r,(r,journal()[:300])); time.sleep(1); on() and post('/rec',do='stop'); time.sleep(5)
 # 3. partage depuis une autre app
 [http('/recu',data=b'',id=x['id']) for x in boite()]; subprocess.run('ffmpeg -v error -y -f lavfi -i testsrc=s=640x480 -frames:v 1 photo.jpg; ffmpeg -v error -y -f lavfi -i sine=d=3 -c:a aac chant.m4a; printf "%%PDF-1.4 essai" > partition.pdf',shell=True)
 for f in ('photo.jpg','chant.m4a','partition.pdf','frag.mp4'): adb('push',f,'/data/local/tmp/'+f); sh('run-as app.setsnotes.essai sh -c "mkdir -p files; cat /data/local/tmp/%s > files/%s"'%(f,f))

@@ -135,7 +135,7 @@ def son(name):
         lv=20*np.log10(np.sqrt((x**2).mean())+1e-9)
         if lv<-60: r.append((round(float(lv)),0,0)); continue
         hz=np.abs(np.fft.rfft(x*np.hanning(len(x)))).argmax()*48000/len(x); f=min((440,660),key=lambda h: abs(h-hz)); f=f if abs(f-hz)<15 else hz; z=x*np.exp(-2j*np.pi*f*np.arange(len(x))/48000); z=z[:len(z)//480*480].reshape(-1,480).mean(1)
-        d=np.angle(z[1:]*z[:-1].conj()); m=float(np.median(d)); r.append((round(float(lv),1),round(f+m*100/2/np.pi,1),int((np.abs(np.angle(np.exp(1j*(d-m))))>.5).sum()))) # hauteur la plus fréquente ; coupure = la note saute d'un coup
+        d=np.angle(z[1:]*z[:-1].conj()); m=float(np.median(d)); r.append((round(float(lv),1),round(float(f+m*100/2/np.pi),1),int((np.abs(np.angle(np.exp(1j*(d-m))))>.5).sum()))) # hauteur la plus fréquente ; coupure = la note saute d'un coup
     return r
 def essai(aide=None):
     r=rec('start',t='Essai du micro'); time.sleep(.6); aide and aide(); time.sleep(3); r=rec('stop'); take(r['id']); http('/recu',data=b'',id=r['id']); v=son('son.m4a'); return v if max(x[0] for x in v)>-60 else (note('micro simulé muet',v) or None)
@@ -143,10 +143,11 @@ def temoin():
     """Le même micro simulé, écouté par d'autres que nous : Chrome, puis le matériel en direct."""
     sh('pm grant com.android.chrome android.permission.RECORD_AUDIO'); go(); wait(lambda: js('document.visibilityState')=='visible',15)
     b=js("""(async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:{channelCount:2,echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),m=new MediaRecorder(s,{audioBitsPerSecond:256000}),o=[];m.ondataavailable=e=>o.push(e.data);m.start();await new Promise(z=>setTimeout(z,6000));await new Promise(z=>{m.onstop=z;m.stop()});s.getTracks().forEach(t=>t.stop());const b=new Uint8Array(await new Blob(o).arrayBuffer());let t='';for(let i=0;i<b.length;i+=8192)t+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(t)})()""",t=40,gesture=True); home()
-    if isinstance(b,str): open('chrome.webm','wb').write(base64.b64decode(b)); note('témoin, Chrome :',son('chrome.webm'))
+    c=None
+    if isinstance(b,str): open('chrome.webm','wb').write(base64.b64decode(b)); c=son('chrome.webm'); note('témoin, Chrome :',c)
     else: note('témoin, Chrome : raté',b)
     x=sh('tinycap /data/local/tmp/m.wav -D 0 -d 0 -c 2 -r 48000 -b 16 -T 5 2>&1',t=20); w=adb('exec-out','cat','/data/local/tmp/m.wav',raw=True); open('direct.wav','wb').write(w)
-    note('témoin, matériel :',son('direct.wav') if len(w)>99000 else x[-200:])
+    note('témoin, matériel :',son('direct.wav') if len(w)>99000 else x[-200:]); return c
 def relance(): open('/tmp/micro.relance','w').write(str(time.time()))
 def tuile():
     """Ce qu'affiche notre bouton du volet rapide (lu dans le système : uiautomator attend le calme et n'y arrive pas pendant un enregistrement)."""
@@ -155,7 +156,7 @@ def flags(*more): # Chrome sans écran de bienvenue ; « site vérifié » simul
     f='chrome --disable-fre --no-first-run --no-default-browser-check --disable-notifications-permission-prompt '+' '.join(more); subprocess.run(['adb','shell',"echo '%s' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line"%f]); sh('am force-stop com.android.chrome')
 def prepare(perms=True,seen=True):
     """App neuve, prête à l'emploi."""
-    sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put system screen_off_timeout 600000'); adb('forward','tcp:47816','tcp:47816')
+    sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put system screen_off_timeout 600000; settings put secure immersive_mode_confirmations confirmed'); adb('forward','tcp:47816','tcp:47816')
     if perms:
         for p in ('RECORD_AUDIO','POST_NOTIFICATIONS'): sh('pm grant %s android.permission.%s'%(APP,p))
         sh('dumpsys deviceidle whitelist +'+APP)

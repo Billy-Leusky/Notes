@@ -8,8 +8,8 @@ echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sud
 (sudo apt-get install -y -q ffmpeg > /tmp/apt.log 2>&1 || (sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ffmpeg > /tmp/apt.log 2>&1); pip install -q --break-system-packages pillow websocket-client numpy grpcio grpcio-tools 2>&1 | tail -1) & P=$!
 IMG="system-images;android-$API;google_apis;x86_64"; yes 2>/dev/null | $SM/sdkmanager --install "$IMG" emulator platform-tools > /tmp/sdk.log 2>&1 || { tail -5 /tmp/sdk.log; exit 1; }
 wait $P
-OPT=''; if [ "$ESSAI" = son ]; then # la carte son simulée des images récentes (virtio) reste muette, même pour Chrome : on essaie avec l'ancienne
-  F=$ANDROID_HOME/system-images/android-$API/google_apis/x86_64/advancedFeatures.ini; echo "carte son demandée par l'image : $(grep -i snd "$F" | tr '\n' ' ')"; sed -i -E 's/^(VirtioSnd[A-Za-z]*) *=.*/\1 = off/I' "$F"; OPT='-feature -VirtioSndCard'
+OPT=''; if [ "${API%%.*}" -ge 34 ]; then # la carte son simulée des images récentes (virtio) reste muette, même pour Chrome ; sans carte son, Android donne au micro une note pure
+  F=$ANDROID_HOME/system-images/android-$API/google_apis/x86_64/advancedFeatures.ini; sed -i -E 's/^(VirtioSnd[A-Za-z]*) *=.*/\1 = off/I' "$F"; OPT='-feature -VirtioSndCard'
 fi
 echo no | $SM/avdmanager create avd -n t -k "$IMG" -d pixel_6 --force > /dev/null; printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=5G\nhw.keyboard=no\nhw.audioInput=yes\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini" || rate 'téléphone simulé non créé'
 emulator -avd t $OPT -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-metrics -grpc 8554 -camera-back none -camera-front none -timezone Europe/Paris > /tmp/emu.log 2>&1 & E=$!

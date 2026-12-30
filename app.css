@@ -1,4 +1,4 @@
-/* Sets & Notes v220 */
+/* Sets & Notes v221 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2903,3 +2903,5 @@ body:has(.sheet) #undopill.on{transform:translate(-50%,0)}
 .apbusy{text-align:center;padding:18px 0}.apbusy.hidden{display:none}
 .lgsh .mhelp .lgapp{display:inline;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;color:var(--acc);font:inherit;font-weight:600;box-shadow:none}
 .toast{box-sizing:border-box;width:max-content;max-width:min(calc(100vw - 32px),440px)}
+/* Carte du prochain set : son nom est un vrai bouton (lecteur d'écran, clavier) */
+.hero h2 button{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;margin:0;padding:0;min-height:0;text-align:left}

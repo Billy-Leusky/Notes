@@ -11,7 +11,7 @@ def notif():
         if y: sh('input tap %d %d'%y.mid()); time.sleep(1); n=ui()
     return n
 # 0. le micro simulé donne-t-il un son ? (selon les versions d'Android, il faut l'aider)
-sonne=None
+sonne=None # note attendue ensuite : celle qu'entend Chrome
 for nom,aide in (('tel quel',None),('relancé micro ouvert',relance),('micro de l’ordinateur permis',lambda: note(adb('emu','avd','hostmicon'))),('permis et relancé',relance)):
     v=essai(aide)
     if v: sonne=aide or (lambda: None); note('micro simulé :',nom,v); break
@@ -19,12 +19,12 @@ def ecoute(): time.sleep(.6); sonne and sonne()
 if not sonne: # muet pour nous : l'est-il pour tout le monde ? (Chrome, puis le matériel simulé lui-même)
     r=rec('start',t='Essai du micro',mode='voice'); time.sleep(3); r=rec('stop'); take(r['id']); http('/recu',data=b'',id=r['id']); note('témoin, l’app en mode voix :',son('son.m4a'))
     note('matériel :',sh('getprop | grep -iE "audio|virtio|snd"; cat /proc/asound/cards /proc/asound/pcm; which tinycap').replace('\n',' | '))
-temoin()
+T=temoin() or []
 # 1. écran éteint, veille profonde, 12 s
 r=rec('start',t='Essai écran éteint'); ecoute(); ok('démarre (demandé par la page)',r.get('ok'),r); note(re.findall(r'types=\S+|foregroundServiceType=\S+',sh('dumpsys activity services '+APP))[:3]); time.sleep(3); t0=etat()['rec']['ms']; w0=time.time()
 screen(False); sh('dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle'); note('veille',sh('dumpsys deviceidle get deep')); time.sleep(6); rec('marque'); time.sleep(5); e=etat(); gap=e['rec']['ms']-t0-(time.time()-w0)*1000; ok('écran éteint et veille profonde : aucun trou',not awake() and -400<gap<1500,'écart %d ms'%gap); ok('micro pas coupé par Android',e['rec']['tu']==False,e['rec'])
 r=rec('stop'); sh('dumpsys deviceidle unforce; dumpsys battery reset'); screen(True); ok('rangé',r.get('ok') and len(r['marks'])==1,r); p=take(r['id']); st=(p.get('streams') or [{}])[0]; ok('fichier normal, bonne durée',abs(dur(p)-r['d'])<.1 and st.get('codec_name')=='aac' and st.get('sample_rate')=='48000',p)
-v=son('son.m4a'); note('son (dB, Hz, coupures)',v); sonne and ok('bon son, à la bonne hauteur',any(abs(x[1]-h)<4 for x in v for h in (440,660)),v); note('fiche',{k:r.get(k) for k in ('d','s')},[{k:x.get(k) for k in ('ch','micro','mode','mono')} for x in boite() if x['id']==r['id']])
+v=son('son.m4a'); note('son (dB, Hz, coupures)',v); sonne and ok('bon son, à la même hauteur que Chrome',T and all(abs(x[1]-y[1])<4 for x,y in zip(v,T)),(v,T)); sdk>=34 and ok('aucune coupure, même en veille',sonne and not any(x[2] for x in v),v); note('fiche',{k:r.get(k) for k in ('d','s')},[{k:x.get(k) for k in ('ch','micro','mode','mono')} for x in boite() if x['id']==r['id']])
 ok('récupéré : ne revient plus, mais reste gardé',http('/recu',data=b'',id=r['id'])['ok'] and not any(x['id']==r['id'] for x in boite()))
 # 2. pause
 r=rec('start',mode='voice'); time.sleep(2); rec('pause'); a=etat()['rec']['ms']; time.sleep(2); b=etat()['rec']; rec('resume'); time.sleep(1.5); c=etat()['rec']['ms']; r=rec('stop'); ok('pause : le micro s’arrête, puis reprend',b['ms']-a<120 and b['pause'] and 1000<c-a<2400,(a,b['ms'],c)); ok('voix : mono',(take(r['id']).get('streams') or [{}])[0].get('channels')==1); http('/recu',data=b'',id=r['id'])

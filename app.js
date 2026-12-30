@@ -1,4 +1,4 @@
-// Sets & Notes v220
+// Sets & Notes v221
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -4856,8 +4856,8 @@ function renderSets() {
     const days = d ? Math.round((dParse(s.date) - dParse(today)) / 864e5) : null;
     const when = days == null ? 'Prochain set' : days === 0 ? 'Aujourd\'hui' : days === 1 ? 'Demain' : 'Dans ' + days + ' jours';
     const R = myRoles(), mine = R.includes('lead') ? myLeadItems(s) : [], prep1 = R.length && !R.includes('dm') && !R.includes('lead');
-    return `<div class="hero${prep1 ? ' prep1' : ''}" data-set="${esc(s.id)}" role="button" tabindex="0"><div class="hl"><span>${when}</span>${d ? `<em>${esc([d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), s.time && s.time.replace(':', 'h'), s.place].filter(Boolean).join(' · '))}</em>` : ''}</div>`
-      + `<h2>${esc(clean(s.name || '') || 'Set sans nom')}</h2>`
+    return `<div class="hero${prep1 ? ' prep1' : ''}" data-set="${esc(s.id)}"><div class="hl"><span>${when}</span>${d ? `<em>${esc([d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), s.time && s.time.replace(':', 'h'), s.place].filter(Boolean).join(' · '))}</em>` : ''}</div>`
+      + `<h2><button type="button">${esc(clean(s.name || '') || 'Set sans nom')}</button></h2>` // le nom est le bouton : lecteur d'écran et clavier atteignent aussi « Mode scène »
       + `<ol>${its.slice(0, 4).map(it => `<li${mine.includes(it) ? ' class="mine"' : ''}><span>${esc(itemTitle(it))}${(R.includes('choriste') || R.includes('dm')) && clean(it.lead || '') ? ` <small>${esc(clean(it.lead))}</small>` : ''}</span>${itemKey(it) ? `<b>${esc(keyLabel(itemKey(it)))}</b>` : ''}</li>`).join('')}${its.length > 4 ? `<li class="more">+ ${its.length - 4} autre${its.length > 5 ? 's' : ''}</li>` : ''}${its.length ? '' : '<li class="more">Aucun chant pour l\'instant</li>'}</ol>` + roleLines(s)
       + (its.length ? `<button class="hplay" data-play="${esc(s.id)}" type="button"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Mode scène</button>` : '') + (its.length ? `<button class="hprep" data-prep="${esc(s.id)}" type="button">Me préparer${prepTxt(s)}</button>` : '') + (s.demo ? '<button type="button" class="hdemo" data-demox>Retirer l\'exemple</button>' : '') + '</div>';
   };
