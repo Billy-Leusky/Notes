@@ -22,7 +22,7 @@ public class Accueil extends Activity {
     StringBuilder h = new StringBuilder("#k=").append(Reg.key(this)); if (!what.isEmpty()) h.append("&ouvrir=").append(Uri.encode(what)); h.append("&n=").append(Long.toString(System.currentTimeMillis(), 36)); // jamais deux fois la même adresse : la page ouverte réagit sans se recharger
     nav = new Navigateur(this, Navigateur.SITE + h, () -> { opened = true; overridePendingTransition(0, 0); });
   }
-  @Override protected void onResume() { super.onResume(); if (nav != null && !opened) { Moteur.go(this, null); if (!asked) { asked = true; nav.open(); } } }
+  @Override protected void onResume() { super.onResume(); Reg.icon(this); if (nav != null && !opened) { Moteur.go(this, null); if (!asked) { asked = true; nav.open(); } } }
   private boolean asked;
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putBoolean("opened", opened); }
   @Override protected void onRestart() { super.onRestart(); if (opened) finish(); }

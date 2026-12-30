@@ -18,6 +18,7 @@
   <uses-feature android:name="android.hardware.microphone" android:required="false"/>
   <queries>
     <package android:name="app.setsnotes.midi"/>
+    <package android:name="app.setsnotes.rec"/>
     <package android:name="com.android.chrome"/>
     <package android:name="com.android.settings"/>
     <intent><action android:name="android.support.customtabs.action.CustomTabsService"/></intent>
@@ -31,11 +32,13 @@
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
       <meta-data android:name="android.app.shortcuts" android:resource="@xml/raccourcis"/>
     </activity>
-    <!-- Deuxième icône : c'est elle qu'on choisit pour « deux appuis sur le bouton d'alimentation » -->
+    <!-- Écran d'enregistrement ; ouvert aussi par la petite app « Enregistrer » (dossier bouton), celle qu'on choisit pour les deux appuis -->
     <activity android:name=".Enregistrer" android:exported="true" android:label="@string/enregistrer" android:icon="@mipmap/icone_rec" android:theme="@style/Micro" android:launchMode="singleTask" android:taskAffinity="app.setsnotes.rec" android:excludeFromRecents="true"
-        android:showWhenLocked="true" android:turnScreenOn="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density">
+        android:showWhenLocked="true" android:turnScreenOn="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density"/>
+    <!-- Son icône, retirée quand la petite app « Enregistrer » apporte la sienne -->
+    <activity-alias android:name=".Icone" android:targetActivity=".Enregistrer" android:exported="true" android:label="@string/enregistrer" android:icon="@mipmap/icone_rec">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-    </activity>
+    </activity-alias>
     <activity android:name=".Reglages" android:exported="true" android:label="@string/reglages" android:taskAffinity="app.setsnotes.reglages" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density">
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="setsnotes" android:host="reglages"/></intent-filter>
       <intent-filter><action android:name="android.intent.action.APPLICATION_PREFERENCES"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>

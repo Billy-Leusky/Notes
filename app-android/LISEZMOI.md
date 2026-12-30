@@ -28,6 +28,7 @@ publication s'arrête si elle ne correspond plus. La même empreinte est dans `.
 | `Moteur` | service : enregistrement, notification, liaison avec la page |
 | `Enregistreur`, `Mp4`, `Stereo` | micro → fichier .m4a, récupérable même après une coupure nette |
 | `Enregistrer`, `Tuile`, `Widget*` | deux appuis sur le bouton d'alimentation, volet rapide, widgets |
+| `bouton/` | petite app « Enregistrer » (`app.setsnotes.rec`) : lance l'enregistreur, pour la liste des deux appuis de Samsung |
 | `Pont`, `LocalHttp` | la page parle à l'app sur 127.0.0.1:47816, avec une clé propre au téléphone |
 | `RtpMidi` | liaison MIDI Wi-Fi avec l'iPad |
 | `Galerie`, `Partage`, `Boite` | vidéos dans la galerie, fichiers reçus, enregistrements en attente |

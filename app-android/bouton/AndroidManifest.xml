@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- « Enregistrer » : toute petite app qui lance l'enregistreur de Sets & Notes. La liste de Samsung (deux appuis sur le bouton
+     d'alimentation) ne montre qu'une ligne par app : il faut donc une app à part. Elle ne demande aucune autorisation. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.setsnotes.rec" android:versionCode="1" android:versionName="1.0">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+  <queries><package android:name="app.setsnotes"/></queries>
+  <application android:label="Enregistrer" android:icon="@mipmap/icone_rec" android:theme="@style/Voile" android:allowBackup="false" android:supportsRtl="false">
+    <activity android:name=".Appui" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" android:showWhenLocked="true" android:turnScreenOn="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+  </application>
+</manifest>

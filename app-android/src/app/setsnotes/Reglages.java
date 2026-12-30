@@ -35,7 +35,8 @@ public class Reglages extends Activity {
     if (Reg.installed(this, "app.setsnotes.midi")) step(c, "Ancienne app « Sets & Notes MIDI »", "Celle-ci la remplace : elles ne peuvent pas marcher ensemble.", "Désinstaller", () -> !Reg.installed(this, "app.setsnotes.midi"), v -> open(new Intent(Intent.ACTION_DELETE, Uri.parse("package:app.setsnotes.midi")), new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:app.setsnotes.midi"))));
 
     c = card("Deux appuis sur le bouton d'alimentation"); p(c, "Une fois réglé, deux appuis rapides lancent un enregistrement, où que tu sois.");
-    p(c, "1.  Ouvre Paramètres › Fonctions avancées › Bouton latéral (ou « Touche latérale »).\n2.  Active « Double pression » (ou « Double appui »).\n3.  Choisis « Ouvrir une application » (ou « Applications »), puis « Enregistrer », l'icône ronde au micro rouge."); act(c, "Ouvrir les paramètres", v -> sideKey());
+    step(c, "1.  Le bouton « Enregistrer »", "Une toute petite app à part : la liste de Samsung n'en montre qu'une ligne chacune.", "Installer", () -> Reg.installed(this, Reg.BOUTON), v -> { Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Billy-Leusky/Notes/releases/download/app-android/Enregistrer.apk")); open(i, i); });
+    p(c, "2.  Ouvre Paramètres › Fonctions avancées › Bouton latéral (ou « Touche latérale »).\n3.  Active « Double appui » (ou « Double pression »).\n4.  Choisis « Ouvrir une application » (ou « Applications »), puis « Enregistrer », l'icône ronde au micro rouge."); act(c, "Ouvrir les paramètres", v -> sideKey());
     LinearLayout two = choice(c, "Deux appuis pendant un enregistrement", "deux", "stop", "Arrêter", "stop", "Repère", "marque", "Voir", "voir"); two.setTag("deux"); p(c, "Sans regarder l'écran : une vibration franche, ça enregistre ; une double vibration qui finit longue, c'est gardé.");
 
     c = card("À portée de main"); boolean pin = AppWidgetManager.getInstance(this).isRequestPinAppWidgetSupported();
@@ -56,7 +57,7 @@ public class Reglages extends Activity {
     LinearLayout foot = u.col(); foot.setPadding(u.dp(18), u.dp(8), u.dp(18), u.dp(12)); foot.addView(u.button(first ? "Ouvrir Sets & Notes" : "Revenir à Sets & Notes", u.col(R.color.or_plein), u.col(R.color.sur_or), v -> leave()), Ui.lp(-1, -2, 0)); root.addView(foot, Ui.lp(-1, -2, 0)); setContentView(root);
   }
   private final List<Runnable> fresh = new ArrayList<>();
-  @Override protected void onResume() { super.onResume(); Moteur.go(this, null); for (Runnable r : fresh) r.run(); tick.run(); }
+  @Override protected void onResume() { super.onResume(); Reg.icon(this); Moteur.go(this, null); for (Runnable r : fresh) r.run(); tick.run(); }
   @Override protected void onPause() { h.removeCallbacks(tick); super.onPause(); }
   private void leave() { Reg.set(this, "vu", "1"); startActivity(Accueil.intent(this, "")); finish(); }
 

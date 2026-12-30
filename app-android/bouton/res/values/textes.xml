@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources><color name="icone_fond">#0B0B0C</color><style name="Voile" parent="@android:style/Theme.Translucent.NoTitleBar"><item name="android:windowAnimationStyle">@null</item><item name="android:backgroundDimEnabled">false</item></style></resources>

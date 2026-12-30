@@ -1,5 +1,6 @@
 package app.setsnotes;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -26,6 +27,9 @@ final class Reg {
   static boolean may(Context c, String perm) { return c.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED; }
   static boolean mic(Context c) { return may(c, android.Manifest.permission.RECORD_AUDIO); }
   static boolean notes(Context c) { return Build.VERSION.SDK_INT < 33 || may(c, android.Manifest.permission.POST_NOTIFICATIONS); }
+  static final String BOUTON = "app.setsnotes.rec";
+  /** Une seule icône « Enregistrer » : la nôtre s'efface quand la petite app est installée, et revient sinon. */
+  static void icon(Context c) { ComponentName n = new ComponentName(c, "app.setsnotes.Icone"); int w = installed(c, BOUTON) ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT; PackageManager m = c.getPackageManager(); if (m.getComponentEnabledSetting(n) != w) m.setComponentEnabledSetting(n, w, PackageManager.DONT_KILL_APP); }
   static boolean installed(Context c, String pkg) { try { c.getPackageManager().getPackageInfo(pkg, 0); return true; } catch (PackageManager.NameNotFoundException e) { return false; } }
   static String version(Context c) { try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return ""; } }
   /** Petit journal (20 lignes) montré dans « Diagnostic » : utile pour comprendre à distance un téléphone qu'on n'a pas en main. */
