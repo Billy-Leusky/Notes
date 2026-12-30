@@ -106,6 +106,13 @@ def js(expr,url='Notes',t=20,gesture=False):
     while True:
         m=json.loads(w.recv())
         if m.get('id')==1: w.close(); r=m.get('result',{}); return r.get('result',{}).get('value') if 'exceptionDetails' not in r else {'exc':r['exceptionDetails'].get('exception',{}).get('description') or r['exceptionDetails'].get('text')}
+LNA="(async()=>{for(const name of ['loopback-network','local-network-access'])try{return (await navigator.permissions.query({name})).state}catch(e){}return ''})()"
+def relier(photo=False):
+    """Chrome récent : la page explique, puis Chrome demande (une seule fois) l'accès aux applis du téléphone."""
+    wait(lambda: js('document.readyState')=='complete',30); s=js(LNA)
+    if s!='prompt': return s or 'pas demandé'
+    x=wait(lambda: find('^Continuer$'),20); photo and shot('relier'); x and sh('input tap %d %d'%x.mid()); time.sleep(2); photo and shot('relier-chrome'); tap('^(Autoriser|Allow)$',10); time.sleep(2); return js(LNA)
+FICHES="""(async()=>{const d=await new Promise((o,n)=>{const r=indexedDB.open('notes-app');r.onsuccess=()=>o(r.result);r.onerror=n}),a=n=>new Promise(o=>{const r=d.transaction(n).objectStore(n).getAll();r.onsuccess=()=>o(r.result)}),R=await a('recs'),A=await a('audio');d.close();return R.filter(r=>!r.deleted).map(r=>({t:r.title,ou:r.parentId,tel:!!(r.cap||{}).tel,m:(r.marks||[]).length,s:((A.find(x=>x.id===r.id)||{}).blob||{}).size||0}))})()""" # enregistrements rangés dans la page
 def flags(*more): # Chrome sans écran de bienvenue ; « site vérifié » simulé tant que le petit dépôt de preuve n'existe pas
     f='chrome --disable-fre --no-first-run --no-default-browser-check --disable-notifications-permission-prompt '+' '.join(more); subprocess.run(['adb','shell',"echo '%s' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line"%f]); sh('am force-stop com.android.chrome')
 def prepare(perms=True,seen=True):
@@ -114,7 +121,7 @@ def prepare(perms=True,seen=True):
     if perms:
         for p in ('RECORD_AUDIO','POST_NOTIFICATIONS'): sh('pm grant %s android.permission.%s'%(APP,p))
         sh('dumpsys deviceidle whitelist +'+APP)
-    if seen: go('Reglages'); wait(lambda: etat().get('ok'),15); tap('^Ouvrir Sets',10); time.sleep(2); token(); home()
+    if seen: go('Reglages'); wait(lambda: etat().get('ok'),15); tap('^Ouvrir Sets',10); time.sleep(2); token(); note('accès de la page à l’app :',relier()); home()
 def end(title):
     err=[l for l in adb('logcat','-d','-b','crash').split('\n') if 'beginning of' not in l]; crash=[l for l in err if APP in l]
     if crash: note('PLANTAGES'); print('\n'.join(err[:60]))

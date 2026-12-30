@@ -51,7 +51,7 @@
     <service android:name=".Moteur" android:exported="false" android:foregroundServiceType="microphone|connectedDevice"/>
     <service android:name=".Tuile" android:exported="true" android:label="@string/enregistrer" android:icon="@drawable/ic_micro" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
       <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
-      <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false"/>
+      <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/><meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
     </service>
     <receiver android:name=".WidgetSet" android:exported="false" android:label="@string/w_set">
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_set"/>

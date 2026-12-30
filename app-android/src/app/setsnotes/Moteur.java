@@ -22,7 +22,7 @@ import org.json.*;
 public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   static volatile Moteur me; static volatile String error = "";
   private static final int NOTE = 1, INFO = 2; private static final long IDLE = 3 * 3600_000L;
-  Pont pont; Boite boite; private volatile Enregistreur enr; private volatile JSONObject fiche; volatile String lastSaved = ""; volatile long lastMs; private volatile boolean front, micOk; private long bornAt;
+  Pont pont; Boite boite; private volatile Enregistreur enr; private volatile JSONObject fiche; volatile String lastSaved = ""; volatile long lastMs; private volatile boolean front, micOk, toFile; private long bornAt;
   private NsdManager nsd; private NsdManager.RegistrationListener reg; private PowerManager.WakeLock wakeRec, wakeMidi; private WifiManager.WifiLock wifi; private WifiManager.MulticastLock multi; private ConnectivityManager cm; private ConnectivityManager.NetworkCallback net;
   private final Handler main = new Handler(Looper.getMainLooper()); private final ExecutorService work = Executors.newSingleThreadExecutor(); private String shown = "";
 
@@ -38,7 +38,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
     net = new ConnectivityManager.NetworkCallback() { @Override public void onAvailable(Network n) { vpn(); } @Override public void onLost(Network n) { vpn(); } @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { vpn(); } };
     cm.registerNetworkCallback(new NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), net);
     work.execute(() -> { int n = boite.tidy("", System.currentTimeMillis()); if (n > 0) { info("Enregistrement récupéré", "Le téléphone avait coupé l'app : ce qui était enregistré est gardé, dans Sets & Notes."); pont.moved(); } open(0); });
-    main.postDelayed(this::idle, 60_000);
+    main.postDelayed(this::idle, 60_000); tile();
   }
 
   @Override public int onStartCommand(Intent i, int flags, int id) {
@@ -76,7 +76,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   @Override public void onDestroy() {
     me = null; main.removeCallbacksAndMessages(null); unannounce(); try { cm.unregisterNetworkCallback(net); } catch (RuntimeException e) { /* déjà retiré */ }
     Pont p = pont; new Thread(() -> { if (enr != null) quiet("stop"); p.stop(); work.shutdown(); for (PowerManager.WakeLock w : new PowerManager.WakeLock[] {wakeRec, wakeMidi}) if (w.isHeld()) w.release(); if (wifi.isHeld()) wifi.release(); if (multi.isHeld()) multi.release(); }).start(); // réseau et fichiers : jamais sur le fil de l'écran
-    Widgets.recording(this, false, 0, false); super.onDestroy();
+    Widgets.recording(this, false, 0, false); tile(); super.onDestroy();
   }
 
   // ---------- Enregistrement ----------
@@ -130,7 +130,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
     Enregistreur e = enr; JSONObject o = fiche; e.end(); if (e.kept() >= 0) o.put("mono", e.kept() == 0 ? "gauche" : "droite"); o.put("ch", e.channels).put("micro", e.mic);
     boolean ok; try { ok = boite.finish(o, false); } catch (IOException x) { ok = false; Reg.log(this, "rangement : " + x); } // le son brut reste là : nouvel essai au prochain démarrage
     if (!ok && boite.raw(o.getString("id")).length() < 4000) boite.drop(o.getString("id"));
-    lastMs = e.ms(); lastSaved = ok ? o.getString("id") : ""; enr = null; fiche = null; locks(); buzz(4); state();
+    lastMs = e.ms(); lastSaved = ok ? o.getString("id") : ""; toFile = ok; enr = null; fiche = null; locks(); buzz(4); state();
     if (!why.isEmpty()) info(why.equals("place") ? "Enregistrement arrêté : téléphone plein" : "Enregistrement arrêté : micro coupé", ok ? "Les " + Reg.time(lastMs) + " déjà enregistrées sont gardées." : "Rien n'a pu être gardé.");
     return r(ok, ok ? null : "vide").put("id", o.optString("id")).put("d", o.optDouble("d", 0)).put("s", o.optLong("s")).put("t", o.optString("t")).put("marks", o.opt("marks"));
   }
@@ -140,7 +140,8 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
     try { Vibrator b = getSystemService(Vibrator.class); if (Build.VERSION.SDK_INT >= 33) b.vibrate(v, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM)); else b.vibrate(v, new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build()); } catch (RuntimeException e) { /* pas de vibreur */ }
   }
   /** Met à jour la notification, les widgets, le volet rapide et la page. */
-  private void state() { pont.moved(); main.post(() -> { shown = ""; refresh(); Enregistreur e = enr; Widgets.recording(this, e != null, e == null ? 0 : e.ms(), e != null && (e.paused() || e.muted)); try { TileService.requestListeningState(this, new ComponentName(this, Tuile.class)); } catch (RuntimeException x) { /* bouton pas ajouté */ } }); }
+  private void state() { pont.moved(); main.post(() -> { shown = ""; refresh(); Enregistreur e = enr; Widgets.recording(this, e != null, e == null ? 0 : e.ms(), e != null && (e.paused() || e.muted)); tile(); }); }
+  private void tile() { try { TileService.requestListeningState(this, new ComponentName(this, Tuile.class)); } catch (RuntimeException x) { /* bouton pas ajouté */ } }
 
   // ---------- Demandes de la page ----------
   @Override public void etat(JSONObject o) throws JSONException {
@@ -193,11 +194,14 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
       if (!wait) b.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - e.ms());
       Bundle x = new Bundle(); x.putBoolean("android.requestPromotedOngoing", true); b.addExtras(x); // Android 16 et plus : durée visible en haut de l'écran
     } else {
-      String l = link(); b.setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.or)).setContentTitle(lastSaved.isEmpty() ? "Prêt à enregistrer" : "Enregistrement gardé (" + Reg.time(lastMs) + ")").setContentText(!error.isEmpty() ? error : l.startsWith("Relié") ? "Logic · " + l : lastSaved.isEmpty() ? "Même écran éteint" : "À ranger dans Sets & Notes").setContentIntent(Accueil.open(this, lastSaved.isEmpty() ? "" : "sauvages"))
+      String l = link(); b.setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.or)).setContentTitle(!toFile ? "Prêt à enregistrer" : "Enregistrement gardé (" + Reg.time(lastMs) + ")").setContentText(!error.isEmpty() ? error : l.startsWith("Relié") ? "Logic · " + l : !toFile ? "Même écran éteint" : "Il t'attend dans Sets & Notes").setContentIntent(Accueil.open(this, toFile ? "sauvages" : ""))
         .addAction(act(R.drawable.ic_rec, "Enregistrer", micOk ? tap("start", 14) : Enregistrer.open(this, "bascule"))).addAction(act(R.drawable.ic_stop, "Fermer", tap("fermer", 15)));
     }
     return b.build();
   }
-  private void refresh() { if (me != this || !front) return; Enregistreur e = enr; String s = (e == null ? "-" : e.paused() + "" + e.muted) + marks() + link() + error + lastSaved + micOk; if (s.equals(shown)) return; shown = s; getSystemService(NotificationManager.class).notify(NOTE, note()); }
+  private void refresh() {
+    if (me != this || !front) return; if (toFile) { JSONObject o = boite.get(lastSaved); toFile = o != null && o.optLong("pris") == 0; } // rangé dans Sets & Notes : la notification redevient « Prêt »
+    Enregistreur e = enr; String s = (e == null ? "-" : e.paused() + "" + e.muted) + marks() + link() + error + lastSaved + toFile + micOk; if (s.equals(shown)) return; shown = s; getSystemService(NotificationManager.class).notify(NOTE, note());
+  }
   private void info(String t, String s) { Reg.log(this, t); getSystemService(NotificationManager.class).notify(INFO, new Notification.Builder(this, "info").setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.or)).setContentTitle(t).setContentText(s).setStyle(new Notification.BigTextStyle().bigText(s)).setAutoCancel(true).setContentIntent(Accueil.open(this, "sauvages")).build()); }
 }

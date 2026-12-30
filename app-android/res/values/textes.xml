@@ -16,5 +16,8 @@
   <string name="arreter">Arrêter</string>
   <string name="ex_nom">Culte du dimanche</string>
   <string name="ex_ou">10h · Église</string>
+  <string name="ex_c1">Hosanna</string>
+  <string name="ex_c2">Digne est l\'Agneau</string>
+  <string name="ex_c3">Agnus Dei</string>
   <string name="ex_quand">DIMANCHE 3 JANVIER</string>
 </resources>

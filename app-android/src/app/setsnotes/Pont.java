@@ -73,7 +73,7 @@ final class Pont {
     }
     switch (p) {
       case "/rec": r.json(tel.rec(q.arg("do"), q.q)); return;
-      case "/recu": if (Boite.good(q.arg("id"))) { boite.taken(q.arg("id")); moved(); r.json(ok(true)); } return;
+      case "/recu": if (Boite.good(q.arg("id"))) { boite.taken(q.arg("id")); moved(); on.changed(); r.json(ok(true)); } return;
       case "/sets": tel.sets(q.text(1 << 19)); r.json(ok(true)); return;
       case "/regle": tel.regle(q.q); r.json(etat(true)); return;
       case "/galerie": {

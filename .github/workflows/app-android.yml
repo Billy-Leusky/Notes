@@ -51,11 +51,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 35, essai: ouverture }
-          - { api: 35, essai: micro }
-          - { api: 35, essai: autour }
-          - { api: 36, essai: micro }
-          - { api: 30, essai: micro }
+          - { api: '35', essai: ouverture }
+          - { api: '35', essai: micro }
+          - { api: '35', essai: autour }
+          - { api: '36', essai: micro }
+          - { api: '30', essai: micro }
+          - { api: '37.2', essai: ouverture }
+          - { api: '37.2', essai: micro }
+          - { api: '37.2', essai: autour }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -64,3 +67,18 @@ jobs:
         with: { name: apk, path: app-android/test }
       - name: Essai
         run: app-android/test/emulateur.sh ${{ matrix.api }} ${{ matrix.essai }}
+  publication:
+    name: Publication
+    needs: [coeur, telephone]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write } # mettre l'APK dans « Releases »
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Outils Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Signature et publication
+        env: { CLE_ANDROID: '${{ secrets.CLE_ANDROID }}', GH_TOKEN: '${{ github.token }}' }
+        run: app-android/publie.sh
