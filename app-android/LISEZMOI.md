@@ -1,0 +1,36 @@
+# Sets & Notes pour Android
+
+Une seule app : le site https://billy-leusky.github.io/Notes/ en plein écran (dans Chrome : même compte, mêmes données),
+et ce qu'un site ne peut pas faire : enregistrer écran éteint, copier les vidéos dans la galerie, widgets, bouton du volet
+rapide, partage depuis les autres apps, liaison MIDI Wi-Fi avec Logic Pro (iPad). Java seul, sans Gradle ni bibliothèque.
+
+## Publier une version
+
+1. Monter le numéro dans `VERSION` (la page « App Android » propose alors la mise à jour).
+2. Pousser sur la branche. GitHub Actions (« App Android ») fabrique l'app, l'essaie sur huit téléphones simulés
+   (Android 11 à 17), puis met `SetsNotes.apk` dans la release `app-android`.
+
+Les améliorations du site arrivent toutes seules dans l'app : une nouvelle version n'est utile que si ce dossier change.
+
+## Signature
+
+La clé est calculée à partir d'une phrase secrète gardée dans les secrets GitHub du dépôt, sous le nom `CLE_ANDROID`
+(au moins 20 caractères). Même phrase, même clé : les mises à jour s'installent par-dessus. Phrase perdue ou changée :
+il faudrait désinstaller l'app avant d'installer la suivante. `EMPREINTE` contient l'empreinte publique de la clé ; la
+publication s'arrête si elle ne correspond plus. La même empreinte est dans `.well-known/assetlinks.json` du dépôt
+`billy-leusky.github.io` : c'est ce qui enlève la barre d'adresse.
+
+## Où regarder
+
+| Fichier | Rôle |
+| --- | --- |
+| `Accueil`, `Navigateur` | page de bienvenue, ouverture du site en plein écran |
+| `Moteur` | service : enregistrement, notification, liaison avec la page |
+| `Enregistreur`, `Mp4`, `Stereo` | micro → fichier .m4a, récupérable même après une coupure nette |
+| `Enregistrer`, `Tuile`, `Widget*` | deux appuis sur le bouton d'alimentation, volet rapide, widgets |
+| `Pont`, `LocalHttp` | la page parle à l'app sur 127.0.0.1:47816, avec une clé propre au téléphone |
+| `RtpMidi` | liaison MIDI Wi-Fi avec l'iPad |
+| `Galerie`, `Partage`, `Boite` | vidéos dans la galerie, fichiers reçus, enregistrements en attente |
+
+`test/echanges.py` et `test/medias.py` vérifient le cœur sans téléphone ; `test/emulateur.sh <API> <ouverture|micro|autour>`
+lance un téléphone simulé.

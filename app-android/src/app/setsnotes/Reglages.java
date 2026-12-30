@@ -35,7 +35,7 @@ public class Reglages extends Activity {
     if (Reg.installed(this, "app.setsnotes.midi")) step(c, "Ancienne app « Sets & Notes MIDI »", "Celle-ci la remplace : elles ne peuvent pas marcher ensemble.", "Désinstaller", () -> !Reg.installed(this, "app.setsnotes.midi"), v -> open(new Intent(Intent.ACTION_DELETE, Uri.parse("package:app.setsnotes.midi")), new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:app.setsnotes.midi"))));
 
     c = card("Deux appuis sur le bouton d'alimentation"); p(c, "Une fois réglé, deux appuis rapides lancent un enregistrement, où que tu sois.");
-    p(c, "1.  Ouvre Paramètres › Fonctions avancées › Bouton latéral (ou « Touche latérale »).\n2.  Active « Double pression », puis choisis « Ouvrir une application ».\n3.  Choisis « Enregistrer », l'icône ronde au micro rouge."); act(c, "Ouvrir les paramètres", v -> sideKey());
+    p(c, "1.  Ouvre Paramètres › Fonctions avancées › Bouton latéral (ou « Touche latérale »).\n2.  Active « Double pression » (ou « Double appui »).\n3.  Choisis « Ouvrir une application » (ou « Applications »), puis « Enregistrer », l'icône ronde au micro rouge."); act(c, "Ouvrir les paramètres", v -> sideKey());
     LinearLayout two = choice(c, "Deux appuis pendant un enregistrement", "deux", "stop", "Arrêter", "stop", "Repère", "marque", "Voir", "voir"); two.setTag("deux"); p(c, "Sans regarder l'écran : une vibration franche, ça enregistre ; une double vibration qui finit longue, c'est gardé.");
 
     c = card("À portée de main"); boolean pin = AppWidgetManager.getInstance(this).isRequestPinAppWidgetSupported();

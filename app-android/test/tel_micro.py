@@ -13,7 +13,7 @@ def son(name):
     for x in a.T:
         lv=20*np.log10(np.sqrt((x**2).mean())+1e-9)
         if lv<-60: r.append((round(float(lv)),0,0)); continue
-        hz=np.abs(np.fft.rfft(x*np.hanning(len(x)))).argmax()*48000/len(x); z=x*np.exp(-2j*np.pi*hz*np.arange(len(x))/48000); z=z[:len(z)//960*960].reshape(-1,960).mean(1); r.append((round(float(lv),1),round(float(hz),1),int((np.abs(np.angle(z[1:]*z[:-1].conj()))>.5).sum())))
+        hz=np.abs(np.fft.rfft(x*np.hanning(len(x)))).argmax()*48000/len(x); f=min((440,660),key=lambda h: abs(h-hz)); f=f if abs(f-hz)<8 else hz; z=x*np.exp(-2j*np.pi*f*np.arange(len(x))/48000); z=z[:len(z)//960*960].reshape(-1,960).mean(1); r.append((round(float(lv),1),round(float(hz),1),int((np.abs(np.angle(z[1:]*z[:-1].conj()))>.5).sum())))
     return r
 def notif():
     """Ouvre le volet et déplie notre notification ; rend ce qui est à l'écran."""
@@ -22,11 +22,20 @@ def notif():
         i=next((i for i,x in enumerate(n) if x.text=='Sets & Notes'),None); y=None if i is None else next((x for x in n[i:i+6] if x.desc=='Développer'),None)
         if y: sh('input tap %d %d'%y.mid()); time.sleep(1); n=ui()
     return n
+# 0. le micro simulé donne-t-il un son ? (selon les versions d'Android, il faut l'aider)
+def essai(aide=None):
+    r=rec('start',t='Essai du micro'); time.sleep(.6); aide and aide(); time.sleep(3); r=rec('stop'); take(r['id']); http('/recu',data=b'',id=r['id']); v=son('son.m4a'); return v if max(x[0] for x in v)>-60 else (note('micro simulé muet',v) or None)
+def relance(): open('/tmp/micro.relance','w').write(str(time.time()))
+sonne=None
+for nom,aide in (('tel quel',None),('relancé micro ouvert',relance),('micro de l’ordinateur permis',lambda: note(adb('emu','avd','hostmicon'))),('permis et relancé',relance)):
+    v=essai(aide)
+    if v: sonne=aide or (lambda: None); note('micro simulé :',nom,v); break
+def ecoute(): time.sleep(.6); sonne and sonne()
 # 1. écran éteint, veille profonde, 12 s
-r=rec('start',t='Essai écran éteint'); ok('démarre (demandé par la page)',r.get('ok'),r); note(re.findall(r'types=\S+|foregroundServiceType=\S+',sh('dumpsys activity services '+APP))[:3]); time.sleep(3); t0=etat()['rec']['ms']; w0=time.time()
-screen(False); sh('dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle'); note('veille',sh('dumpsys deviceidle get deep')); time.sleep(6); rec('marque'); time.sleep(5); e=etat(); gap=e['rec']['ms']-t0-(time.time()-w0)*1000; ok('écran éteint et veille profonde : aucun trou',not awake() and -400<gap<1500,'écart %d ms'%gap)
+r=rec('start',t='Essai écran éteint'); ecoute(); ok('démarre (demandé par la page)',r.get('ok'),r); note(re.findall(r'types=\S+|foregroundServiceType=\S+',sh('dumpsys activity services '+APP))[:3]); time.sleep(3); t0=etat()['rec']['ms']; w0=time.time()
+screen(False); sh('dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle'); note('veille',sh('dumpsys deviceidle get deep')); time.sleep(6); rec('marque'); time.sleep(5); e=etat(); gap=e['rec']['ms']-t0-(time.time()-w0)*1000; ok('écran éteint et veille profonde : aucun trou',not awake() and -400<gap<1500,'écart %d ms'%gap); ok('micro pas coupé par Android',e['rec']['tu']==False,e['rec'])
 r=rec('stop'); sh('dumpsys deviceidle unforce; dumpsys battery reset'); screen(True); ok('rangé',r.get('ok') and len(r['marks'])==1,r); p=take(r['id']); st=(p.get('streams') or [{}])[0]; ok('fichier normal, bonne durée',abs(dur(p)-r['d'])<.1 and st.get('codec_name')=='aac' and st.get('sample_rate')=='48000',p)
-v=son('son.m4a'); note('son (dB, Hz, coupures)',v); max(x[0] for x in v)>-60 and ok('bon son, à la bonne hauteur',any(abs(x[1]-h)<4 for x in v for h in (440,660)),v); note('fiche',{k:r.get(k) for k in ('d','s')},[{k:x.get(k) for k in ('ch','micro','mode','mono')} for x in boite() if x['id']==r['id']])
+v=son('son.m4a'); note('son (dB, Hz, coupures)',v); sonne and ok('bon son, à la bonne hauteur',any(abs(x[1]-h)<4 for x in v for h in (440,660)),v); note('fiche',{k:r.get(k) for k in ('d','s')},[{k:x.get(k) for k in ('ch','micro','mode','mono')} for x in boite() if x['id']==r['id']])
 ok('récupéré : ne revient plus, mais reste gardé',http('/recu',data=b'',id=r['id'])['ok'] and not any(x['id']==r['id'] for x in boite()))
 # 2. pause
 r=rec('start',mode='voice'); time.sleep(2); rec('pause'); a=etat()['rec']['ms']; time.sleep(2); b=etat()['rec']; rec('resume'); time.sleep(1.5); c=etat()['rec']['ms']; r=rec('stop'); ok('pause : le micro s’arrête, puis reprend',b['ms']-a<120 and b['pause'] and 1000<c-a<2400,(a,b['ms'],c)); ok('voix : mono',(take(r['id']).get('streams') or [{}])[0].get('channels')==1); http('/recu',data=b'',id=r['id'])
@@ -56,7 +65,7 @@ sh('kill -9 '+pid()); auto=wait(lambda: etat().get('ok'),15); time.sleep(1); l=b
 if auto: ok('coupure nette : enregistrement récupéré',len(l)==1 and '(récupéré)' in l[0]['t'] and l[0]['d']*1000>ms-600,(ms,l)); l and ok('fichier récupéré lisible',abs(dur(take(l[0]['id']))-l[0]['d'])<.1)
 go(); r=wait(lambda: [x for x in js(FICHES) if x['t']=='Répétition (récupéré)'],30); ok('rangé dans Sets & Notes dès l’ouverture',r and r[0]['s']>10000 and r[0]['tel'] and wait(lambda: not boite(),5),(r,js(FICHES),boite())); n=notif(); ok('notification redevenue « Prêt »',find('Prêt à enregistrer',n),texts(n)[:20]); sh('cmd statusbar collapse'); time.sleep(1)
 # 8. depuis la page : appui long sur + ; c'est l'app qui enregistre, écran éteint compris, puis la page range
-x=wait(lambda: find('^Nouveau$',pkg='com.android.chrome'),15); a=len(js(FICHES) or [])
+x=wait(lambda: find('^(Nouveau( set| chant)?|Nouvelle note)$',pkg='com.android.chrome'),15); a=len(js(FICHES) or [])
 if ok('page devant, bouton +',x,texts()[:12]):
     sh('input swipe %d %d %d %d 900'%(x.mid()*2)); ok('appui long sur + : c’est l’app qui enregistre',wait(on,10),etat()); time.sleep(3); shot('page-enregistre'); screen(False); time.sleep(4); ok('écran éteint : ça continue',on()); screen(True); sh('wm dismiss-keyguard'); time.sleep(2); rec('marque'); time.sleep(1); shot('page-apres')
     js("document.querySelector('#stop').click()",gesture=True); ok('arrêté depuis la page',wait(lambda: not on(),12)); r=wait(lambda: (lambda z: len(z)>a and z)(js(FICHES)),20) or []; r=[x for x in r if x['m']==1 and x['tel']]; ok('rangé avec son repère',r and r[0]['s']>10000 and str(r[0]['ou']).startswith('inbox'),(r,js(FICHES))); shot('page-range')

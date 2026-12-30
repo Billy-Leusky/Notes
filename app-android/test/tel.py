@@ -121,7 +121,7 @@ def prepare(perms=True,seen=True):
     if perms:
         for p in ('RECORD_AUDIO','POST_NOTIFICATIONS'): sh('pm grant %s android.permission.%s'%(APP,p))
         sh('dumpsys deviceidle whitelist +'+APP)
-    if seen: go('Reglages'); wait(lambda: etat().get('ok'),15); tap('^Ouvrir Sets',10); time.sleep(2); token(); note('accès de la page à l’app :',relier()); home()
+    if seen: go('Reglages'); wait(lambda: etat().get('ok'),15); tap('^Ouvrir Sets',10); time.sleep(2); token(); note('accès de la page à l’app :',relier()); x=wait(lambda: find('^Passer$'),8); x and sh('input tap %d %d'%x.mid()); home() # la visite de bienvenue, une seule fois
 def end(title):
     err=[l for l in adb('logcat','-d','-b','crash').split('\n') if 'beginning of' not in l]; crash=[l for l in err if APP in l]
     if crash: note('PLANTAGES'); print('\n'.join(err[:60]))

@@ -39,7 +39,8 @@ jobs:
       - name: Outils Android
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
       - name: Fabrication
-        run: app-android/fabrique.sh app-android SetsNotes.apk && app-android/fabrique.sh app-android/test/aide aide.apk && curl -sfL -o ancienne.apk https://github.com/${{ github.repository }}/releases/download/midi-android/SetsNotesMIDI.apk
+        env: { CLE_ANDROID: "phrase d'essai, sans valeur, jamais publiée", ESSAI: '${{ github.workspace }}/SetsNotes.apk' }
+        run: app-android/publie.sh && app-android/fabrique.sh app-android/test/aide aide.apk && curl -sfL -o ancienne.apk https://github.com/${{ github.repository }}/releases/download/midi-android/SetsNotesMIDI.apk
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: '*.apk', retention-days: 3 }
   telephone:

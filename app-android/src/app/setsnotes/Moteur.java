@@ -141,7 +141,8 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   }
   /** Met à jour la notification, les widgets, le volet rapide et la page. */
   private void state() { pont.moved(); main.post(() -> { shown = ""; refresh(); Enregistreur e = enr; Widgets.recording(this, e != null, e == null ? 0 : e.ms(), e != null && (e.paused() || e.muted)); tile(); }); }
-  private void tile() { try { TileService.requestListeningState(this, new ComponentName(this, Tuile.class)); } catch (RuntimeException x) { /* bouton pas ajouté */ } }
+  private void tile() { main.removeCallbacks(tileNow); tileNow.run(); main.postDelayed(tileNow, 1500); } // une 2e fois : le volet peut être en train de se refermer
+  private final Runnable tileNow = () -> { Tuile.refresh(); try { TileService.requestListeningState(this, new ComponentName(this, Tuile.class)); } catch (RuntimeException x) { /* bouton pas ajouté */ } };
 
   // ---------- Demandes de la page ----------
   @Override public void etat(JSONObject o) throws JSONException {
