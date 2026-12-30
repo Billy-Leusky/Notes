@@ -1,4 +1,4 @@
-// Sets & Notes v218
+// Sets & Notes v219
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -3829,6 +3829,7 @@ function syncBarColor() {
   const m = document.createElement('meta'); m.name = 'theme-color'; m.content = c; document.head.append(m);
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => setTimeout(syncBarColor));
+document.body.addEventListener('transitionend', e => { if (e.target === document.body) syncBarColor(); }); // le fond change en douceur : la bonne couleur n'est connue qu'à la fin
 function render(fresh) {
   const t = topNav();
   if (!t) { setTheme(tab === 'notes' ? null : space || null); showView('list'); renderTab(); return; }
@@ -6678,11 +6679,14 @@ addEventListener('hashchange', () => {
 });
 // Chrome demande une seule fois l'accès aux applis de l'appareil : on explique avant qu'il pose la question
 async function apPerm() { for (const name of ['loopback-network', 'local-network-access']) try { return (await navigator.permissions.query({ name })).state; } catch (e) {} return ''; }
+let apAsking = false; // Chrome est en train de poser sa question
 function apAllow() {
   if (!AP_IN || document.querySelector('.sheet')) { if (AP_IN) setTimeout(() => { if (!ap) apLoop(); }, 3000); return; }
   const sh = sheet('<p>Relier l\'app à ton téléphone</p><small class="calsum">Chrome va demander si Sets & Notes peut accéder aux applis de cet appareil. Touche <b>Autoriser</b> : c\'est ce qui permet l\'enregistrement écran éteint, la galerie et les widgets.</small><button type="button" class="ok">Continuer</button><button type="button" class="cancel">Plus tard</button>');
-  sh.querySelector('.ok').onclick = async () => { sh.remove(); await apAsk('/etat', false, 60000); if (await lgDenied()) toast('Accès refusé : tu pourras le changer dans Réglages › App Android.'); else apLoop(); };
+  sh.querySelector('.ok').onclick = async () => { apAsking = true; sh.remove(); await apAsk('/etat', false, 60000); apAsking = false; if (await lgDenied()) toast('Accès refusé : tu pourras le changer dans Réglages › App Android.'); else apLoop(); };
 }
+// À l'ouverture, une fenêtre à la fois : la visite et les nouveautés attendent que la place soit libre
+function whenFree(f) { if (apAsking || document.querySelector('.sheet')) setTimeout(() => whenFree(f), 500); else f(); }
 // Liaison : l'app répond dès que quelque chose change (au plus tard après 25 s), tant que la page est à l'écran
 async function apLoop() {
   const me = ++apRun; let miss = 0; if (!apKey() || document.hidden) return;
@@ -6835,7 +6839,7 @@ async function apGalNow(ids) { // demandé avec un bouton
 const apNext = () => { const today = todayISO(), k = s => s.date + (s.time || '99'); return [...sets.values()].filter(s => !s.template && !s.deleted && s.date && s.date >= today && (!s.team || teamOf(s.team))).sort((a, b) => k(a).localeCompare(k(b))); };
 let apSent = '', apGen = -1;
 function apSets() {
-  if (!ap || apGen === dataGen + notation || (!sets.size && user && !pulledAt)) return; apGen = dataGen + notation; // rien ici et rien reçu : on attend la synchro
+  if (!ap || apGen === dataGen + notation || !sets.size && (user ? !pulledAt : performance.now() < 8000)) return; apGen = dataGen + notation; // rien ici : on attend la synchro, ou de savoir s'il y a un compte
   const j = JSON.stringify({ v: 1, sets: apNext().slice(0, 12).map(s => ({ id: s.id, d: s.date, h: s.time || '', n: clean(s.name || '') || 'Set sans nom', p: clean(s.place || ''), c: itemsOf(s.id).slice(0, 40).map(it => ({ t: itemTitle(it), k: itemKey(it) ? keyLabel(itemKey(it)) : '' })) })) });
   if (j === apSent) return; apSent = j; apAsk('/sets', true, 5000, new Blob([j], { type: 'text/plain' })).then(r => { if (!r || !r.ok) apSent = ''; });
 }
@@ -11163,6 +11167,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [219, 'En haut de l\'écran du téléphone, la barre prend la bonne couleur dès que tu passes du clair au sombre.'],
   [218, 'Un enregistrement sauvage continue maintenant quand tu changes de page dans l\'app.'],
   [217, 'Logic Pro : l\'option « Nouvelle piste à chaque prise » est retirée. Le départ et l\'arrêt avec tes vidéos ne changent pas.'],
   [216, 'Logic Pro : le bouton 🎹 est maintenant toujours là, dans la caméra comme dans la télécommande, même avec une seule caméra. Et si tu lances ou arrêtes la vidéo sur l\'appareil qui filme, Logic suit aussi.'],
@@ -11977,11 +11982,11 @@ applyTheme(true); applyTextSize();
 applySeason(); render(); recFabSync(); requestAnimationFrame(() => setTimeout(syncBarColor)); setTimeout(() => slimDocs().catch(e => console.warn('allègement', e)), 9000); rehBadge(); wildBadge(); setTimeout(() => recoverRec().catch(() => {}), 3000);
 splashOff();
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
-if (!pref('toured', '') && !songs.size && !sets.size && !(await allNotes()).length && !roToken) setTimeout(tourSheet, 600);
+if (!pref('toured', '') && !songs.size && !sets.size && !(await allNotes()).length && !roToken) setTimeout(() => whenFree(tourSheet), 600);
 else if (!roToken) {
   const ouv = apOuv || (location.hash.match(/ouvrir=([^&]+)/) || [])[1];
   if (ouv) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} setTimeout(() => openFromNotif(apOuv || decodeURIComponent(ouv)), apOuv ? 100 : 600); }
-  else { setTimeout(newsCheck, 1200); if (!new URLSearchParams(location.search).has('rec') && !location.hash.slice(1)) setTimeout(() => resumeOffer().catch(() => {}), 900); }
+  else { setTimeout(() => whenFree(newsCheck), 1200); if (!new URLSearchParams(location.search).has('rec') && !location.hash.slice(1)) setTimeout(() => resumeOffer().catch(() => {}), 900); }
 }
 setTimeout(() => pushRefresh().catch(() => {}), 4000);
 apLoop();
