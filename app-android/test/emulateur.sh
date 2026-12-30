@@ -6,7 +6,7 @@ export ANDROID_USER_HOME=$HOME/.android ANDROID_AVD_HOME=$HOME/.android/avd; mkd
 rate() { echo "KO  $1"; tail -25 /tmp/emu.log 2>/dev/null; exit 1; }
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
 (sudo apt-get install -y -q ffmpeg > /tmp/apt.log 2>&1 || (sudo apt-get update -q > /dev/null && sudo apt-get install -y -q ffmpeg > /tmp/apt.log 2>&1); pip install -q --break-system-packages pillow websocket-client numpy grpcio grpcio-tools 2>&1 | tail -1) & P=$!
-IMG="system-images;android-$API;google_apis;x86_64"; yes 2>/dev/null | $SM/sdkmanager --install "$IMG" emulator platform-tools > /tmp/sdk.log 2>&1 || { tail -5 /tmp/sdk.log; exit 1; }
+IMG="system-images;android-$API;google_apis;x86_64"; sdk() { yes 2>/dev/null | $SM/sdkmanager --install "$IMG" emulator platform-tools > /tmp/sdk.log 2>&1; }; sdk || { sleep 8; sdk; } || { tail -5 /tmp/sdk.log; exit 1; }
 wait $P
 OPT=''; if [ "${API%%.*}" -ge 34 ]; then # la carte son simulée des images récentes (virtio) reste muette, même pour Chrome ; sans carte son, Android donne au micro une note pure
   F=$ANDROID_HOME/system-images/android-$API/google_apis/x86_64/advancedFeatures.ini; sed -i -E 's/^(VirtioSnd[A-Za-z]*) *=.*/\1 = off/I' "$F"; OPT='-feature -VirtioSndCard'
