@@ -1,4 +1,4 @@
-// Sets & Notes v213
+// Sets & Notes v214
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -2717,7 +2717,7 @@ setTimeout(syncUI, 8500); // toujours pas relié au compte (réseau trop faible)
 // ---------- Temps réel ----------
 let rt = null, rtOk = false, rowQ = Promise.resolve();
 function live() {
-  rtOk = false;
+  rtOk = false; lgRelay();
   if (rt) { try { sb.removeChannel(rt); } catch (e) {} rt = null; }
   if (!user) return;
   try {
@@ -2856,6 +2856,7 @@ const SICO = (o => { for (const k in o) o[k] = '<svg viewBox="0 0 24 24">' + o[k
   notif: '<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   role: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c0-3.9 3.6-6.5 8-6.5s8 2.6 8 6.5"/>',
   tuner: '<path d="M8 3v7a4 4 0 0 0 8 0V3M12 14v7"/>',
+  logic: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M9 5v8M15 5v8M9 13v6M15 13v6"/>',
   vids: '<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/>',
   account: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   data: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
@@ -2881,7 +2882,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label></details>'
-    + grp('Outils', nv('tuner', 'Accordeur', 'Guitare, basse, ukulélé, chromatique') + nv('vids', 'Mes vidéos', 'Celles gardées sur cet appareil'))
+    + grp('Outils', nv('tuner', 'Accordeur', 'Guitare, basse, ukulélé, chromatique') + nv('vids', 'Mes vidéos', 'Celles gardées sur cet appareil') + nv('logic', 'Logic Pro (iPad)', 'Le lancer avec « Tout filmer »'))
     + grp('Compte et données', (user ? nv('account', 'Mon compte', 'Mot de passe, e-mail, suppression') : '') + nv('data', 'Données et sauvegarde', 'Exporter, importer, place sur l\'appareil') + (user ? row('trash', 'Corbeille', 'Supprimés depuis moins de 20 jours', 'class="trashbtn"') + row('admin', 'Administration de l\'app', 'Comptes, équipes, espace, erreurs', 'class="adminbtn hidden"') + row('out', 'Se déconnecter', 'Tes données perso restent sur cet appareil', 'class="out"') : ''))
     + (user ? '<div class="usage"><small>Espace utilisé (offre gratuite)</small><div class="ubox"><em>Calcul…</em></div></div>' : '')
     + grp('Aide', nv('help', 'Aide et à propos', 'Premiers pas, astuces, confidentialité') + nv('feedback', 'Signaler ou proposer', 'Un problème, une idée'))
@@ -2919,7 +2920,7 @@ function cloudSheet() {
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
-    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, role: roleSheet, feedback: feedbackSheet, tuner: tunerSheet, notif: notifSheet, stage: stageLayoutSheet, vids: myVidsSheet })[b.dataset.nav](); return; }
+    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, role: roleSheet, feedback: feedbackSheet, tuner: tunerSheet, notif: notifSheet, stage: stageLayoutSheet, vids: myVidsSheet, logic: logicSheet })[b.dataset.nav](); return; }
     if (b.classList.contains('forgot')) { forgotPassword(s.querySelector('.em').value.trim()); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || (!b.dataset.ico && !b.dataset.n && !b.dataset.rq && s.querySelector('.em') && !b.classList.contains('in') && !b.classList.contains('up')) || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
@@ -6378,7 +6379,7 @@ function camJoin() {
   camReady = new Promise((res, rej) => {
     try {
       camCh = sb.channel('cam-' + user.id, { config: { private: true, broadcast: { self: false } } });
-      for (const ev of ['st', 'hello', 'cmd', 'saved', 'bye', 'rtc', 'mark']) camCh.on('broadcast', { event: ev }, ({ payload }) => { camCount(ev.length + JSON.stringify(payload || {}).length + 60); for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
+      for (const ev of ['st', 'hello', 'cmd', 'saved', 'bye', 'rtc', 'mark', 'logic']) camCh.on('broadcast', { event: ev }, ({ payload }) => { camCount(ev.length + JSON.stringify(payload || {}).length + 60); for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
       let done = false;
       camCh.subscribe(st => {
         if (st === 'SUBSCRIBED' && !done) { done = true; res(camCh); }
@@ -6508,12 +6509,119 @@ function camHost(c) {
     retrack() { const tr = vtrack(); if (!tr) return; for (const pc of pcs.values()) for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') snd.replaceTrack(tr).then(() => tune(snd, pc.__rel)).catch(() => {}); },
     end() { gone = true; unhold(); camUseSave(true); clearInterval(stT); clearInterval(rbT); clearInterval(inT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
 }
+// ---------- Logic Pro (iPad) ----------
+// Une page web n'a pas le droit de faire du MIDI par le Wi-Fi : la mini-app Android « Sets & Notes MIDI »
+// (dossier android/) le fait. On lui parle à l'intérieur du téléphone (127.0.0.1). Depuis un autre appareil du
+// même compte, l'ordre passe par ce téléphone, app ouverte (« relais », canal privé des caméras).
+const LG_URL = 'http://127.0.0.1:47816', LG_APK = 'https://github.com/Billy-Leusky/Notes/releases/download/midi-android/SetsNotesMIDI.apk';
+const isAndroid = () => /Android/i.test(navigator.userAgent);
+const lgMine = () => pref('lgLocal', '') === '1', lgOn = () => pref('lgOn', '') === '1';
+let lgRec = false, lgBusy = Promise.resolve(), lgJoined = null;
+// Demande à la mini-app de ce téléphone. ms long la première fois : Chrome peut demander l'autorisation.
+async function lgAsk(path, post, ms = 2500) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { return await (await fetch(LG_URL + path, { method: post ? 'POST' : 'GET', cache: 'no-store', signal: c.signal })).json(); }
+  catch (e) { return null; } finally { clearTimeout(t); }
+}
+// Chrome a-t-il reçu un « Bloquer » ? (le nom de l'autorisation a changé selon les versions)
+async function lgDenied() {
+  for (const name of ['loopback-network', 'local-network-access']) { try { if ((await navigator.permissions.query({ name })).state === 'denied') return true; } catch (e) {} }
+  return false;
+}
+// Même question à l'Android relais ; null si personne ne répond
+function lgFar(q, more, ms = 3000) {
+  if (!sb || !linked()) return Promise.resolve(null);
+  return camJoin().then(() => new Promise(res => {
+    const id = uid(), done = r => { off(); clearTimeout(t); camLeave(); res(r); };
+    const off = camListen('logic', p => { if (p.re === id) done(p.r || null); }), t = setTimeout(() => done(null), ms);
+    camSay('logic', { q, id, ...more });
+  })).catch(() => { camUsers = Math.max(0, camUsers - 1); return null; });
+}
+const lgState = ms => lgMine() ? lgAsk('/etat', false, ms) : lgFar('etat');
+const lgSend = m => { const id = uid(); return lgMine() ? lgAsk('/envoi?m=' + m + '&id=' + id, true) : lgFar('envoi', { m }); };
+const lgWhy = r => !r ? (lgMine() ? 'ouvre la mini-app « Sets & Notes MIDI ».' : 'le téléphone Android ne répond pas (app ouverte, écran allumé ?).') : 'l\'iPad n\'est pas relié (coche « Sets & Notes » dans RTP-MIDI).';
+// Départ et arrêt, l'un après l'autre. Si Logic tourne peut-être encore, on l'arrête d'abord : « Enregistrer »
+// appuyé deux fois l'arrêterait au lieu de le lancer.
+function lgPress(go, note) {
+  if (!lgOn()) return;
+  const stop = pref('lgStop', 'stop');
+  lgBusy = lgBusy.then(async () => {
+    if (go && lgRec && stop === 'stop') { await lgSend('stop'); await new Promise(r => setTimeout(r, 350)); }
+    const r = await lgSend(go ? 'rec' : stop), ok = !!(r && r.ok);
+    if (ok) lgRec = go;
+    if (note) note(ok ? (go ? 'on' : 'off') : 'ko');
+    if (!ok) { toast('⚠️ Logic n\'a pas reçu « ' + (go ? 'départ' : 'arrêt') + ' » : ' + lgWhy(r)); haptic(); }
+  }).catch(() => {});
+}
+// Ce téléphone répond aux autres appareils du compte
+function lgRelay() {
+  if (lgJoined && (!lgMine() || !user || lgJoined.u !== user.id)) { lgJoined(); lgJoined = null; }
+  if (!lgMine() || !sb || !linked()) return;
+  if (lgJoined) return;
+  const off = camListen('logic', async p => {
+    if (!p.q || !p.id) return;
+    const r = p.q === 'etat' ? await lgAsk('/etat') : p.q === 'envoi' && /^(rec|stop|play)$/.test(p.m) ? await lgAsk('/envoi?m=' + p.m + '&id=' + encodeURIComponent(p.id), true) : null;
+    if (r) camSay('logic', { re: p.id, r: { ...r, tel: devName() } });
+  });
+  lgJoined = () => { off(); camLeave(); };
+  lgJoined.u = user.id;
+  camJoin().catch(() => { off(); camUsers = Math.max(0, camUsers - 1); lgJoined = null; setTimeout(lgRelay, 20000); });
+}
+function logicSheet() {
+  const and = isAndroid();
+  const sh = sheet(`<p>Logic Pro (iPad)</p><div class="mlno lgst"><b>Recherche…</b><small></small></div>`
+    + (and ? '<button class="ok lgpair">Relier ce téléphone</button>' : '')
+    + '<label class="rhauto"><input type="checkbox" class="lgon"' + (lgOn() ? ' checked' : '') + '> Lancer Logic quand je filme avec la télécommande</label>'
+    + '<small>Tester (et associer dans Logic)</small><div class="mrow lgtest"><button type="button" data-lg="rec">● Départ</button><button type="button" data-lg="stop">■ Arrêt</button><button type="button" data-lg="play">▶ Lecture</button></div>'
+    + '<small>Pour arrêter, envoyer</small><div class="seg lgseg"><button data-ls="stop">Arrêt</button><button data-ls="play">Lecture</button><button data-ls="rec">Départ</button></div>'
+    + `<details class="hdet"${pref('lgLocal', '') || lgOn() ? '' : ' open'}><summary>Installer et relier (une seule fois)</summary><ol class="mhelp">
+      <li>${and ? `<a href="${LG_APK}">Télécharge la mini-app</a>, ouvre le fichier et accepte l'installation (Android prévient parce qu'elle ne vient pas du Play Store).` : 'Sur un téléphone Android connecté au même compte, ouvre cette même page pour installer la mini-app « Sets & Notes MIDI ».'}</li>
+      <li>Téléphone et iPad sur le même Wi-Fi, <b>sans VPN</b>. Ouvre la mini-app et ferme TouchDAW.</li>
+      <li>Sur l'iPad, dans RTP-MIDI, coche <b>« Sets & Notes »</b>.</li>
+      <li>${and ? 'Reviens ici et touche <b>« Relier ce téléphone »</b>. Si le navigateur demande l\'accès au réseau local ou aux applis de l\'appareil, accepte.' : 'Sur le téléphone Android, touche <b>« Relier ce téléphone »</b>.'}</li>
+      <li>Dans Logic : ⋯ › Learn MIDI. Dans cette fenêtre, ⋯ : désactive « Ignore MIDI Notes While Learning ». Puis Start Learning, touche Enregistrer dans Logic, et <b>« Départ »</b> ici. Refais-le avec Stop et <b>« Arrêt »</b>.</li>
+      <li>Avant de filmer, prépare Logic : projet ouvert, pistes armées.</li></ol></details>
+      <small class="rqh">${and ? 'Tu peux aussi filmer depuis un autre appareil : garde alors l\'app ouverte sur ce téléphone, écran allumé.' : 'L\'ordre passe par le téléphone Android : garde l\'app ouverte dessus, écran allumé.'} L'app sait que le signal est parti, pas que Logic enregistre : jette un œil à l'iPad au début de chaque prise.</small><button class="cancel">Fermer</button>`);
+  sh.classList.add('lgsh');
+  const box = sh.querySelector('.lgst'); let busy = false;
+  const say = (ok, t, s) => { box.className = (ok ? 'mlok' : 'mlno') + ' lgst'; html(box, `<b>${t}</b><small>${s}</small>`); };
+  const draw = r => {
+    const link = !!(r && r.ipad && r.ipad.length), via = r && r.tel ? 'Par ' + esc(r.tel) + '. ' : '';
+    if (link) say(true, '✓ iPad relié : ' + esc(r.ipad.join(', ')), via + 'Prêt.');
+    else if (r && r.ipad) say(false, 'Mini-app trouvée, iPad non relié', via + (r.vpn ? '<b>Un VPN est actif sur le téléphone : coupe-le.</b>' : 'Sur l\'iPad, coche « Sets & Notes » dans RTP-MIDI.'));
+    else if (lgMine()) say(false, 'Mini-app fermée', '<a href="intent://ouvrir#Intent;scheme=setsmidi;package=app.setsnotes.midi;end">Ouvrir la mini-app</a>, puis reviens ici.');
+    else say(false, 'Pas encore relié', and ? 'Installe la mini-app, puis touche « Relier ce téléphone ».' : 'Aucun téléphone Android ne répond pour l\'instant.');
+    const pb = sh.querySelector('.lgpair'); if (pb) pb.classList.toggle('hidden', lgMine() && !!r);
+    sh.querySelectorAll('[data-lg]').forEach(b => { b.disabled = !link; });
+  };
+  const look = async () => { if (busy) return; busy = true; try { const r = await lgState(); if (sh.isConnected) draw(r); } finally { busy = false; } };
+  const seg = () => sh.querySelectorAll('[data-ls]').forEach(b => b.classList.toggle('on', b.dataset.ls === pref('lgStop', 'stop')));
+  sh.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.ls) { setPref('lgStop', b.dataset.ls); seg(); haptic(); return; }
+    if (b.dataset.lg) { haptic(); const r = await lgSend(b.dataset.lg); toast(r && r.ok ? 'Signal envoyé : regarde si Logic réagit.' : '⚠️ Pas envoyé : ' + lgWhy(r)); look(); return; }
+    if (b.classList.contains('lgpair')) {
+      b.disabled = true; const r = await lgAsk('/etat', false, 45000); b.disabled = false;
+      if (!r || !r.ok) {
+        const no = await lgDenied();
+        toast(no ? 'Le navigateur bloque l\'accès à la mini-app.' : 'Mini-app introuvable : ouvre « Sets & Notes MIDI » sur ce téléphone, puis réessaie.');
+        if (no) say(false, 'Accès bloqué par le navigateur', 'Dans Chrome, ouvre ce site, touche l\'icône à gauche de l\'adresse › Autorisations, autorise les applis de l\'appareil (ou le réseau local), puis réessaie.');
+        return;
+      }
+      if (!lgMine()) { setPref('lgLocal', '1'); setPref('lgOn', '1'); sh.querySelector('.lgon').checked = true; lgRelay(); }
+      haptic(); toast('Téléphone relié à la mini-app'); draw(r);
+    }
+  });
+  sh.querySelector('.lgon').onchange = e => { setPref('lgOn', e.target.checked ? '1' : ''); haptic(); };
+  seg(); if (and && !lgMine()) draw(null); else look();
+  const t = setInterval(() => { if (!sh.isConnected) { clearInterval(t); return; } if (!document.hidden && !(and && !lgMine())) look(); }, 4000);
+}
 // Côté télécommande
 function camRemote(ctx) {
   rtcCfg();
   ctx = ctx || {};
   const cams = new Map(); // devId → { st, img, at }
-  const sh = sheet('<p>🎮 Télécommande caméra</p><button class="ok camall hidden">● Tout filmer</button><div class="cammk mkbar hidden"></div><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><small class="calsum camtip">Touche une image pour l\'agrandir et régler la caméra.</small><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
+  const sh = sheet('<p>🎮 Télécommande caméra</p><button class="ok camall hidden">● Tout filmer</button><button type="button" class="camlg hidden"></button><div class="cammk mkbar hidden"></div><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><small class="calsum camtip">Touche une image pour l\'agrandir et régler la caméra.</small><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
   sh.classList.add('camsh');
   // Réduite : petite fenêtre (image + Filmer / Arrêter) dans un coin, déplaçable ; le reste de l'app
   // (mode scène, note, set) reste utilisable dessous. Le choix est retenu pour la prochaine fois.
@@ -6544,6 +6652,13 @@ function camRemote(ctx) {
   if (pref('camMini', '') && (ctx.set || (topNav() && ['stage', 'set'].includes(topNav().v)) || $('#editor:not(.hidden)'))) { sh.classList.add('floatmini'); placeMini(); }
   const list = sh.querySelector('.camlist');
   const pick = {}; // devId → chant choisi (sets)
+  // Logic Pro (iPad) : démarre avec la première caméra, s'arrête avec la dernière
+  const lgB = sh.querySelector('.camlg'); let lgS = lgRec ? 'on' : '?';
+  const lgDraw = s => { if (s) lgS = s; lgB.classList.toggle('hidden', !lgOn()); lgB.className = 'camlg' + (lgOn() ? '' : ' hidden') + ' s-' + lgS; lgB.textContent = { on: '🎹 Départ envoyé à Logic · toucher pour l\'arrêter', off: '🎹 Logic prêt', ko: '⚠️ Logic non relié · toucher pour voir', '?': '🎹 Logic : vérification…' }[lgS]; };
+  const lgLook = async () => { if (!lgOn()) return; const r = await lgState(); if (sh.isConnected && !lgRec) lgDraw(r && r.ipad && r.ipad.length ? 'off' : 'ko'); };
+  const filming = () => [...cams.values()].some(c => c.st && c.st.rec);
+  lgB.onclick = () => { haptic(); if (lgS === 'on') lgPress(false, lgDraw); else logicSheet(); };
+  lgDraw(); lgLook(); const lgT = setInterval(lgLook, 15000);
   let cdown = null; // compte à rebours en cours : { at, n, to: [{ dev, c, item }], iv }
   // Mosaïque dès 2 caméras ; toucher une image l'agrandit (avec tous ses réglages), toucher de nouveau la réduit
   let big = null, mosN = 0;
@@ -6678,7 +6793,7 @@ function camRemote(ctx) {
     for (const x of to) if (x.c.st && x.c.st.cd) sendCmd(x.dev, { ...startMsg(x.c, n, x.item), cd: CD, at: x.c.skm != null ? Math.round(at - x.c.skm) : undefined });
     cdown = { at, n, to, iv: setInterval(() => {
       if (Date.now() < at) { draw(); return; }
-      cdStop(false);
+      cdStop(false); if (!filming()) lgPress(true, lgDraw);
       for (const x of to) { const c = cams.get(x.dev); if (!c || (c.st && c.st.rec)) continue; if (!(c.st && c.st.cd)) sendCmd(x.dev, startMsg(c, n, x.item)); began(c, n); } // caméra restée sur une ancienne version : ordre envoyé à zéro
       haptic(); draw();
     }, 100) };
@@ -6686,7 +6801,7 @@ function camRemote(ctx) {
   sh.querySelector('.camall').onclick = () => {
     haptic();
     if (cdown) { cdStop(true); toast('Compte à rebours annulé'); }
-    else if ([...cams.values()].some(c => c.st && c.st.rec)) { for (const [dev, c] of cams) if (c.st && c.st.rec) { sendCmd(dev, { c: 'stop', item: null }); c.st = { ...c.st, rec: false, t0: 0 }; } }
+    else if ([...cams.values()].some(c => c.st && c.st.rec)) { for (const [dev, c] of cams) if (c.st && c.st.rec) { sendCmd(dev, { c: 'stop', item: null }); c.st = { ...c.st, rec: false, t0: 0 }; } lgPress(false, lgDraw); }
     else cdGo();
     draw();
   };
@@ -6697,8 +6812,8 @@ function camRemote(ctx) {
       const rec = c.st && c.st.rec, sel = el.querySelector('.camit');
       haptic();
       // retour immédiat en attendant la confirmation de la caméra
-      if (rec) { sendCmd(dev, { c: 'stop', item: null }); c.st = { ...c.st, rec: false, t0: 0 }; }
-      else { const n = (c.st || {}).ps ? takeNo(new Set([c.st.ps])) : 0; sendCmd(dev, startMsg(c, n, sel && !sel.classList.contains('hidden') ? sel.value : null)); began(c, n); }
+      if (rec) { sendCmd(dev, { c: 'stop', item: null }); c.st = { ...c.st, rec: false, t0: 0 }; if (!filming()) lgPress(false, lgDraw); }
+      else { if (!filming()) lgPress(true, lgDraw); const n = (c.st || {}).ps ? takeNo(new Set([c.st.ps])) : 0; sendCmd(dev, startMsg(c, n, sel && !sel.classList.contains('hidden') ? sel.value : null)); began(c, n); }
       draw();
     } else if (e.target.closest('.campos') || (e.target.closest('.camn') && !sh.classList.contains('floatmini'))) {
       camPosSheet((c.st || {}).pos || '', v => { sendCmd(dev, { c: 'name', v }); c.st = { ...c.st, name: v || (c.st || {}).dev, pos: v }; draw(); });
@@ -6738,7 +6853,7 @@ function camRemote(ctx) {
       } catch (e) {}
     }
   }, 1000);
-  new MutationObserver((_, ob) => { if (sh.isConnected) return; ob.disconnect(); cdStop(true); clearInterval(hiT); clearInterval(tick); clearInterval(lagT); window.removeEventListener('online', netRetry); try { navigator.connection && navigator.connection.removeEventListener('change', netRetry); } catch (e) {} camUseSave(true); for (const [dev, c] of cams) if (c.pc) { camSay('rtc', { to: dev, t: 'bye' }); rtcEnd(dev); } offs.forEach(f => f()); setTimeout(camLeave, 200); }).observe(document.body, { childList: true });
+  new MutationObserver((_, ob) => { if (sh.isConnected) return; ob.disconnect(); cdStop(true); clearInterval(lgT); clearInterval(hiT); clearInterval(tick); clearInterval(lagT); window.removeEventListener('online', netRetry); try { navigator.connection && navigator.connection.removeEventListener('change', netRetry); } catch (e) {} camUseSave(true); for (const [dev, c] of cams) if (c.pc) { camSay('rtc', { to: dev, t: 'bye' }); rtcEnd(dev); } offs.forEach(f => f()); setTimeout(camLeave, 200); }).observe(document.body, { childList: true });
 }
 // Lancement : une vidéo interrompue (app fermée pendant le tournage) est récupérée
 async function vidRecover() {
@@ -10698,6 +10813,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [214, 'Logic Pro sur iPad : « Tout filmer » peut aussi lancer et arrêter l\'enregistrement dans Logic, par le Wi-Fi. Il faut la mini-app « Sets & Notes MIDI » sur un téléphone Android : tout est expliqué dans Réglages › Logic Pro (iPad).'],
   [213, 'Accueil : le bouton + est revenu à sa place, au-dessus de la barre du bas, à droite.'],
   [212, 'L\'app est plus claire et plus facile à toucher : textes plus lisibles, boutons plus grands, menus « ⋯ » écrits en toutes lettres. Rien n\'a été retiré, mais quelques boutons ont changé de place :'],
   [212, 'Accueil : trier, filtrer, sélectionner et importer sont à côté de la recherche.'],

@@ -1,4 +1,4 @@
-/* Sets & Notes v213 */
+/* Sets & Notes v214 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2881,3 +2881,8 @@ body:has(.sheet) #undopill.on{transform:translate(-50%,0)}
   .palette button,.cprow button.sb,.sheet .rhparts button.pp:not(.on),.sheet .partgrid button:not(.cur) b{color:color-mix(in srgb,var(--c) 42%,#fff)}
   .palette button,.cprow button.sb,.sheet .rhparts button.pp:not(.on),.sheet .partgrid button:not(.cur){border-color:color-mix(in srgb,var(--c) 75%,#fff)}
 }
+/* ---------- Logic Pro (iPad) ---------- */
+.lgst a,.lgsh .mhelp a{color:var(--acc);font-weight:600}.lgsh .lgtest button:disabled{opacity:.45}
+.sheet .camlg{display:block;width:100%;height:auto;min-height:40px;margin:6px 0 0;padding:6px 12px;border-radius:12px;background:var(--fill2);color:var(--ink);font-size:14px;font-weight:600}
+.sheet .camlg.hidden{display:none}.sheet .camlg.s-ko{color:var(--acc)}.sheet .camlg.s-on{box-shadow:inset 0 0 0 1.5px var(--rec)}
+.sheet.floatmini .camlg{margin:0 6px 6px;width:auto;min-height:34px;font-size:12px;padding:4px 8px}
