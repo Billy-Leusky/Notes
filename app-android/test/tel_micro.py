@@ -1,7 +1,7 @@
 """Enregistreur : écran éteint, veille profonde, deux appuis, écran verrouillé, notification, volet rapide, coupure nette."""
 from tel import *
 from tel import key
-flags('--disable-digital-asset-link-verification-for-url='+ORI); prepare(); sdk=int(sh('getprop ro.build.version.sdk')); M='app.setsnotes/app.setsnotes.'
+flags('--disable-digital-asset-link-verification-for-url='+ORI,'--use-fake-ui-for-media-stream'); prepare(); sdk=int(sh('getprop ro.build.version.sdk')); M='app.setsnotes/app.setsnotes.'
 e=etat(); ok('app prête, micro permis',e.get('micro') and not e['rec']['on'],e); note(journal())
 def take(id,name='son.m4a'):
     b=http('/boite/%s/0'%id,raw=True,_t=60); open(name,'wb').write(b); return probe(name)
@@ -31,6 +31,12 @@ for nom,aide in (('tel quel',None),('relancé micro ouvert',relance),('micro de 
     v=essai(aide)
     if v: sonne=aide or (lambda: None); note('micro simulé :',nom,v); break
 def ecoute(): time.sleep(.6); sonne and sonne()
+if not sonne: # muet pour nous : l'est-il pour tout le monde ? (Chrome, puis le matériel simulé lui-même)
+    r=rec('start',t='Essai du micro',mode='voice'); time.sleep(3); r=rec('stop'); take(r['id']); http('/recu',data=b'',id=r['id']); note('témoin, l’app en mode voix :',son('son.m4a'))
+    sh('pm grant com.android.chrome android.permission.RECORD_AUDIO'); go(); wait(lambda: js('document.visibilityState')=='visible',15)
+    note('témoin, Chrome (dB) :',js("""(async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),c=new AudioContext();await c.resume();const a=c.createAnalyser(),b=new Float32Array(2048);c.createMediaStreamSource(s).connect(a);let m=0;for(let i=0;i<30;i++){await new Promise(z=>setTimeout(z,100));a.getFloatTimeDomainData(b);m=Math.max(m,Math.sqrt(b.reduce((r,x)=>r+x*x,0)/b.length));}s.getTracks().forEach(t=>t.stop());await c.close();return Math.round(20*Math.log10(m+1e-9))})()""",gesture=True)); home()
+    note('matériel :',sh('getprop | grep -iE "audio|virtio|snd"; cat /proc/asound/cards /proc/asound/pcm; which tinycap').replace('\n',' | ')); note('témoin, direct :',sh('tinycap /data/local/tmp/m.wav -D 0 -d 0 -c 2 -r 48000 -b 16 -T 2 2>&1',t=20)); b=adb('exec-out','cat','/data/local/tmp/m.wav',raw=True)
+    if len(b)>9000: import array; z=array.array('h',b[44:44+(len(b)-44)//2*2]); note('témoin, direct : crête',max(map(abs,z)),'sur 32767')
 # 1. écran éteint, veille profonde, 12 s
 r=rec('start',t='Essai écran éteint'); ecoute(); ok('démarre (demandé par la page)',r.get('ok'),r); note(re.findall(r'types=\S+|foregroundServiceType=\S+',sh('dumpsys activity services '+APP))[:3]); time.sleep(3); t0=etat()['rec']['ms']; w0=time.time()
 screen(False); sh('dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle'); note('veille',sh('dumpsys deviceidle get deep')); time.sleep(6); rec('marque'); time.sleep(5); e=etat(); gap=e['rec']['ms']-t0-(time.time()-w0)*1000; ok('écran éteint et veille profonde : aucun trou',not awake() and -400<gap<1500,'écart %d ms'%gap); ok('micro pas coupé par Android',e['rec']['tu']==False,e['rec'])

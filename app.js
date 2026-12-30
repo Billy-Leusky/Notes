@@ -1,4 +1,4 @@
-// Sets & Notes v219
+// Sets & Notes v220
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -3458,7 +3458,7 @@ function readJoinLink() {
   return !!code;
 }
 readJoinLink();
-addEventListener('hashchange', () => { if (readJoinLink()) checkPendingJoin(); });
+addEventListener('hashchange', () => { if (readJoinLink()) { stepOff(); checkPendingJoin(); } });
 function checkPendingJoin() {
   const code = pref('pendingJoin', ''); if (!code) return;
   if (!user) { if (!document.querySelector('.sheet:not(.ytminimode):not(.floatmini)')) cloudSheet(); toast('Pour rejoindre l\'équipe, crée ton compte (ou connecte-toi). L\'invitation s\'ouvrira ensuite.'); return; }
@@ -3782,17 +3782,29 @@ swipeNav(document.body, (dx, edge) => {
 // Sur l'accueil (onglet Sets), il faut appuyer deux fois pour quitter.
 // Chrome ignore les entrées ajoutées sans geste de l'utilisateur (l'app se fermerait au 1er appui) :
 // les gardes sont donc posées au toucher, avec une réserve de 2 pour enchaîner plusieurs retours.
-let exitArmed = 0, popIgnore = false;
+let exitArmed = 0, popIgnore = false, gDepth = 0; // gDepth : étape de l'historique où on se trouve
 const guardDepth = () => (history.state && history.state.app === 'in' && history.state.d) || 0;
 function guardFill(force) {
-  try { for (let d = guardDepth(); d < 2; d++) history.pushState({ app: 'in', d: d + 1 }, ''); } catch (e) {}
+  if (!history.state) return; // étape de passage (voir stepOff) : les gardes seront posées juste après
+  try { for (let d = guardDepth(); d < 2; d++) { history.pushState({ app: 'in', d: d + 1 }, ''); gDepth = d + 1; } } catch (e) {}
 }
-try { if (!history.state || !history.state.app) history.replaceState({ app: 'root' }, ''); } catch (e) {}
+// Page déjà ouverte, adresse demandée par l'app Android, une notification ou un lien : elle ajoute une étape (sans état) à
+// l'historique. Une fois lue, on l'enlève, sinon il faudrait un « retour » de plus pour quitter.
+function stepOff() {
+  if (history.state) return;
+  const keep = () => { try { if (!history.state && !location.hash) { history.replaceState({ app: 'root' }, ''); gDepth = 0; } } catch (e) {} };
+  if (window.navigation && navigation.currentEntry && !navigation.currentEntry.index) return keep(); // rien avant : on reste
+  history.back(); setTimeout(keep, 4000);
+}
+try { if (!history.state || !history.state.app) history.replaceState({ app: 'root' }, ''); gDepth = guardDepth(); } catch (e) {}
 for (const ev of ['pointerup', 'keydown', 'touchend', 'click']) addEventListener(ev, () => { if (guardDepth() < 2 && (!navigator.userActivation || navigator.userActivation.isActive)) guardFill(); }, { capture: true, passive: true });
 addEventListener('popstate', async () => {
-  if (popIgnore) { popIgnore = false; return; }
   if (/[#&](k|ouvrir)=/.test(location.hash)) return; // adresse demandée par une notification ou par l'app Android : ce n'est pas un « retour »
-  const depth = guardDepth();
+  if (!history.state) { if (!location.hash) stepOff(); return; } // un lien ouvert non plus ; déjà lu : étape à enlever
+  if (document.body.classList.contains('rmode') && !/[#&]lire=/.test(location.hash)) { location.reload(); return; } // set partagé quitté : retour à l'app
+  const depth = guardDepth(), last = gDepth; gDepth = depth;
+  if (popIgnore) { popIgnore = false; return; }
+  if (depth >= last) return; // l'étape en trop vient d'être enlevée, même longtemps après sur un téléphone lent : ce n'est pas un « retour » non plus
   const shs = document.querySelectorAll('.sheet:not(.ytminimode):not(.floatmini)');
   let done = true;
   if (shs.length) { const sh = shs[shs.length - 1], c = sh.querySelector('.cancel'); if (c) c.click(); else sh.remove(); }
@@ -3819,17 +3831,20 @@ function setTheme(team) {
   document.body.classList.toggle('mar', mar);
   syncBarColor();
 }
-// Couleur de la barre d'état (téléphone) : celle du fond de l'écran affiché (noir en mode scène)
+// Couleur de la barre d'état (téléphone) : celle du fond de l'écran affiché, assombrie comme le reste quand une fenêtre est ouverte
 let barColor = '';
 function syncBarColor() {
-  const stage = !$('#stage').classList.contains('hidden');
-  const c = stage ? '#000000' : getComputedStyle(document.body).backgroundColor;
+  const stage = !$('#stage').classList.contains('hidden') || document.querySelector('body > .vrec, body > .progview'); // plein écran noir : mode scène, caméra, programme
+  let c = stage ? '#000000' : getComputedStyle(document.body).backgroundColor, k = 1; const rgb = /^rgb\((\d+), (\d+), (\d+)\)/.exec(c);
+  if (rgb) for (const s of document.querySelectorAll('body > .sheet')) { const a = /^rgba\(0, 0, 0, ([\d.]+)\)/.exec(getComputedStyle(s).backgroundColor); if (a) k *= 1 - a[1]; }
+  if (k < 1) c = `rgb(${rgb.slice(1, 4).map(x => Math.round(x * k)).join(', ')})`;
   if (c === barColor) return; barColor = c;
   document.querySelectorAll('meta[name=theme-color]').forEach(m => m.remove());
   const m = document.createElement('meta'); m.name = 'theme-color'; m.content = c; document.head.append(m);
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => setTimeout(syncBarColor));
 document.body.addEventListener('transitionend', e => { if (e.target === document.body) syncBarColor(); }); // le fond change en douceur : la bonne couleur n'est connue qu'à la fin
+new MutationObserver(syncBarColor).observe(document.body, { childList: true }); // fenêtre ouverte ou fermée
 function render(fresh) {
   const t = topNav();
   if (!t) { setTheme(tab === 'notes' ? null : space || null); showView('list'); renderTab(); return; }
@@ -6673,9 +6688,7 @@ function apHash() {
 let apOuv = apHash() || '';
 addEventListener('hashchange', () => {
   const o = apHash(); if (o === null) return;
-  // Page déjà ouverte : cette arrivée a ajouté une étape à l'historique. On l'enlève, sinon il faudrait un « retour » de plus pour quitter.
-  if (!history.state) { popIgnore = true; history.back(); setTimeout(() => { popIgnore = false; try { if (!history.state) history.replaceState({ app: 'root' }, ''); } catch (e) {} }, 500); }
-  apLoop(); if (o) openFromNotif(o);
+  stepOff(); apLoop(); if (o) openFromNotif(o);
 });
 // Chrome demande une seule fois l'accès aux applis de l'appareil : on explique avant qu'il pose la question
 async function apPerm() { for (const name of ['loopback-network', 'local-network-access']) try { return (await navigator.permissions.query({ name })).state; } catch (e) {} return ''; }
@@ -6779,7 +6792,7 @@ async function apBox0() {
     toast(n > 1 ? n + ' enregistrements du téléphone rangés dans « Enregistrements sauvages »' : 'Rangé dans « Enregistrements sauvages » (icône en haut de l\'écran)');
     wildBadge(); if (tab === 'notes' && !nav.length && $('#editor').classList.contains('hidden')) renderTab(); if (document.querySelector('.sheet .inbox')) drawInbox();
   }
-  if (share) { apSeen.add(share.id); apShare(share); }
+  if (share && !document.querySelector('.sheet.apadd')) { apSeen.add(share.id); apShare(share); } // un à la fois : le suivant vient après la réponse
 }
 const apFile = async (id, n) => { const r = await fetch(LG_URL + apK('/boite/' + id + (n ? '/' + n : '')), { cache: 'no-store' }); return r.ok ? r.blob() : null; };
 const apGot = id => apAsk('/recu?id=' + id, true, 6000);
@@ -6846,7 +6859,12 @@ function apSets() {
 setInterval(() => { if (ap && !document.hidden) apSets(); }, 4000);
 // ---------- Endroit demandé par un widget, un raccourci ou une notification de l'app ----------
 async function apGo(o) {
-  if (o === 'partage') { apSeen.clear(); await apBox(); return; }
+  if (/^(partage|sauvages)$/.test(o) && !ap && await apPerm() === 'prompt') { if (o === 'sauvages') inboxSheet(); return; } // pas encore relié : « Relier l'app » d'abord, le partage est proposé juste après
+  if (o === 'partage') {
+    const s = document.querySelector('.sheet.apadd'); apSeen.clear();
+    if (s && s.querySelector('.mnu').classList.contains('hidden')) { apSeen.add(s.dataset.id); return; } // le précédent est en train d'être ajouté : le nouveau est proposé juste après
+    if (s) s.remove(); await apBox(); return;
+  }
   document.querySelectorAll('.sheet:not(.floatmini):not(.ytminimode)').forEach(x => x.remove());
   if (o === 'accordeur') { tunerSheet(); return; }
   if (o === 'sauvages') { inboxSheet(); apBox(); return; } // la liste se complète si quelque chose vient d'arriver du téléphone
@@ -6874,8 +6892,8 @@ async function apShare(x) {
     + (of('video').length ? mnuBtn('apvid', ICO.song, 'Dans un chant', 'Avec ses autres vidéos') : url && !fs.length ? mnuBtn('aplien', ICO.song, 'Dans un chant', yt ? 'Comme version YouTube' : 'Avec ses liens') : '')
     + (yt && !fs.length && canEdit(space || null) ? mnuBtn('apchant', ICO.star, 'Nouveau chant', 'Avec cette vidéo') : '')
     + (edSets ? mnuBtn('apset', SICO.stage, 'Dans un set', 'Programme, plan, texte… visible en mode scène') : '')
-    + '</div><small class="apbusy hidden">Ajout en cours…</small><button type="button" class="cancel">Ne pas ajouter</button>');
-  let done = false; const end = async m => { done = true; await flush(); await apGot(x.id); sh.remove(); haptic(); if (m) toast(m); pushSoon(500); }, open = (v, id) => { nav = []; tab = v === 'set' ? 'sets' : 'songs'; setPref('tab', tab); go(v, { id }); };
+    + '</div><small class="apbusy hidden">Ajout en cours…</small><button type="button" class="cancel">Ne pas ajouter</button>'); sh.classList.add('apadd'); sh.dataset.id = x.id;
+  let done = false, no = false; sh.addEventListener('click', e => { if (e.target === sh || e.target.closest('.cancel')) no = true; }, true); const end = async m => { done = true; await flush(); await apGot(x.id); sh.remove(); haptic(); if (m) toast(m); pushSoon(500); }, open = (v, id) => { nav = []; tab = v === 'set' ? 'sets' : 'songs'; setPref('tab', tab); go(v, { id }); };
   const run = async f => { sh.querySelector('.mnu').classList.add('hidden'); sh.querySelector('.apbusy').classList.remove('hidden'); try { await f(); } catch (e) { sh.querySelector('.mnu').classList.remove('hidden'); sh.querySelector('.apbusy').classList.add('hidden'); if (e) toast('Ajout impossible : ' + errText(e)); } }; // 0 : la raison est déjà affichée ; le partage reste proposé
   // Texte, sons, documents et vidéos à la fin d'une note
   const toNote = async (n, isNew) => {
@@ -6903,7 +6921,7 @@ async function apShare(x) {
     }), s => canEdit(s.team));
     else if (is('apchant')) run(async () => { const s = create('song', { title: ytName(x.sub) || clean(txt.replace(url, '')).slice(0, 80), artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '', videos: [{ id: yt, label: '' }] }, space || null); await end(); open('song', s.id); });
   });
-  new MutationObserver((_, ob) => { if (!sh.isConnected) { ob.disconnect(); (done ? Promise.resolve() : apGot(x.id)).then(apBox); } }).observe(document.body, { childList: true }); // fermée sans choisir : rien n'est ajouté
+  new MutationObserver((_, ob) => { if (!sh.isConnected) { ob.disconnect(); if (done) apBox(); else if (no) apGot(x.id).then(apBox); } }).observe(document.body, { childList: true }); // « Ne pas ajouter » : retiré. Remplacée par une autre fenêtre : il reste dans le téléphone et sera proposé de nouveau
 }
 // Choisir un chant, une note ou un set (recherche comprise)
 function findSheet(title, ph, list, done) {
@@ -6962,7 +6980,7 @@ function camRemote(ctx) {
   // (mode scène, note, set) reste utilisable dessous. Le choix est retenu pour la prochaine fois.
   const pane = sh.firstElementChild;
   const mini = on => {
-    sh.classList.toggle('floatmini', on); setPref('camMini', on ? '1' : ''); haptic();
+    sh.classList.toggle('floatmini', on); syncBarColor(); setPref('camMini', on ? '1' : ''); haptic();
     if (!on) pane.style.left = pane.style.top = pane.style.right = pane.style.bottom = ''; else placeMini();
   };
   sh.querySelector('.cammin').onclick = () => mini(true);
@@ -6984,7 +7002,7 @@ function camRemote(ctx) {
   pane.addEventListener('click', e => { if (Date.now() - dragged < 150) { e.stopPropagation(); e.preventDefault(); } }, true);
   // dernière position retenue
   const placeMini = () => { try { const p = JSON.parse(pref('camMiniPos', 'null')); if (p && sh.classList.contains('floatmini')) { pane.style.right = pane.style.bottom = 'auto'; pane.style.left = Math.min(parseFloat(p[0]), innerWidth - 120) + 'px'; pane.style.top = Math.min(parseFloat(p[1]), innerHeight - 120) + 'px'; } } catch (x) {} };
-  if (pref('camMini', '') && (ctx.set || (topNav() && ['stage', 'set'].includes(topNav().v)) || $('#editor:not(.hidden)'))) { sh.classList.add('floatmini'); placeMini(); }
+  if (pref('camMini', '') && (ctx.set || (topNav() && ['stage', 'set'].includes(topNav().v)) || $('#editor:not(.hidden)'))) { sh.classList.add('floatmini'); syncBarColor(); placeMini(); }
   const list = sh.querySelector('.camlist');
   const pick = {}; // devId → chant choisi (sets)
   // Logic Pro (iPad) : démarre avec la première caméra, s'arrête avec la dernière
@@ -8244,7 +8262,7 @@ function listenSheet(set) {
   // Mini-lecteur : la fenêtre se réduit à la vidéo, dans un coin ; on continue d'utiliser l'app.
   // (la vidéo ne change pas de place dans la page : elle ne recommence pas)
   const mini = on => {
-    sh.classList.toggle('ytminimode', on); haptic();
+    sh.classList.toggle('ytminimode', on); syncBarColor(); haptic();
     const pane = sh.firstElementChild; if (!on) { pane.style.left = pane.style.top = pane.style.right = pane.style.bottom = ''; }
   };
   sh.querySelector('.ytmini').onclick = () => mini(true);
@@ -11350,7 +11368,7 @@ function openFromNotif(o) {
   else if (m[1] === 'reh') { document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove()); rehSheet(); }
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open') openFromNotif(e.data.open); });
-addEventListener('hashchange', () => { const o = (location.hash.match(/ouvrir=([^&]+)/) || [])[1]; if (!o) return; try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} openFromNotif(decodeURIComponent(o)); });
+addEventListener('hashchange', () => { const o = (location.hash.match(/ouvrir=([^&]+)/) || [])[1]; if (!o) return; try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} stepOff(); openFromNotif(decodeURIComponent(o)); });
 // ---------- « Reprendre là où j'en étais » ----------
 // L'app retient le dernier set, chant ou note ouvert ; à la réouverture, une pastille propose d'y revenir.
 function rememberPlace(p) { try { if (!p || roToken) return; p.at = Date.now(); setPref('lastPlace', JSON.stringify(p)); } catch (e) {} }
@@ -11425,7 +11443,7 @@ function tourSheet() {
   draw();
   sh.querySelector('.tnext').onclick = () => { if (k < steps().length - 1) { k++; draw(); haptic(); } else sh.remove(); };
   new MutationObserver((m, o) => { if (!sh.isConnected) { o.disconnect(); finish(); } }).observe(document.body, { childList: true });
-  setPref('toured', '1');
+  setPref('toured', '1'); if (!pref('seenVer', '')) setPref('seenVer', String(parseInt(APP_VER.replace(/\D/g, ''), 10) || 0)); // première visite : pas de « Nouveautés » au lancement suivant
 }
 // ---------- Signaler un problème ou proposer une idée ----------
 function feedbackSheet() {
@@ -11560,7 +11578,14 @@ function openRecLink() {
   try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
   setTimeout(quickVoiceNote, 300); return true;
 }
-addEventListener('hashchange', openRecLink);
+addEventListener('hashchange', () => { if (openRecLink()) stepOff(); });
+// Lien de lecture touché alors que l'app est déjà ouverte : elle se recharge dessus (« Retour » ramène à l'app)
+addEventListener('hashchange', () => {
+  if (!/[#&]lire=[A-Za-z0-9]{20,40}/.test(location.hash)) return;
+  if (!rec && !document.querySelector('body > .vrec')) { location.reload(); return; }
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  stepOff(); toast('Un enregistrement est en cours : arrête-le, puis rouvre le lien.');
+});
 
 // ---------- Démarrage ----------
 const roToken = (location.hash.match(/lire=([A-Za-z0-9]{20,40})/) || [])[1];
