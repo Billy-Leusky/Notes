@@ -1,4 +1,4 @@
-// Sets & Notes v216
+// Sets & Notes v217
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -6276,7 +6276,7 @@ async function vrecOpen(parentId, team, title, opts) {
   lgB.onclick = () => {
     haptic(); if (vrec) { toast(lgS === 'on' ? 'Départ envoyé à Logic. Il s\'arrêtera avec la vidéo.' : vrec.lgr ? 'La télécommande s\'occupe de Logic pour cette vidéo.' : 'Logic n\'est pas lancé pour cette vidéo.'); return; }
     if (lgCam() && lgS === 'ko') { logicSheet(); return; }
-    setPref('lgCam', lgCam() ? '' : '1'); lgDraw('?'); if (cam) cam.state(); if (lgCam()) lgLook().then(() => { if (lgS === 'ko' && ov.isConnected && !vrec) logicSheet(); }); toast(lgCam() ? 'Logic se lancera avec la vidéo' + (lgNew() ? ', sur une nouvelle piste' : '') : 'Logic ne se lancera pas avec la vidéo');
+    setPref('lgCam', lgCam() ? '' : '1'); lgDraw('?'); if (cam) cam.state(); if (lgCam()) lgLook().then(() => { if (lgS === 'ko' && ov.isConnected && !vrec) logicSheet(); }); toast(lgCam() ? 'Logic se lancera avec la vidéo' : 'Logic ne se lancera pas avec la vidéo');
   };
   const lgEnd = () => { clearInterval(lgT); if (lgHold) { lgHold = false; lgBusy.then(camLeave); } };
   const lgT = setInterval(() => { if (!ov.isConnected) { lgEnd(); return; } lgDraw(); if (!vrec) lgLook(); }, 8000);
@@ -6438,7 +6438,7 @@ function camHost(c) {
     for (const { p, at } of peers.values()) { if (p.ps !== sc || Date.now() - at > 9000) continue; if (p.rec && p.pr) run = Math.max(run, p.pr); else if (p.pn > n) n = p.pn; }
     return run ? { n: run, fixed: true } : { n, fixed: false };
   };
-  const state = () => camSay('st', { ps: prScope(c.pid()), pn: prNext(prScope(c.pid())), pr: vrec && vrec.ov === c.ov ? vrec.prise : 0, i: c.info ? c.info() : null, land: c.land ? c.land() : false, cd: 1, lgc: lgCam() ? 1 : 0, lgn: lgCam() && lgNew() ? 1 : 0, lg: vrec && vrec.ov === c.ov && vrec.lg ? 1 : 0, name: camName() || devName(), pos: camName(), dev: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
+  const state = () => camSay('st', { ps: prScope(c.pid()), pn: prNext(prScope(c.pid())), pr: vrec && vrec.ov === c.ov ? vrec.prise : 0, i: c.info ? c.info() : null, land: c.land ? c.land() : false, cd: 1, lgc: lgCam() ? 1 : 0, lg: vrec && vrec.ov === c.ov && vrec.lg ? 1 : 0, name: camName() || devName(), pos: camName(), dev: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
   // Image en direct : uniquement en vidéo pair à pair (WebRTC, ≈ 30 images/s, 360p). Aucune image ne passe
   // par le serveur : le canal ne sert qu'à se présenter, à l'état (prêt / filme) et aux ordres de secours.
   const pcs = new Map(); // id de la télécommande → RTCPeerConnection
@@ -6535,7 +6535,7 @@ function camHost(c) {
 const LG_URL = 'http://127.0.0.1:47816', LG_APK = 'https://github.com/Billy-Leusky/Notes/releases/download/midi-android/SetsNotesMIDI.apk';
 const isAndroid = () => /Android/i.test(navigator.userAgent);
 const lgMine = () => pref('lgLocal', '') === '1', lgOn = () => pref('lgOn', '') === '1',
-  lgCam = () => pref('lgCam', '') === '1', lgNew = () => pref('lgNew', '') === '1'; // vidéo normale ; nouvelle piste à chaque prise
+  lgCam = () => pref('lgCam', '') === '1'; // vidéo normale
 let lgRec = false, lgBusy = Promise.resolve(), lgJoined = null;
 // Demande à la mini-app de ce téléphone. ms long la première fois : Chrome peut demander l'autorisation.
 async function lgAsk(path, post, ms = 2500) {
@@ -6562,14 +6562,11 @@ const lgSend = m => { const id = uid(); return lgMine() ? lgAsk('/envoi?m=' + m 
 const lgWhy = r => !r ? (lgMine() ? 'ouvre la mini-app « Sets & Notes MIDI ».' : 'le téléphone Android ne répond pas (app ouverte, écran allumé ?).') : 'l\'iPad n\'est pas relié (coche « Sets & Notes » dans RTP-MIDI).';
 // Départ et arrêt, l'un après l'autre. Si Logic tourne peut-être encore, on l'arrête d'abord : « Enregistrer »
 // appuyé deux fois l'arrêterait au lieu de le lancer.
-// Nouvelle piste : la mini-app n'a que trois signaux, « Lecture » (play) sert donc à « nouvelle piste ».
-const lgStopKey = () => { const s = pref('lgStop', 'stop'); return s === 'play' && lgNew() ? 'stop' : s; };
-function lgPress(go, note, on = lgOn(), nw = lgNew()) {
+function lgPress(go, note, on = lgOn()) {
   if (!on) return;
-  const stop = nw && pref('lgStop', 'stop') === 'play' ? 'stop' : lgStopKey();
+  const stop = pref('lgStop', 'stop');
   lgBusy = lgBusy.then(async () => {
     if (go && lgRec && stop === 'stop') { await lgSend('stop'); await new Promise(r => setTimeout(r, 350)); }
-    if (go && nw) { const p = await lgSend('play'); if (p && p.ok) await new Promise(r => setTimeout(r, 700)); } // le temps que Logic crée la piste
     const r = await lgSend(go ? 'rec' : stop), ok = !!(r && r.ok);
     if (ok) lgRec = go;
     if (note) note(ok ? (go ? 'on' : 'off') : 'ko');
@@ -6596,14 +6593,6 @@ function logicSheet() {
     + (and ? '<button class="ok lgpair">Relier ce téléphone</button>' : '')
     + '<label class="rhauto"><input type="checkbox" class="lgon"' + (lgOn() ? ' checked' : '') + '> Lancer Logic quand je filme avec la télécommande</label>'
     + '<label class="rhauto"><input type="checkbox" class="lgcam"' + (lgCam() ? ' checked' : '') + '> Lancer Logic quand je filme une vidéo normale sur cet appareil</label>'
-    + '<label class="rhauto"><input type="checkbox" class="lgnew"' + (lgNew() ? ' checked' : '') + '> Nouvelle piste à chaque prise</label>'
-    + `<details class="hdet lgnewh hidden"><summary>Préparer « Nouvelle piste » dans Logic (une seule fois)</summary><ol class="mhelp">
-      <li>Dans Logic, touche ta piste audio pour la sélectionner.</li>
-      <li>⋯ › Learn MIDI. Dans cette fenêtre, ⋯ › <b>Create Assignment to Keyboard Shortcut</b>.</li>
-      <li>Cherche « track » (ou « piste ») et choisis le raccourci qui <b>duplique la piste</b>, sans son contenu. À défaut, celui qui crée une nouvelle piste.</li>
-      <li>Touche <b>« ＋ Piste »</b> ci-dessous, puis Stop Learning.</li>
-      <li>Vérifie : « ＋ Piste » doit ajouter une piste vide, sans ouvrir de fenêtre. Sinon, essaie un autre raccourci.</li>
-      <li>Si tu avais associé « Lecture » à autre chose dans Logic, supprime cette association : c'est le même signal.</li></ol></details>`
     + '<small>Tester (et associer dans Logic)</small><div class="mrow lgtest"><button type="button" data-lg="rec">● Départ</button><button type="button" data-lg="stop">■ Arrêt</button><button type="button" data-lg="play">▶ Lecture</button></div>'
     + '<small>Pour arrêter, envoyer</small><div class="seg lgseg"><button data-ls="stop">Arrêt</button><button data-ls="play">Lecture</button><button data-ls="rec">Départ</button></div>'
     + `<details class="hdet"${pref('lgLocal', '') || lgOn() ? '' : ' open'}><summary>Installer et relier (une seule fois)</summary><ol class="mhelp">
@@ -6627,10 +6616,7 @@ function logicSheet() {
     sh.querySelectorAll('[data-lg]').forEach(b => { b.disabled = !link; });
   };
   const look = async () => { if (busy) return; busy = true; try { const r = await lgState(); if (sh.isConnected) draw(r); } finally { busy = false; } };
-  const seg = () => {
-    sh.querySelectorAll('[data-ls]').forEach(b => { b.classList.toggle('on', b.dataset.ls === lgStopKey()); if (b.dataset.ls === 'play') b.classList.toggle('hidden', lgNew()); });
-    sh.querySelector('[data-lg=play]').textContent = lgNew() ? '＋ Piste' : '▶ Lecture'; sh.querySelector('.lgnewh').classList.toggle('hidden', !lgNew());
-  };
+  const seg = () => sh.querySelectorAll('[data-ls]').forEach(b => b.classList.toggle('on', b.dataset.ls === pref('lgStop', 'stop')));
   sh.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.ls) { setPref('lgStop', b.dataset.ls); seg(); haptic(); return; }
@@ -6649,7 +6635,6 @@ function logicSheet() {
   });
   sh.querySelector('.lgon').onchange = e => { setPref('lgOn', e.target.checked ? '1' : ''); haptic(); };
   sh.querySelector('.lgcam').onchange = e => { setPref('lgCam', e.target.checked ? '1' : ''); haptic(); };
-  sh.querySelector('.lgnew').onchange = e => { setPref('lgNew', e.target.checked ? '1' : ''); if (e.target.checked) sh.querySelector('.lgnewh').open = true; seg(); haptic(); };
   seg(); if (and && !lgMine()) draw(null); else look();
   const t = setInterval(() => { if (!sh.isConnected) { clearInterval(t); return; } if (!document.hidden && !(and && !lgMine())) look(); }, 4000);
 }
@@ -6691,7 +6676,7 @@ function camRemote(ctx) {
   const pick = {}; // devId → chant choisi (sets)
   // Logic Pro (iPad) : démarre avec la première caméra, s'arrête avec la dernière
   // Activé ici, ou par le bouton 🎹 d'une des caméras
-  const lgWant = () => lgOn() || [...cams.values()].some(c => c.st && c.st.lgc), lgGo = go => lgPress(go, lgDraw, lgWant(), lgNew() || [...cams.values()].some(c => c.st && c.st.lgn));
+  const lgWant = () => lgOn() || [...cams.values()].some(c => c.st && c.st.lgc), lgGo = go => lgPress(go, lgDraw, lgWant());
   const lgB = sh.querySelector('.camlg'); let lgS = lgRec ? 'on' : '?', lgW = lgOn();
   const lgDraw = s => { if (s) lgS = s; const k = lgWant() ? lgS : 'no'; lgB.className = 'camlg s-' + k; lgB.textContent = { no: '🎹 Lancer Logic aussi · toucher pour activer', on: '🎹 Départ envoyé à Logic · toucher pour l\'arrêter', off: '🎹 Logic prêt', ko: '⚠️ Logic non relié · toucher pour voir', '?': '🎹 Logic : vérification…' }[k]; };
   const lgLook = async () => { if (!lgWant()) { lgDraw(); return; } const r = await lgState(); if (sh.isConnected && !lgRec) lgDraw(r && r.ipad && r.ipad.length ? 'off' : 'ko'); };
@@ -10863,8 +10848,9 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [217, 'Logic Pro : l\'option « Nouvelle piste à chaque prise » est retirée. Le départ et l\'arrêt avec tes vidéos ne changent pas.'],
   [216, 'Logic Pro : le bouton 🎹 est maintenant toujours là, dans la caméra comme dans la télécommande, même avec une seule caméra. Et si tu lances ou arrêtes la vidéo sur l\'appareil qui filme, Logic suit aussi.'],
-  [215, 'Logic Pro : il peut aussi se lancer quand tu filmes une vidéo normale (bouton 🎹 en haut de la caméra), et créer une nouvelle piste à chaque prise. À activer dans Réglages › Logic Pro (iPad).'],
+  [215, 'Logic Pro : il peut aussi se lancer quand tu filmes une vidéo normale (bouton 🎹 en haut de la caméra).'],
   [214, 'Logic Pro sur iPad : « Tout filmer » peut aussi lancer et arrêter l\'enregistrement dans Logic, par le Wi-Fi. Il faut la mini-app « Sets & Notes MIDI » sur un téléphone Android : tout est expliqué dans Réglages › Logic Pro (iPad).'],
   [213, 'Accueil : le bouton + est revenu à sa place, au-dessus de la barre du bas, à droite.'],
   [212, 'L\'app est plus claire et plus facile à toucher : textes plus lisibles, boutons plus grands, menus « ⋯ » écrits en toutes lettres. Rien n\'a été retiré, mais quelques boutons ont changé de place :'],

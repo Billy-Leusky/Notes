@@ -1,4 +1,4 @@
-/* Sets & Notes v216 */
+/* Sets & Notes v217 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2890,5 +2890,5 @@ body:has(.sheet) #undopill.on{transform:translate(-50%,0)}
 .vrec .vtop .vlg.hidden{display:none}.vrec .vtop .vlg[aria-pressed=true]{opacity:1;filter:none}
 .vrec .vtop .vlg.s-off{background:#2e7d4f}.vrec .vtop .vlg.s-on{background:#c8362c}.vrec .vtop .vlg.s-ko{background:#b26a00}
 .vrec .vtop{gap:8px}.vrec .vtop .vlg:not(.hidden)~.vset{margin-left:-2px}.vrec .vtop .vtitle{flex:1 1 48%;min-width:0}
-.lgsh .rhauto input{flex:none}.lgsh .lgnewh summary{font-size:15px;line-height:1.3}
+.lgsh .rhauto input{flex:none}
 .sheet .camlg.s-no{color:var(--ink2,var(--ink));opacity:.75}.sheet.floatmini .camlg.s-no{display:none}
