@@ -1,4 +1,4 @@
-// Sets & Notes v215
+// Sets & Notes v216
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -6089,7 +6089,7 @@ async function vrecOpen(parentId, team, title, opts) {
   opts = opts || {};
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast('Filmer dans l\'app n\'est pas possible ici : choisis « Caméra ».'); return; }
   const ov = document.createElement('div'); ov.className = 'vrec';
-  ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vgrid hidden"></div><div class="vlevel hidden"><i></i><span></span></div><div class="vtop"><span class="vprise"></span><button type="button" class="vposb" aria-label="Position de la caméra"></button><b class="vtitle"></b><span class="vtime">0:00</span><button type="button" class="vlg hidden" aria-label="Lancer Logic Pro en filmant" title="Logic Pro">🎹</button><button type="button" class="vset" aria-label="Réglages de la caméra" title="Réglages">⚙︎</button></div><div class="vzoom hidden"><span>1×</span><input type="range" class="vzr" aria-label="Zoom"><button type="button" class="vtorch hidden" aria-label="Lampe">🔦</button></div><div class="vmk"></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vland" aria-label="Filmer en paysage" title="Filmer en paysage">▭</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vrot off" aria-label="Retourner l'image" title="Retourner l'image">↻</button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
+  ov.innerHTML = `<video class="vprev" playsinline muted autoplay></video><div class="vgrid hidden"></div><div class="vlevel hidden"><i></i><span></span></div><div class="vtop"><span class="vprise"></span><button type="button" class="vposb" aria-label="Position de la caméra"></button><b class="vtitle"></b><span class="vtime">0:00</span><button type="button" class="vlg" aria-label="Lancer Logic Pro en filmant" title="Logic Pro">🎹</button><button type="button" class="vset" aria-label="Réglages de la caméra" title="Réglages">⚙︎</button></div><div class="vzoom hidden"><span>1×</span><input type="range" class="vzr" aria-label="Zoom"><button type="button" class="vtorch hidden" aria-label="Lampe">🔦</button></div><div class="vmk"></div><div class="vbot"><button type="button" class="vx">Annuler</button><button type="button" class="vland" aria-label="Filmer en paysage" title="Filmer en paysage">▭</button><button type="button" class="vgo" aria-label="Filmer"><i></i></button><button type="button" class="vrot off" aria-label="Retourner l'image" title="Retourner l'image">↻</button><button type="button" class="vflip" aria-label="Changer de caméra">⟲</button></div>`;
   ov.querySelector('.vtitle').textContent = title; document.body.append(ov);
   // Mode télécommandé : l'autre appareil (même compte) voit l'image, lance et arrête la vidéo
   let cam = null;
@@ -6265,18 +6265,18 @@ async function vrecOpen(parentId, team, title, opts) {
       if (nq !== q || nm !== cm) { setPref('camQ', nq); setPref('camMic', nm); if (await open() && cam) { cam.retrack(); cam.state(); } toast('Caméra : ' + nq + 'p' + (nm ? ' · micro externe' : '')); }
     };
   };
-  // Logic Pro en vidéo normale (en mode télécommandé, c'est la télécommande qui s'en charge)
+  // Logic Pro : cette caméra s'en charge, sauf si une télécommande est ouverte (un seul appareil commande Logic)
   const lgB = ov.querySelector('.vlg'); let lgS = '?', lgHold = false;
-  const lgDraw = s => { if (s) lgS = s; lgB.classList.toggle('hidden', !!opts.remote || !(lgMine() || lgOn() || lgCam())); for (const k of ['on', 'off', 'ko']) lgB.classList.toggle('s-' + k, lgCam() && lgS === k); lgB.setAttribute('aria-pressed', lgCam()); };
+  const lgDraw = s => { if (s) lgS = s; for (const k of ['on', 'off', 'ko']) lgB.classList.toggle('s-' + k, lgCam() && lgS === k); lgB.setAttribute('aria-pressed', lgCam()); };
   const lgLook = async () => {
-    if (opts.remote || !lgCam()) return;
-    if (!lgMine() && !lgHold && sb && linked()) { lgHold = true; camJoin().catch(() => { camUsers = Math.max(0, camUsers - 1); lgHold = false; }); } // liaison gardée : départ plus rapide
+    if (!lgCam()) return;
+    if (!opts.remote && !lgMine() && !lgHold && sb && linked()) { lgHold = true; camJoin().catch(() => { camUsers = Math.max(0, camUsers - 1); lgHold = false; }); } // liaison gardée : départ plus rapide
     const r = await lgState(); if (ov.isConnected && !(vrec && vrec.ov === ov)) lgDraw(r && r.ipad && r.ipad.length ? 'off' : 'ko');
   };
   lgB.onclick = () => {
-    haptic(); if (vrec) { toast(lgS === 'on' ? 'Départ envoyé à Logic. Il s\'arrêtera avec la vidéo.' : 'Logic n\'est pas lancé pour cette vidéo.'); return; }
+    haptic(); if (vrec) { toast(lgS === 'on' ? 'Départ envoyé à Logic. Il s\'arrêtera avec la vidéo.' : vrec.lgr ? 'La télécommande s\'occupe de Logic pour cette vidéo.' : 'Logic n\'est pas lancé pour cette vidéo.'); return; }
     if (lgCam() && lgS === 'ko') { logicSheet(); return; }
-    setPref('lgCam', lgCam() ? '' : '1'); lgDraw('?'); lgLook(); toast(lgCam() ? 'Logic se lancera avec la vidéo' + (lgNew() ? ', sur une nouvelle piste' : '') : 'Logic ne se lancera pas avec la vidéo');
+    setPref('lgCam', lgCam() ? '' : '1'); lgDraw('?'); if (cam) cam.state(); if (lgCam()) lgLook().then(() => { if (lgS === 'ko' && ov.isConnected && !vrec) logicSheet(); }); toast(lgCam() ? 'Logic se lancera avec la vidéo' + (lgNew() ? ', sur une nouvelle piste' : '') : 'Logic ne se lancera pas avec la vidéo');
   };
   const lgEnd = () => { clearInterval(lgT); if (lgHold) { lgHold = false; lgBusy.then(camLeave); } };
   const lgT = setInterval(() => { if (!ov.isConnected) { lgEnd(); return; } lgDraw(); if (!vrec) lgLook(); }, 8000);
@@ -6306,7 +6306,7 @@ async function vrecOpen(parentId, team, title, opts) {
     stream.getVideoTracks()[0].addEventListener('ended', () => { if (vrec && vrec.mr === mr) vrecStop(); });
     { const v = vrec; mr.onstart = () => { v.t0 = Date.now() + sk; }; }
     if (cam) cam.busy(true);
-    mr.start(2000); if (!opts.remote && lgCam()) { me.lg = lgDraw; lgPress(true, lgDraw, true); } keepAwake(true); ov.classList.add('on'); showPr();
+    mr.start(2000); { const w = cam && cam.logic(); if (w && w.on) me.lgr = w; else if (lgCam()) { me.lg = lgDraw; lgPress(true, lgDraw, true); } } keepAwake(true); ov.classList.add('on'); showPr();
     me.fl = () => { if (flL.length < 2) return ''; const l = flL.slice().sort((a, b) => a - b), m = l.reduce((a, b) => a + b, 0) / l.length; return ' · ' + Math.round(m) + ' images/s (mini ' + Math.round(l[0]) + ', avant ' + Math.round(flRef) + ')' + (cam ? ' · direct ' + cam.level() : '') + (land ? out ? ' · redressée' : ' · paysage' : ''); };
     vrec.iv = setInterval(() => { ov.querySelector('.vtime').textContent = fmt((Date.now() - vrec.start) / 1000); }, 500);
     if (cam) cam.state();
@@ -6319,7 +6319,7 @@ async function vrecOpen(parentId, team, title, opts) {
   }
 }
 function vrecStop() {
-  const v = vrec; if (!v) return; const fl = v.fl ? v.fl() : ''; vrec = null; clearInterval(v.iv); if (v.lg) lgPress(false, v.lg, true);
+  const v = vrec; if (!v) return; const fl = v.fl ? v.fl() : ''; vrec = null; clearInterval(v.iv); if (v.lg) lgPress(false, v.lg, true); else if (v.lgr && v.lgr.gone()) lgPress(false, null, true);
   const d = (Date.now() - v.start) / 1000;
   v.mr.onstop = async () => { await (v.pend || Promise.resolve()); v.close(); toast('Vidéo en cours de rangement…'); try { const o = await vidAssemble(v.key, v.parentId, v.team, v.title, v.type, d, v.mem, { prise: v.prise, fixed: v.fixed, t0: v.t0, fl, marks: v.marks }); v.saved = true; if (v.cam) camSay('saved', { title: 'Prise ' + (o ? o.prise : v.prise) + (o && o.cam ? ' · ' + o.cam : '') + ' · ' + v.title, d, ok: !!o }); } catch (e) { toast('Vidéo non rangée (' + ((e && e.name) || 'erreur') + ') : elle sera récupérée au prochain lancement.'); } prFly.delete(v.fly); document.querySelectorAll('.vrec').forEach(x => x.__pr && x.__pr()); };
   try { v.mr.stop(); } catch (e) { v.mr.onstop(); }
@@ -6438,7 +6438,7 @@ function camHost(c) {
     for (const { p, at } of peers.values()) { if (p.ps !== sc || Date.now() - at > 9000) continue; if (p.rec && p.pr) run = Math.max(run, p.pr); else if (p.pn > n) n = p.pn; }
     return run ? { n: run, fixed: true } : { n, fixed: false };
   };
-  const state = () => camSay('st', { ps: prScope(c.pid()), pn: prNext(prScope(c.pid())), pr: vrec && vrec.ov === c.ov ? vrec.prise : 0, i: c.info ? c.info() : null, land: c.land ? c.land() : false, cd: 1, name: camName() || devName(), pos: camName(), dev: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
+  const state = () => camSay('st', { ps: prScope(c.pid()), pn: prNext(prScope(c.pid())), pr: vrec && vrec.ov === c.ov ? vrec.prise : 0, i: c.info ? c.info() : null, land: c.land ? c.land() : false, cd: 1, lgc: lgCam() ? 1 : 0, lgn: lgCam() && lgNew() ? 1 : 0, lg: vrec && vrec.ov === c.ov && vrec.lg ? 1 : 0, name: camName() || devName(), pos: camName(), dev: devName(), title: c.ov.querySelector('.vtitle').textContent, rec: !!(vrec && vrec.ov === c.ov), t0: vrec && vrec.ov === c.ov ? vrec.start : 0, now: Date.now(), set: c.set ? { id: c.set.id, name: clean(c.set.name || '') || 'Set', its: its(), item } : null });
   // Image en direct : uniquement en vidéo pair à pair (WebRTC, ≈ 30 images/s, 360p). Aucune image ne passe
   // par le serveur : le canal ne sert qu'à se présenter, à l'état (prêt / filme) et aux ordres de secours.
   const pcs = new Map(); // id de la télécommande → RTCPeerConnection
@@ -6469,7 +6469,7 @@ function camHost(c) {
     camListen('st', p => { if (p.from && p.from !== myDev) peers.set(p.from, { p, at: Date.now() }); }),
     camListen('bye', p => { peers.delete(p.from); }),
     camListen('mark', p => { const v = vrec || mkLast; if (v && p.m && p.ps === prScope(v.parentId) && p.pr === v.prise) markPut(p.m); }),
-    camListen('hello', p => { const first = Date.now() - seen > 12000; seen = Date.now(); if (p.from) live.set(p.from, { at: Date.now(), live: !!p.live }); if (first) state(); }),
+    camListen('hello', p => { const first = Date.now() - seen > 12000; seen = Date.now(); if (p.from) live.set(p.from, { at: Date.now(), live: !!p.live, lg: !!p.lg }); if (first) state(); }),
     camListen('rtc', async p => {
       if (p.to !== myDev || gone) return;
       try {
@@ -6521,7 +6521,10 @@ function camHost(c) {
     if (lvl) try { (await pc.getStats()).forEach(r => { if (r.type === 'outbound-rtp' && r.kind === 'video') { if (r.qualityLimitationReason === 'cpu' && lvl) { if (++cpuN >= 2) { cpuN = 0; if (lvl < 3) setLvl(lvl + 1); } } else cpuN = 0; } }); } catch (e) {} } }, 2000);
   // badge sur l'image : indique que l'appareil est pilotable
   const bd = document.createElement('span'); bd.className = 'vrmb'; bd.textContent = '📡 Télécommande'; c.ov.querySelector('.vtop').append(bd);
-  return { state, next, level: () => lvlTop, lighter() { if (lvl && lvl < 3) setLvl(lvl + 1); }, busy(on) { if (on) lvlTop = 0; cpuN = 0; setLvl(on ? 1 : 0); },
+  // Une télécommande ouverte commande Logic ? gone() : elle s'est fermée pendant la prise et plus aucune caméra ne filme
+  const watch = () => [...live.values()].filter(x => Date.now() - x.at < 12000);
+  const logic = () => ({ on: watch().some(x => x.lg || lgCam()), gone: () => !watch().length && ![...peers.values()].some(x => x.p.rec && Date.now() - x.at < 9000) });
+  return { state, next, logic, level: () => lvlTop, lighter() { if (lvl && lvl < 3) setLvl(lvl + 1); }, busy(on) { if (on) lvlTop = 0; cpuN = 0; setLvl(on ? 1 : 0); },
     retrack() { const tr = vtrack(); if (!tr) return; for (const pc of pcs.values()) for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') snd.replaceTrack(tr).then(() => tune(snd, pc.__rel)).catch(() => {}); },
     end() { gone = true; unhold(); camUseSave(true); clearInterval(stT); clearInterval(rbT); clearInterval(inT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
 }
@@ -6561,12 +6564,12 @@ const lgWhy = r => !r ? (lgMine() ? 'ouvre la mini-app « Sets & Notes MIDI ».'
 // appuyé deux fois l'arrêterait au lieu de le lancer.
 // Nouvelle piste : la mini-app n'a que trois signaux, « Lecture » (play) sert donc à « nouvelle piste ».
 const lgStopKey = () => { const s = pref('lgStop', 'stop'); return s === 'play' && lgNew() ? 'stop' : s; };
-function lgPress(go, note, on = lgOn()) {
+function lgPress(go, note, on = lgOn(), nw = lgNew()) {
   if (!on) return;
-  const stop = lgStopKey();
+  const stop = nw && pref('lgStop', 'stop') === 'play' ? 'stop' : lgStopKey();
   lgBusy = lgBusy.then(async () => {
     if (go && lgRec && stop === 'stop') { await lgSend('stop'); await new Promise(r => setTimeout(r, 350)); }
-    if (go && lgNew()) { const p = await lgSend('play'); if (p && p.ok) await new Promise(r => setTimeout(r, 700)); } // le temps que Logic crée la piste
+    if (go && nw) { const p = await lgSend('play'); if (p && p.ok) await new Promise(r => setTimeout(r, 700)); } // le temps que Logic crée la piste
     const r = await lgSend(go ? 'rec' : stop), ok = !!(r && r.ok);
     if (ok) lgRec = go;
     if (note) note(ok ? (go ? 'on' : 'off') : 'ko');
@@ -6655,7 +6658,7 @@ function camRemote(ctx) {
   rtcCfg();
   ctx = ctx || {};
   const cams = new Map(); // devId → { st, img, at }
-  const sh = sheet('<p>🎮 Télécommande caméra</p><button class="ok camall hidden">● Tout filmer</button><button type="button" class="camlg hidden"></button><div class="cammk mkbar hidden"></div><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><small class="calsum camtip">Touche une image pour l\'agrandir et régler la caméra.</small><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
+  const sh = sheet('<p>🎮 Télécommande caméra</p><button class="ok camall hidden">● Tout filmer</button><button type="button" class="camlg"></button><div class="cammk mkbar hidden"></div><div class="camlist"><p class="empty-st camwait">Recherche des caméras…<br><small>Sur l\'autre appareil (connecté au même compte), choisis « 📡 Mode caméra télécommandée » au moment de filmer.</small></p></div><small class="calsum camtip">Touche une image pour l\'agrandir et régler la caméra.</small><button class="alt cammin">↘︎ Réduire (suivre le chant en filmant)</button><button class="cancel">Fermer</button><div class="cammbar"><span>🎮 Caméra</span><button class="cambig" title="Agrandir" aria-label="Agrandir">⤢</button><button class="camx" title="Fermer" aria-label="Fermer">✕</button></div>');
   sh.classList.add('camsh');
   // Réduite : petite fenêtre (image + Filmer / Arrêter) dans un coin, déplaçable ; le reste de l'app
   // (mode scène, note, set) reste utilisable dessous. Le choix est retenu pour la prochaine fois.
@@ -6687,11 +6690,23 @@ function camRemote(ctx) {
   const list = sh.querySelector('.camlist');
   const pick = {}; // devId → chant choisi (sets)
   // Logic Pro (iPad) : démarre avec la première caméra, s'arrête avec la dernière
-  const lgB = sh.querySelector('.camlg'); let lgS = lgRec ? 'on' : '?';
-  const lgDraw = s => { if (s) lgS = s; lgB.classList.toggle('hidden', !lgOn()); lgB.className = 'camlg' + (lgOn() ? '' : ' hidden') + ' s-' + lgS; lgB.textContent = { on: '🎹 Départ envoyé à Logic · toucher pour l\'arrêter', off: '🎹 Logic prêt', ko: '⚠️ Logic non relié · toucher pour voir', '?': '🎹 Logic : vérification…' }[lgS]; };
-  const lgLook = async () => { if (!lgOn()) return; const r = await lgState(); if (sh.isConnected && !lgRec) lgDraw(r && r.ipad && r.ipad.length ? 'off' : 'ko'); };
-  const filming = () => [...cams.values()].some(c => c.st && c.st.rec);
-  lgB.onclick = () => { haptic(); if (lgS === 'on') lgPress(false, lgDraw); else logicSheet(); };
+  // Activé ici, ou par le bouton 🎹 d'une des caméras
+  const lgWant = () => lgOn() || [...cams.values()].some(c => c.st && c.st.lgc), lgGo = go => lgPress(go, lgDraw, lgWant(), lgNew() || [...cams.values()].some(c => c.st && c.st.lgn));
+  const lgB = sh.querySelector('.camlg'); let lgS = lgRec ? 'on' : '?', lgW = lgOn();
+  const lgDraw = s => { if (s) lgS = s; const k = lgWant() ? lgS : 'no'; lgB.className = 'camlg s-' + k; lgB.textContent = { no: '🎹 Lancer Logic aussi · toucher pour activer', on: '🎹 Départ envoyé à Logic · toucher pour l\'arrêter', off: '🎹 Logic prêt', ko: '⚠️ Logic non relié · toucher pour voir', '?': '🎹 Logic : vérification…' }[k]; };
+  const lgLook = async () => { if (!lgWant()) { lgDraw(); return; } const r = await lgState(); if (sh.isConnected && !lgRec) lgDraw(r && r.ipad && r.ipad.length ? 'off' : 'ko'); };
+  const filmed = c => !!(c.st && c.st.rec && !c.st.lg); // lg : cette caméra a lancé Logic elle-même, sans télécommande
+  const filming = () => [...cams.values()].some(filmed);
+  // Vidéo lancée ou arrêtée à la main sur l'appareil qui filme : Logic suit. Après un ordre d'ici, on laisse
+  // 4 s à la caméra pour confirmer avant de comparer.
+  const lgCmd = (c, r) => { c.lr = r; c.lrAt = Date.now(); };
+  const lgWatch = () => { for (const c of cams.values()) {
+    if (!c.st) continue; const r = filmed(c);
+    if (c.lr === undefined) { c.lr = r; continue; }
+    if (r === c.lr || Date.now() - (c.lrAt || 0) < 4000) continue;
+    c.lr = r; if (r ? ![...cams.values()].some(x => x !== c && filmed(x)) : !filming()) lgGo(r);
+  } };
+  lgB.onclick = () => { haptic(); if (!lgWant()) { setPref('lgOn', '1'); lgDraw('?'); lgLook().then(() => { if (lgS === 'ko' && sh.isConnected) logicSheet(); }); } else if (lgS === 'on') lgGo(false); else logicSheet(); };
   lgDraw(); lgLook(); const lgT = setInterval(lgLook, 15000);
   let cdown = null; // compte à rebours en cours : { at, n, to: [{ dev, c, item }], iv }
   // Mosaïque dès 2 caméras ; toucher une image l'agrandit (avec tous ses réglages), toucher de nouveau la réduit
@@ -6712,9 +6727,10 @@ function camRemote(ctx) {
     return run || n;
   };
   const startMsg = (c, n, item) => ({ c: 'start', item, pr: n || undefined, sk: c.skm != null ? Math.round(c.skm + clockOff) : undefined });
-  const began = (c, n) => { c.st = { ...c.st, rec: true, pr: n, t0: Date.now() - (c.skew || 0) }; for (const x of cams.values()) if (x.st && x.st.ps === c.st.ps) x.st.pn = Math.max(x.st.pn || 0, n + 1); };
+  const began = (c, n) => { lgCmd(c, true); c.st = { ...c.st, rec: true, lg: 0, pr: n, t0: Date.now() - (c.skew || 0) }; for (const x of cams.values()) if (x.st && x.st.ps === c.st.ps) x.st.pn = Math.max(x.st.pn || 0, n + 1); };
   const draw = () => {
     for (const [k, c] of cams) if (Date.now() - c.at > 9000 && !c.live) { rtcEnd(k); cams.delete(k); }
+    lgWatch(); { const w = lgWant(); if (w !== lgW) { lgW = w; lgDraw(); if (w) lgLook(); } }
     { const all = sh.querySelector('.camall'), anyRec = [...cams.values()].some(c => c.st && c.st.rec); all.classList.toggle('hidden', cams.size < 2); sh.querySelector('.cammk').classList.toggle('hidden', !anyRec && !sh.querySelector('.cammk.ask')); const left = cdown ? Math.max(1, Math.ceil((cdown.at - Date.now()) / 1000)) : 0; all.textContent = cdown ? left + '…  Toucher pour annuler' : anyRec ? '■ Tout arrêter (' + cams.size + ' caméras)' : '● Tout filmer' + (takeNo() ? ' · Prise ' + takeNo() : '') + ' (' + cams.size + ' caméras)'; for (const im of list.querySelectorAll('.camimg')) { const t = cdown && cdown.to.some(x => x.dev === im.parentNode.dataset.dev) ? String(left) : ''; if ((im.dataset.cd || '') !== t) { if (t) im.dataset.cd = t; else delete im.dataset.cd; } } all.className = (anyRec || cdown ? 'danger' : 'ok') + ' camall' + (cams.size < 2 ? ' hidden' : ''); }
     // trou réseau qui dure : on refait la liaison
     for (const c of cams.values()) if (c.live && c.blip && Date.now() - c.blip > 8000) { c.live = false; c.blip = 0; c.asked = Date.now() - 7000; }
@@ -6827,7 +6843,7 @@ function camRemote(ctx) {
     for (const x of to) if (x.c.st && x.c.st.cd) sendCmd(x.dev, { ...startMsg(x.c, n, x.item), cd: CD, at: x.c.skm != null ? Math.round(at - x.c.skm) : undefined });
     cdown = { at, n, to, iv: setInterval(() => {
       if (Date.now() < at) { draw(); return; }
-      cdStop(false); if (!filming()) lgPress(true, lgDraw);
+      cdStop(false); if (!filming()) lgGo(true);
       for (const x of to) { const c = cams.get(x.dev); if (!c || (c.st && c.st.rec)) continue; if (!(c.st && c.st.cd)) sendCmd(x.dev, startMsg(c, n, x.item)); began(c, n); } // caméra restée sur une ancienne version : ordre envoyé à zéro
       haptic(); draw();
     }, 100) };
@@ -6835,7 +6851,7 @@ function camRemote(ctx) {
   sh.querySelector('.camall').onclick = () => {
     haptic();
     if (cdown) { cdStop(true); toast('Compte à rebours annulé'); }
-    else if ([...cams.values()].some(c => c.st && c.st.rec)) { for (const [dev, c] of cams) if (c.st && c.st.rec) { sendCmd(dev, { c: 'stop', item: null }); c.st = { ...c.st, rec: false, t0: 0 }; } lgPress(false, lgDraw); }
+    else if ([...cams.values()].some(c => c.st && c.st.rec)) { const f = filming(); for (const [dev, c] of cams) if (c.st && c.st.rec) { sendCmd(dev, { c: 'stop', item: null }); lgCmd(c, false); c.st = { ...c.st, rec: false, t0: 0 }; } if (f) lgGo(false); }
     else cdGo();
     draw();
   };
@@ -6846,8 +6862,8 @@ function camRemote(ctx) {
       const rec = c.st && c.st.rec, sel = el.querySelector('.camit');
       haptic();
       // retour immédiat en attendant la confirmation de la caméra
-      if (rec) { sendCmd(dev, { c: 'stop', item: null }); c.st = { ...c.st, rec: false, t0: 0 }; if (!filming()) lgPress(false, lgDraw); }
-      else { if (!filming()) lgPress(true, lgDraw); const n = (c.st || {}).ps ? takeNo(new Set([c.st.ps])) : 0; sendCmd(dev, startMsg(c, n, sel && !sel.classList.contains('hidden') ? sel.value : null)); began(c, n); }
+      if (rec) { const f = filmed(c); sendCmd(dev, { c: 'stop', item: null }); lgCmd(c, false); c.st = { ...c.st, rec: false, t0: 0 }; if (f && !filming()) lgGo(false); }
+      else { if (!filming()) lgGo(true); const n = (c.st || {}).ps ? takeNo(new Set([c.st.ps])) : 0; sendCmd(dev, startMsg(c, n, sel && !sel.classList.contains('hidden') ? sel.value : null)); began(c, n); }
       draw();
     } else if (e.target.closest('.campos') || (e.target.closest('.camn') && !sh.classList.contains('floatmini'))) {
       camPosSheet((c.st || {}).pos || '', v => { sendCmd(dev, { c: 'name', v }); c.st = { ...c.st, name: v || (c.st || {}).dev, pos: v }; draw(); });
@@ -6856,7 +6872,7 @@ function camRemote(ctx) {
     else if (e.target.closest('.camrot')) { sendCmd(dev, { c: 'rot' }); haptic(); }
     else if (e.target.closest('.camland')) { sendCmd(dev, { c: 'land' }); c.st = { ...c.st, land: !(c.st || {}).land }; draw(); haptic(); }
   });
-  const hi = () => camSay('hello', { live: [...cams.values()].some(c => c.live) && [...cams.values()].every(c => c.live) });
+  const hi = () => camSay('hello', { lg: lgWant(), live: [...cams.values()].some(c => c.live) && [...cams.values()].every(c => c.live) });
   const sendCmd = (dev, m) => { const c = cams.get(dev); if (c && c.dc && c.dc.readyState === 'open') { try { c.dc.send(JSON.stringify(m)); return; } catch (e) {} } camSay('cmd', { to: dev, ...m }); };
   function rtcEnd(dev) { const c = cams.get(dev); if (!c || !c.pc) return; try { c.pc.close(); } catch (e) {} c.pc = null; c.dc = null; c.live = false; c.stream = null; }
   let hiT = 0, tick = 0;
@@ -10847,6 +10863,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [216, 'Logic Pro : le bouton 🎹 est maintenant toujours là, dans la caméra comme dans la télécommande, même avec une seule caméra. Et si tu lances ou arrêtes la vidéo sur l\'appareil qui filme, Logic suit aussi.'],
   [215, 'Logic Pro : il peut aussi se lancer quand tu filmes une vidéo normale (bouton 🎹 en haut de la caméra), et créer une nouvelle piste à chaque prise. À activer dans Réglages › Logic Pro (iPad).'],
   [214, 'Logic Pro sur iPad : « Tout filmer » peut aussi lancer et arrêter l\'enregistrement dans Logic, par le Wi-Fi. Il faut la mini-app « Sets & Notes MIDI » sur un téléphone Android : tout est expliqué dans Réglages › Logic Pro (iPad).'],
   [213, 'Accueil : le bouton + est revenu à sa place, au-dessus de la barre du bas, à droite.'],
