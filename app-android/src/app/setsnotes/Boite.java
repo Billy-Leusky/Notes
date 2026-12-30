@@ -33,12 +33,14 @@ final class Boite {
     for (String n : ns) if (n.endsWith(".json")) { JSONObject o = get(n.substring(0, n.length() - 5)); if (o != null) l.add(o); }
     l.sort((a, b) -> Long.compare(a.optLong("at"), b.optLong("at"))); return l;
   }
-  /** À récupérer par Sets & Notes (ni en cours, ni déjà pris). */
-  synchronized JSONArray list() { JSONArray r = new JSONArray(); for (JSONObject o : all()) if (!o.optBoolean("brut") && o.optLong("pris") == 0) r.put(o); return r; }
+  /** À récupérer par Sets & Notes (ni en cours, ni déjà pris), ou renommé depuis. */
+  synchronized JSONArray list() { JSONArray r = new JSONArray(); for (JSONObject o : all()) if (!o.optBoolean("brut") && (o.optLong("pris") == 0 || o.has("renom"))) r.put(o); return r; }
   /** Enregistrements encore gardés par sécurité. */
   synchronized List<JSONObject> kept() { List<JSONObject> l = new ArrayList<>(); for (JSONObject o : all()) if ("son".equals(o.optString("k")) && !o.optBoolean("brut")) l.add(o); return l; }
   /** Récupéré par Sets & Notes : un partage est effacé, un enregistrement est gardé encore quelques jours. */
-  synchronized void taken(String id) throws IOException { JSONObject o = get(id); if (o == null) return; if ("son".equals(o.optString("k"))) { try { o.put("pris", System.currentTimeMillis()); } catch (JSONException e) { throw new IOException(e); } put(o); } else drop(id); }
+  synchronized void taken(String id, String t) throws IOException { JSONObject o = get(id); if (o == null) return; if ("son".equals(o.optString("k"))) { if (t.isEmpty() || t.equals(o.optString("t"))) o.remove("renom"); try { o.put("pris", System.currentTimeMillis()); } catch (JSONException e) { throw new IOException(e); } put(o); } else drop(id); }
+  /** Nouveau nom, donné sur le téléphone. Si Sets & Notes l'a déjà pris (ou est en train), il lui est redit. */
+  synchronized boolean rename(String id, String t) { JSONObject o = get(id); t = t.replaceAll("\\s+", " ").trim(); if (o == null || t.isEmpty()) return false; if (t.equals(o.optString("t"))) return true; try { put(o.put("t", t).put("renom", 1)); return true; } catch (IOException | JSONException e) { return false; } }
   /** Redonne à Sets & Notes tous les enregistrements gardés (si l'un manque dans l'app). */
   synchronized int again() { int n = 0; for (JSONObject o : kept()) if (o.optLong("pris") != 0) { o.remove("pris"); try { put(o.put("encore", 1)); n++; } catch (IOException | JSONException e) { /* au suivant */ } } return n; }
   synchronized void drop(String id) { if (!good(id)) return; String[] ns = dir.list(); if (ns != null) for (String n : ns) if (n.startsWith(id + ".")) new File(dir, n).delete(); }

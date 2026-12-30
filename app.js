@@ -1,4 +1,4 @@
-// Sets & Notes v223
+// Sets & Notes v224
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -6797,11 +6797,12 @@ async function apBox0() {
   if (share && !document.querySelector('.sheet.apadd')) { apSeen.add(share.id); apShare(share); } // un à la fois : le suivant vient après la réponse
 }
 const apFile = async (id, n) => { const r = await fetch(LG_URL + apK('/boite/' + id + (n ? '/' + n : '')), { cache: 'no-store' }); return r.ok ? r.blob() : null; };
-const apGot = id => apAsk('/recu?id=' + id, true, 6000);
+const apGot = (id, t) => apAsk('/recu?id=' + id + (t ? '&t=' + encodeURIComponent(t) : ''), true, 6000); // t : nom reçu ; changé entre-temps sur le téléphone, il nous est redonné
 // Un enregistrement : le son d'abord (relu), puis sa fiche, puis « bien reçu ». Rien ne se perd si on est coupé entre deux.
 async function apTake(x) {
+  if (x.pris && x.renom) { await apRename(x.id, x.t); await flush(); await apGot(x.id, x.t); pushSoon(500); return ''; }
   const old = await get('recs', x.id).catch(() => null);
-  if (old && (!old.deleted || !x.encore) || recDocs.has(x.id)) { apFn.delete(x.id); apToSet(x.id); await apGot(x.id); return ''; } // déjà rangé (ou supprimé depuis)
+  if (old && (!old.deleted || !x.encore) || recDocs.has(x.id)) { apFn.delete(x.id); apToSet(x.id); if (x.renom) { await apRename(x.id, x.t); await flush(); } await apGot(x.id, x.t); return ''; } // déjà rangé (ou supprimé depuis)
   const blob = await apFile(x.id); if (!blob || !blob.size || x.s && blob.size !== x.s) return null;
   const id = old ? uid() : x.id, d = x.d || 0, t = x.t || 'Enregistrement'; await putAudio({ id, blob, d, norm: 1 });
   const chk = await getAudio(id); if (!chk || !chk.blob || chk.blob.size !== blob.size) return null;
@@ -6812,7 +6813,17 @@ async function apTake(x) {
   const r = recDocs.get(id);
   if (r) sysEdit('rec', r, { at: x.at || r.at, ...(marks.length ? { marks } : {}), cap: { mode: x.mode || 'musique', tel: 1, ch: x.ch || 0, micro: x.micro || '', ...(x.mono ? { mono: x.mono } : {}) } });
   else if (marks.length) setMarks(id, marks);
-  apFn.delete(x.id); apToSet(x.id); await flush(); await apGot(x.id); pushSoon(500); return where;
+  apFn.delete(x.id); apToSet(x.id); await flush(); await apGot(x.id, x.t); pushSoon(500); return where;
+}
+// Renommé sur le téléphone alors qu'il était déjà rangé ici : dans une fiche, les sauvages, ou une note
+async function apRename(id, t) {
+  if (!t) return; const r = recDocs.get(id);
+  if (r) edit('rec', r, { title: t });
+  else {
+    const c = cur && !$('#editor').classList.contains('hidden') && recChipIn(body, id); if (c) { setTitle(c, t); recChanged(body); await save(); return; }
+    for (const n of await allNotes()) if (!n.deleted && (n.html || '').includes(id)) { const b = document.createElement('div'); b.innerHTML = n.html; const e = b.querySelector('.rec[data-id="' + CSS.escape(id) + '"]'); if (e) { e.dataset.title = t; edit('note', await noteObj(n.id) || n, { html: b.innerHTML, edited: Date.now() }); } }
+  }
+  document.querySelectorAll('.rec[data-id="' + CSS.escape(id) + '"]').forEach(c => setTitle(c, t)); if (document.querySelector('.sheet .inbox')) drawInbox();
 }
 // Page rechargée pendant l'enregistrement : on retrouve le chant, le chant du set ou la note d'où il était parti
 async function apPlace(to, id, d, t, marks) {
@@ -11577,7 +11588,7 @@ function helpSheet() {
       <li><b>Écouteurs Bluetooth</b> : si le son devient faible et de mauvaise qualité après un enregistrement (Android), ferme complètement l'app puis rouvre-la : le téléphone était resté en « mode appel ».</li></ul></details>
     ${isAndroid() ? `<details class="hdet"><summary>App Android</summary><ul>
       <li><b>Écran éteint</b> : un enregistrement continue quand tu éteins l'écran ou changes d'app. La notification permet la pause, les repères et l'arrêt.</li>
-      <li><b>Deux appuis sur le bouton d'alimentation</b> : à régler une fois (Réglages › App Android › Réglages de l'app). Deux appuis de plus pour arrêter ; c'est rangé dans « Enregistrements sauvages ».</li>
+      <li><b>Deux appuis sur le bouton d'alimentation</b> : à régler une fois (Réglages › App Android › Réglages de l'app). Deux appuis de plus pour arrêter, puis « Renommer » si tu veux lui donner un nom ; c'est rangé dans « Enregistrements sauvages ».</li>
       <li><b>Galerie</b> : tes vidéos sont copiées dans l'album « Sets & Notes ».</li>
       <li><b>Mode culte</b> : en mode scène, le téléphone passe en « Ne pas déranger » (appels et notifications), puis la sonnerie revient quand tu en sors. À autoriser une fois : Réglages de l'app › Mode culte.</li>
       <li><b>Copie de sécurité</b> : chaque jour où tu ouvres l'app, tes chants, sets et notes, et tes enregistrements, sont copiés dans Documents › Sets & Notes (14 derniers jours gardés). Pour revenir en arrière : Données et sauvegarde › Restaurer.</li>

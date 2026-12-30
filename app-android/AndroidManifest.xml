@@ -37,7 +37,7 @@
     </activity>
     <!-- Écran d'enregistrement ; ouvert aussi par la petite app « Enregistrer » (dossier bouton), celle qu'on choisit pour les deux appuis -->
     <activity android:name=".Enregistrer" android:exported="true" android:label="@string/enregistrer" android:icon="@mipmap/icone_rec" android:theme="@style/Micro" android:launchMode="singleTask" android:taskAffinity="app.setsnotes.rec" android:excludeFromRecents="true"
-        android:showWhenLocked="true" android:turnScreenOn="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density"/>
+        android:showWhenLocked="true" android:turnScreenOn="true" android:windowSoftInputMode="stateHidden|adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density"/>
     <!-- Son icône, retirée quand la petite app « Enregistrer » apporte la sienne -->
     <activity-alias android:name=".Icone" android:targetActivity=".Enregistrer" android:exported="true" android:label="@string/enregistrer" android:icon="@mipmap/icone_rec">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
