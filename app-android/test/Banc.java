@@ -6,7 +6,7 @@ import org.json.*;
 /** L'app sans téléphone, pour les tests sur un PC : même serveur, même liaison MIDI ; le micro est remplacé par un son enregistré d'avance (args[1]). */
 public class Banc implements Pont.Tel {
   final File dir; final byte[] son; final Boite b; final Pont p; volatile String id = ""; volatile boolean on, pause; volatile long ms; JSONObject o; int lvl; Thread t; FileOutputStream w; String logic = "1";
-  Banc(File d, File s) throws Exception { dir = d; son = Files.readAllBytes(s.toPath()); b = new Boite(new File(d, "boite")); System.out.println("repris " + b.tidy("", System.currentTimeMillis())); p = new Pont("cle-de-test", b, this, () -> {}); p.start(); System.out.println(p.midi(true, "Sets & Notes") ? "pret" : "midi occupe"); }
+  Banc(File d, File s) throws Exception { dir = d; son = Files.readAllBytes(s.toPath()); b = new Boite(new File(d, "boite")); System.out.println("repris " + b.tidy("", System.currentTimeMillis())); p = new Pont("cle-de-test-pour-les-essais", b, this, () -> {}); p.start(); System.out.println(p.midi(true, "Sets & Notes") ? "pret" : "midi occupe"); }
   public void etat(JSONObject e) throws JSONException { e.put("rec", new JSONObject().put("on", on).put("pause", pause).put("ms", ms).put("id", id).put("t", o == null ? "" : o.optString("t"))).put("micro", true).put("gal", true).put("logic", logic); }
   public int niveau() { if (!on) return -1; lvl = (lvl + 7) % 100; return pause ? 0 : lvl; }
   public File temp() { return dir; }
@@ -25,5 +25,5 @@ public class Banc implements Pont.Tel {
     if (go.equals("stop")) { on = false; t.join(); boolean k = b.finish(o, false); if (!k) b.drop(id); p.moved(); return new JSONObject().put("ok", k).put("id", id).put("d", o.optDouble("d")); }
     return new JSONObject().put("ok", false);
   }
-  public static void main(String[] a) throws Exception { Banc x = new Banc(new File(a[0]), new File(a[1])); int c; while ((c = System.in.read()) >= 0) { if (c == 'q') break; if (c == 'K') Runtime.getRuntime().halt(9); if (c == 's') x.rec("start", Map.of("t", "Enregistrement (2 appuis)")); if (c == 'a') x.rec("stop", Map.of()); if (c == 'p') { JSONObject o = new JSONObject().put("id", Boite.id()).put("k", "partage").put("at", System.currentTimeMillis()).put("txt", "Chant à voir https://youtu.be/dQw4w9WgXcQ").put("f", new JSONArray()); x.b.put(o); x.p.moved(); } } x.p.stop(); }
+  public static void main(String[] a) throws Exception { Banc x = new Banc(new File(a[0]), new File(a[1])); int c; while ((c = System.in.read()) >= 0) { if (c == 'q') break; if (c == 'K') Runtime.getRuntime().halt(9); if (c == 's') x.rec("start", Map.of("t", "Enregistrement (2 appuis)")); if (c == 'a') x.rec("stop", Map.of()); if (c == 'p') { JSONObject o = new JSONObject().put("id", Boite.id()).put("k", "partage").put("at", System.currentTimeMillis()).put("txt", "Chant à voir https://youtu.be/dQw4w9WgXcQ").put("f", new JSONArray()); x.b.put(o); x.p.moved(); } if (c == 'm') x.p.moved(); } x.p.stop(); }
 }

@@ -40,7 +40,7 @@ final class Boite {
   /** Récupéré par Sets & Notes : un partage est effacé, un enregistrement est gardé encore quelques jours. */
   synchronized void taken(String id) throws IOException { JSONObject o = get(id); if (o == null) return; if ("son".equals(o.optString("k"))) { try { o.put("pris", System.currentTimeMillis()); } catch (JSONException e) { throw new IOException(e); } put(o); } else drop(id); }
   /** Redonne à Sets & Notes tous les enregistrements gardés (si l'un manque dans l'app). */
-  synchronized int again() { int n = 0; for (JSONObject o : kept()) if (o.optLong("pris") != 0) { o.remove("pris"); try { put(o); n++; } catch (IOException e) { /* au suivant */ } } return n; }
+  synchronized int again() { int n = 0; for (JSONObject o : kept()) if (o.optLong("pris") != 0) { o.remove("pris"); try { put(o.put("encore", 1)); n++; } catch (IOException | JSONException e) { /* au suivant */ } } return n; }
   synchronized void drop(String id) { if (!good(id)) return; String[] ns = dir.list(); if (ns != null) for (String n : ns) if (n.startsWith(id + ".")) new File(dir, n).delete(); }
 
   /** Au démarrage : enregistrement coupé net (téléphone éteint, app fermée de force) → récupéré ; vieux éléments → effacés. */

@@ -5,7 +5,7 @@ def ok(n, c, x=''):
     global KO; print(('OK  ' if c else 'KO  ') + n, '' if c else x); KO += not c
 def lance():
     p = subprocess.Popen(['java', '-cp', cp, 'app.setsnotes.Banc', D, son], stdin=subprocess.PIPE, stdout=subprocess.PIPE); a = p.stdout.readline().decode().strip(); b = p.stdout.readline().strip(); assert b == b'pret', b; return p, a
-def req(_m, _p, body=None, origin=O, k='cle-de-test', host=None, raw=False, **q):
+def req(_m, _p, body=None, origin=O, k='cle-de-test-pour-les-essais', host=None, raw=False, **q):
     c = http.client.HTTPConnection('127.0.0.1', 47816, timeout=40); h = {'Origin': origin} if origin else {}
     if host: h['Host'] = host
     if hasattr(body, 'fileno'): h['Content-Length'] = str(os.fstat(body.fileno()).st_size)
@@ -25,7 +25,7 @@ try:
     th = threading.Thread(target=att); th.start(); time.sleep(.6); r = req('POST', '/rec', do='start', t='Louange à l’Éternel & co', mode='music')[1]; th.join()
     ok('la page est prévenue aussitôt du départ', r['ok'] and .5 < out['t'] < 1.5 and out['e']['rec']['on'] and out['e']['rec']['t'] == 'Louange à l’Éternel & co', out)
     ok('deuxième départ : refusé, le premier continue', req('POST', '/rec', do='start')[1] == {'ok': False, 'why': 'deja', 'id': r['id']})
-    c = http.client.HTTPConnection('127.0.0.1', 47816, timeout=5); c.request('GET', '/niveau?k=cle-de-test', headers={'Origin': O}); lv = c.getresponse(); t = time.time(); b = lv.read(10); ok('niveau du micro en continu', len(b) == 10 and time.time() - t < 1.2 and len(set(b)) > 5, (b, time.time() - t)); c.close()
+    c = http.client.HTTPConnection('127.0.0.1', 47816, timeout=5); c.request('GET', '/niveau?k=cle-de-test-pour-les-essais', headers={'Origin': O}); lv = c.getresponse(); t = time.time(); b = lv.read(10); ok('niveau du micro en continu', len(b) == 10 and time.time() - t < 1.2 and len(set(b)) > 5, (b, time.time() - t)); c.close()
     time.sleep(.6); req('POST', '/rec', do='marque'); req('POST', '/rec', do='pause'); m = req('GET', '/etat')[1]['rec']; time.sleep(.5); m2 = req('GET', '/etat')[1]['rec']; ok('pause : le temps s’arrête', m['pause'] and abs(m2['ms'] - m['ms']) < 50, (m, m2)); req('POST', '/rec', do='resume'); time.sleep(.5)
     ok('en cours : pas encore proposé à la page', req('GET', '/boite')[1]['l'] == []); z = req('POST', '/rec', do='stop')[1]; l = req('GET', '/boite')[1]['l']
     ok('arrêt : rangé avec son titre, sa durée et ses repères', z['ok'] and len(l) == 1 and l[0]['id'] == r['id'] and l[0]['t'] == 'Louange à l’Éternel & co' and abs(l[0]['d'] - z['d']) < .01 and l[0]['d'] > 1.5 and len(l[0]['marks']) == 1 and .5 < l[0]['marks'][0]['t'] < l[0]['d'] and 'brut' not in l[0], l)
@@ -41,7 +41,7 @@ try:
     with open(V, 'rb') as f: r = req('POST', '/galerie', body=f, nom='Prise 1 – Adonaï.mp4', t0=1767193200000)[1]
     i = probe(D + '/galerie/Prise 1 – Adonaï.mp4'); ok('vidéo rangée dans la galerie, en vrai MP4 daté', r['ok'] and r['normal'] and abs(float(i['format']['duration']) - 12) < .1 and i['format']['tags']['creation_time'].startswith('2025-12-31T15'), (r, i['format']))
     ok('aucun reste après la copie', not [x for x in os.listdir(D) if x.endswith('.tmp')], os.listdir(D)); ok('vidéo vide : refusée', req('POST', '/galerie', nom='x.mp4')[1]['ok'] is False)
-    c = http.client.HTTPConnection('127.0.0.1', 47816, timeout=5); c.putrequest('POST', '/galerie?k=cle-de-test&nom=coupe.mp4'); c.putheader('Origin', O); c.putheader('Content-Length', '5000000'); c.endheaders(); c.send(b'x' * 100000); c.close(); time.sleep(.5); ok('envoi coupé en route : rien dans la galerie', not os.path.exists(D + '/galerie/coupe.mp4') and not [x for x in os.listdir(D) if x.endswith('.tmp')])
+    c = http.client.HTTPConnection('127.0.0.1', 47816, timeout=5); c.putrequest('POST', '/galerie?k=cle-de-test-pour-les-essais&nom=coupe.mp4'); c.putheader('Origin', O); c.putheader('Content-Length', '5000000'); c.endheaders(); c.send(b'x' * 100000); c.close(); time.sleep(.5); ok('envoi coupé en route : rien dans la galerie', not os.path.exists(D + '/galerie/coupe.mp4') and not [x for x in os.listdir(D) if x.endswith('.tmp')])
     # widgets, réglages
     d = json.dumps({'sets': [{'n': 'Culte été', 'd': '2027-01-03'}]}); ok('liste des sets pour le widget', req('POST', '/sets', body=d.encode())[1]['ok'] and open(D + '/sets.json', encoding='utf-8').read() == d); ok('liste abîmée : refusée', req('POST', '/sets', body=b'{zz')[1]['ok'] is False)
     ok('Logic coupé puis rallumé', req('POST', '/regle', logic='0')[1]['midi'] is False and req('POST', '/regle', logic='1')[1]['midi'] is True); ok('page inconnue', req('GET', '/zz')[0] == 404 and req('POST', '/zz')[0] == 404)
