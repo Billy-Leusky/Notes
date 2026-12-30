@@ -1,0 +1,30 @@
+name: Mini-app Android
+on:
+  push:
+    branches: ['claude/app-note-review-r4dvl4']
+    paths: ['android/**', '.github/workflows/mini-app-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write # publier l'APK dans « Releases »
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Liaison MIDI (faux iPad)
+        run: |
+          mkdir -p /tmp/banc
+          javac --release 11 -encoding UTF-8 -d /tmp/banc android/src/app/setsnotes/midi/{RtpMidi,LocalHttp,Bridge}.java android/test/Banc.java
+          python3 -u android/test/faux_ipad.py /tmp/banc
+      - name: Outils Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Fabrication
+        run: android/fabrique.sh
+      - name: Publication
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view midi-android > /dev/null 2>&1 || gh release create midi-android --target "$GITHUB_SHA" --latest=false --title "Sets & Notes MIDI (Android)" --notes "Mini-app qui fait démarrer Logic Pro (iPad) avec « Tout filmer ». Ouvre SetsNotesMIDI.apk sur le téléphone Android."
+          gh release upload midi-android android/SetsNotesMIDI.apk --clobber

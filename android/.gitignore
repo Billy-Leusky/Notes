@@ -1,0 +1,5 @@
+sortie/
+*.apk
+*.jks
+*.idsig
+__pycache__/
