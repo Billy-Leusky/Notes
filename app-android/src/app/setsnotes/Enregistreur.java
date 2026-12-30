@@ -20,7 +20,7 @@ final class Enregistreur extends Thread {
   interface Suivi { void ready(); void mute(boolean on); void ended(String why); }
   static final int RATE = 48000; private static final Executor SUIVI = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "micro-suivi"); t.setDaemon(true); return t; });
   private final Context c; private final File out; private final boolean music, ext; private final Suivi on;
-  private volatile boolean paused, stop; private volatile long frames; private volatile Stereo st; private volatile int hot; volatile boolean muted; volatile String mic = "", why = ""; volatile int channels;
+  private volatile boolean paused, stop; private volatile long frames; private volatile Stereo st; private int hot, acc; volatile boolean muted; volatile String mic = "", why = ""; volatile int channels;
 
   Enregistreur(Context c, File out, boolean music, boolean ext, Suivi on) { super("enregistreur"); this.c = c; this.out = out; this.music = music; this.ext = ext; this.on = on; }
   long ms() { return frames * 1000 / RATE; }
@@ -29,8 +29,12 @@ final class Enregistreur extends Thread {
   /** Fin demandée ; rend la main quand le fichier est complet. */
   void end() { stop = true; try { join(8000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
   int kept() { Stereo s = st; return s == null ? -1 : s.kept(); }
-  /** Niveau 0 à 100 (−54 dB à 0), 127 si ça sature. */
-  int level() { Stereo s = st; if (s == null || paused || muted) return 0; int p = s.level(); if (p > 31800) hot = 14; if (hot > 0) { hot--; return 127; } double db = 20 * Math.log10(Math.max(1, p) / 32768.0); return (int) Math.max(0, Math.min(100, (db + 54) / 54 * 100)); }
+  /** Niveau du son, une valeur toutes les 66,7 ms depuis le début : 0 à 100 (−54 dB à 0), 127 si ça sature. */
+  final byte[] hist = new byte[4096]; volatile int histN; static final int STEP = RATE / 15;
+  int level() { int n = histN; return n == 0 || paused || muted ? 0 : hist[(n - 1) & 4095]; }
+  private void meter(Stereo s, int n) { // un morceau lu = 20 ms : la crête de trois morceaux fait une valeur
+    acc += n; if (acc < STEP) return; acc -= STEP; int p = s.level(); if (p > 31800) hot = 14; int v; if (hot > 0) { hot--; v = 127; } else { double db = 20 * Math.log10(Math.max(1, p) / 32768.0); v = (int) Math.max(0, Math.min(100, (db + 54) / 54 * 100)); } hist[histN & 4095] = (byte) v; histN++;
+  }
 
   @SuppressLint("MissingPermission") private AudioRecord open() {
     int[][] tries = music ? new int[][] {{MediaRecorder.AudioSource.CAMCORDER, 2}, {MediaRecorder.AudioSource.MIC, 2}, {MediaRecorder.AudioSource.MIC, 1}} : new int[][] {{MediaRecorder.AudioSource.MIC, 1}, {MediaRecorder.AudioSource.DEFAULT, 1}};
@@ -76,7 +80,7 @@ final class Enregistreur extends Thread {
         int n = rec.read(b, 0, b.length);
         if (n <= 0) { if (++bad > 40) { end = "micro"; break; } if (n == AudioRecord.ERROR_DEAD_OBJECT) { rec.release(); AudioRecord z = open(); if (z == null) { end = "micro"; break; } rec = cur[0] = z; rec.registerAudioRecordingCallback(SUIVI, cb); } else Thread.sleep(25); continue; }
         bad = 0; if (muted) continue;
-        s.run(b, n / ch, ch); feed(enc, b, n, ch, false); drain(enc, bi, f, ch, false); frames += n / ch;
+        s.run(b, n / ch, ch); meter(s, n / ch); feed(enc, b, n, ch, false); drain(enc, bi, f, ch, false); frames += n / ch;
         if (!told) { told = true; on.ready(); } // le son arrive vraiment : c'est seulement là qu'on le confirme (vibration)
         if (frames - check > RATE * 10L) { check = frames; if (out.getUsableSpace() < 60L << 20) { end = "place"; break; } f.getFD().sync(); }
       }

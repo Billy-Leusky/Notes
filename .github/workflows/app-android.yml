@@ -1,0 +1,66 @@
+name: App Android
+on:
+  push:
+    branches: ['claude/app-note-review-r4dvl4']
+    paths: ['app-android/**', '.github/workflows/app-android.yml']
+  workflow_dispatch:
+concurrency: { group: app-android, cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  coeur:
+    name: Cœur (sans téléphone)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Préparation
+        run: |
+          (sudo apt-get install -y -q ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)) > /dev/null 2>&1
+          mkdir -p /tmp/b && curl -sfL -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          cd app-android && javac --release 11 -encoding UTF-8 -cp /tmp/json.jar -d /tmp/b src/app/setsnotes/{Atom,Mp4,Stereo,RtpMidi,LocalHttp,Boite,Pont}.java test/*.java
+          ffmpeg -v error -f lavfi -i "sine=440:r=48000:d=6" -ac 2 -c:a aac -b:a 192k -f adts /tmp/son.aac
+      - name: Son et vidéo
+        run: python3 -u app-android/test/medias.py /tmp/b
+      - name: Liaison avec l'iPad (faux iPad)
+        run: python3 -u app-android/test/faux_ipad.py /tmp/b:/tmp/json.jar /tmp/son.aac
+      - name: Échanges avec Sets & Notes
+        run: python3 -u app-android/test/echanges.py /tmp/b:/tmp/json.jar /tmp/son.aac
+  apk:
+    name: Fabrication
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Outils Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Fabrication
+        run: app-android/fabrique.sh app-android SetsNotes.apk && app-android/fabrique.sh app-android/test/aide aide.apk && curl -sfL -o ancienne.apk https://github.com/${{ github.repository }}/releases/download/midi-android/SetsNotesMIDI.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: '*.apk', retention-days: 3 }
+  telephone:
+    name: Android ${{ matrix.api }} · ${{ matrix.essai }}
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 35, essai: ouverture }
+          - { api: 35, essai: micro }
+          - { api: 35, essai: autour }
+          - { api: 36, essai: micro }
+          - { api: 30, essai: micro }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: app-android/test }
+      - name: Essai
+        run: app-android/test/emulateur.sh ${{ matrix.api }} ${{ matrix.essai }}

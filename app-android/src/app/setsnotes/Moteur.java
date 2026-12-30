@@ -31,7 +31,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   @Override public IBinder onBind(Intent i) { return null; }
 
   @Override public void onCreate() {
-    super.onCreate(); me = this; bornAt = System.currentTimeMillis(); error = ""; channels(); boite = new Boite(new File(getFilesDir(), "boite")); pont = new Pont(Reg.key(this), boite, this, this);
+    super.onCreate(); me = this; bornAt = System.currentTimeMillis(); error = ""; channels(); boite = Reg.box(this); pont = new Pont(Reg.key(this), boite, this, this);
     PowerManager pm = getSystemService(PowerManager.class); wakeRec = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "setsnotes:micro"); wakeMidi = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "setsnotes:midi"); wakeRec.setReferenceCounted(false); wakeMidi.setReferenceCounted(false);
     WifiManager wm = getApplicationContext().getSystemService(WifiManager.class); wifi = wm.createWifiLock(Build.VERSION.SDK_INT >= 34 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "setsnotes:midi"); wifi.setReferenceCounted(false); multi = wm.createMulticastLock("setsnotes:midi"); multi.setReferenceCounted(false);
     cm = getSystemService(ConnectivityManager.class);
@@ -86,6 +86,8 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   long ms() { Enregistreur e = enr; return e == null ? 0 : e.ms(); }
   String title() { JSONObject o = fiche; return o == null ? "" : o.optString("t"); }
   String mic() { Enregistreur e = enr; return e == null ? "" : e.mic; }
+  Enregistreur recorder() { return enr; }
+  float[] markTimes() { JSONObject o = fiche; JSONArray m = o == null ? null : o.optJSONArray("marks"); float[] r = new float[m == null ? 0 : m.length()]; for (int i = 0; i < r.length; i++) r[i] = (float) m.optJSONObject(i).optDouble("t"); return r; }
   int marks() { JSONObject o = fiche; JSONArray m = o == null ? null : o.optJSONArray("marks"); return m == null ? 0 : m.length(); }
   @Override public int niveau() { Enregistreur e = enr; return e == null ? -1 : e.level(); }
   volatile String fail = ""; // dernier départ raté : « perm », « ouvre », « place », « micro »

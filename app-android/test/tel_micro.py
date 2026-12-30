@@ -1,0 +1,44 @@
+"""Enregistreur : écran éteint, veille profonde, deux appuis, écran verrouillé, notification, volet rapide, coupure nette."""
+from tel import *
+from tel import key
+flags('--disable-digital-asset-link-verification-for-url='+ORI); prepare(); sdk=int(sh('getprop ro.build.version.sdk')); M='app.setsnotes/app.setsnotes.'
+adb('emu','avd','hostmicon'); e=etat(); ok('app prête, micro permis',e.get('micro') and not e['rec']['on'],e); note(journal())
+def take(id,name='son.m4a'):
+    b=http('/boite/%s/0'%id,raw=True,t=60); open(name,'wb').write(b); return probe(name)
+def dur(p): return float(p.get('format',{}).get('duration',0) or 0)
+# 1. écran éteint, veille profonde, 12 s
+r=rec('start',t='Essai écran éteint'); ok('démarre (demandé par la page)',r.get('ok'),r); note(re.findall(r'types=\S+|foregroundServiceType=\S+',sh('dumpsys activity services '+APP))[:3]); time.sleep(1); t0=etat()['rec']['ms']; w0=time.time()
+screen(False); sh('dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle'); note('veille',sh('dumpsys deviceidle get deep')); time.sleep(6); rec('marque'); time.sleep(5); e=etat(); gap=e['rec']['ms']-t0-(time.time()-w0)*1000; ok('écran éteint et veille profonde : aucun trou',not awake() and abs(gap)<400,'écart %d ms'%gap)
+lv=http('/niveau',raw=True,t=3) if False else b''
+r=rec('stop'); sh('dumpsys deviceidle unforce; dumpsys battery reset'); screen(True); ok('rangé',r.get('ok') and len(r['marks'])==1,r); p=take(r['id']); st=(p.get('streams') or [{}])[0]; ok('fichier normal, bonne durée',abs(dur(p)-r['d'])<.1 and st.get('codec_name')=='aac' and st.get('sample_rate')=='48000',p)
+v=subprocess.run(['ffmpeg','-hide_banner','-i','son.m4a','-af','volumedetect','-f','null','-'],capture_output=True,text=True).stderr; note('niveau',re.findall(r'(?:mean|max)_volume: \S+ dB',v),'fiche',{k:r.get(k) for k in ('d','s')},[{k:x.get(k) for k in ('ch','micro','mode','mono')} for x in boite() if x['id']==r['id']])
+ok('récupéré : ne revient plus, mais reste gardé',http('/recu',data=b'',id=r['id'])['ok'] and not any(x['id']==r['id'] for x in boite()))
+# 2. pause
+r=rec('start',mode='voice'); time.sleep(2); rec('pause'); a=etat()['rec']['ms']; time.sleep(2); b=etat()['rec']; rec('resume'); time.sleep(1.5); c=etat()['rec']['ms']; r=rec('stop'); ok('pause : le micro s’arrête, puis reprend',b['ms']-a<120 and b['pause'] and 1000<c-a<2400,(a,b['ms'],c)); ok('voix : mono',(take(r['id']).get('streams') or [{}])[0].get('channels')==1); http('/recu',data=b'',id=r['id'])
+# 3. deuxième icône (= deux appuis sur le bouton d'alimentation)
+home(); s=go('Enregistrer'); ok('deux appuis : ça enregistre',wait(on,8),s); time.sleep(3); shot('enregistrement'); V=views(M+'Enregistrer'); im=[x for x in V if x[0]=='ImageView' and x[5]]; ok('écran d’enregistrement visible',len(im)==3 and 'Enregistrer' in top(),im)
+def press(i): v=[x for x in views(M+'Enregistrer') if x[0]=='ImageView' and x[5]][i]; sh('input tap %d %d'%((v[1]+v[3])//2,(v[2]+v[4])//2)); time.sleep(.7)
+press(0); press(0); ok('bouton Repère',etat()['rec']['n']==2,etat()['rec']); press(2); ok('bouton Pause',etat()['rec']['pause']); shot('en-pause'); press(2); ok('bouton Reprendre',not etat()['rec']['pause']); time.sleep(1.5)
+home(); time.sleep(1); ok('continue sur l’accueil',on()); s=go('Enregistrer'); ok('deux appuis encore : arrêté et gardé',wait(lambda: not on(),8)); time.sleep(.8); shot('garde'); ok('écran « gardé » se referme seul',wait(lambda: 'Enregistrer' not in top(),8),top()); ok('un enregistrement en attente',len(boite())==1,boite())
+s=go('Enregistrer'); go('Enregistrer'); time.sleep(2); ok('deux ordres collés : un seul compte',on()); time.sleep(1.5); press(1); ok('bouton Arrêter',wait(lambda: not on(),6))
+# 4. téléphone verrouillé
+time.sleep(5); [http('/recu',data=b'',id=x['id']) for x in boite()]; sh('locksettings set-pin 1234'); screen(False); time.sleep(1); note('verrouillé',locked()); go('Enregistrer'); ok('verrouillé, écran éteint : ça enregistre',wait(on,8)); ok('l’écran s’allume dessus',awake() and 'Enregistrer' in top(),top()); time.sleep(2); shot('verrouille'); note('toujours verrouillé',locked()); press(0); ok('repère sans déverrouiller',etat()['rec']['n']==1)
+screen(False); time.sleep(2); ok('continue verrouillé, écran éteint',on()); screen(True); time.sleep(1); shot('verrouille-rallume'); sh('cmd statusbar expand-notifications'); time.sleep(1.5); shot('verrouille-notification'); sh('cmd statusbar collapse'); go('Enregistrer'); ok('arrêté sans déverrouiller',wait(lambda: not on(),8)); time.sleep(.6); shot('verrouille-garde')
+B=[x for x in views(M+'Enregistrer') if x[0]=='Button' and x[5]]; 
+if B: b=B[0]; sh('input tap %d %d'%((b[1]+b[3])//2,(b[2]+b[4])//2)); time.sleep(2); shot('verrouille-code'); sh('input text 1234; input keyevent ENTER'); time.sleep(5); ok('ouvrir : demande le code puis ouvre Sets & Notes','chrome' in top(),top()); note(js('location.href'))
+sh('locksettings clear --old 1234'); sh('wm dismiss-keyguard'); home()
+# 5. notification
+sh('cmd statusbar expand-notifications'); time.sleep(1.5); shot('volet'); n=ui(); x=find('^●? ?Enregistrer$',n) 
+if not x: tap('Enregistrement gardé|Prêt à enregistrer'); time.sleep(1); x=find('^Enregistrer$')
+if ok('bouton dans la notification',x,texts(n)[:20]):
+    sh('input tap %d %d'%x.mid()); ok('notification : enregistre sans ouvrir l’app',wait(on,6),journal()[:300]); time.sleep(2); shot('volet-enregistre'); rec('pause'); time.sleep(1.5); n=ui(); shot('volet-pause'); note(texts(n)[:25])
+    y=find('^Reprendre$',n); y and sh('input tap %d %d'%y.mid()); time.sleep(1); ok('notification : Reprendre',y and not etat()['rec']['pause']); rec('pause'); time.sleep(1.2); y=find('^Arrêter$'); y and sh('input tap %d %d'%y.mid()); ok('notification : Arrêter',wait(lambda: not on(),6))
+sh('cmd statusbar collapse')
+# 6. volet rapide
+sh('cmd statusbar add-tile '+M+'Tuile'); time.sleep(2); sh('cmd statusbar expand-settings'); time.sleep(1.5); shot('volet-rapide'); sh('cmd statusbar click-tile '+M+'Tuile'); ok('volet rapide : ça enregistre',wait(on,8)); time.sleep(1.5); sh('cmd statusbar expand-settings'); time.sleep(1.5); shot('volet-rapide-en-cours'); sh('cmd statusbar click-tile '+M+'Tuile'); ok('volet rapide : arrêté',wait(lambda: not on(),8)); sh('cmd statusbar collapse'); [http('/recu',data=b'',id=x['id']) for x in boite()]
+# 7. app fermée pendant un enregistrement : continue ; puis coupure nette
+go(); time.sleep(4); r=rec('start',t='Répétition'); time.sleep(1); tid=re.search(r'Task\{\w+ #(\d+)[^\n]*A=\d+:%s[ }]'%APP.replace('.',r'\.'),sh('dumpsys activity recents')); tid and sh('am stack remove '+tid[1]); time.sleep(2); ok('app balayée pendant un enregistrement : il continue',tid and on(),journal()[:200]); time.sleep(3); ms=etat()['rec']['ms']
+sh('kill -9 '+pid()); time.sleep(6); note('après coupure : processus',pid(),journal()[:400]); go(); wait(lambda: etat().get('ok'),12); time.sleep(1.5); l=boite(); ok('coupure nette : enregistrement récupéré',len(l)==1 and '(récupéré)' in l[0]['t'] and l[0]['d']*1000>ms-600,(ms,l)); 
+if l: ok('fichier récupéré lisible',abs(dur(take(l[0]['id']))-l[0]['d'])<.1)
+# 8. micro repris après un appel : l'app d'essai prend le micro en priorité
+end('micro')

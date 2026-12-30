@@ -20,6 +20,9 @@ final class Reg {
     String k = get(c, "k", ""); if (!k.isEmpty()) return k;
     byte[] b = new byte[24]; new SecureRandom().nextBytes(b); k = Base64.encodeToString(b, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING); p(c).edit().putString("k", k).commit(); return k;
   }
+  private static Boite box;
+  /** La boîte de réception, une seule pour toute l'app. */
+  static synchronized Boite box(Context c) { if (box == null) box = new Boite(new java.io.File(c.getFilesDir(), "boite")); return box; }
   static boolean may(Context c, String perm) { return c.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED; }
   static boolean mic(Context c) { return may(c, android.Manifest.permission.RECORD_AUDIO); }
   static boolean notes(Context c) { return Build.VERSION.SDK_INT < 33 || may(c, android.Manifest.permission.POST_NOTIFICATIONS); }

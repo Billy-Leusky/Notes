@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Petite app d'essai : partage un fichier vers Sets & Notes comme le feraient la galerie ou les fichiers, et prend le micro comme un appel. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.setsnotes.essai" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <application android:label="Essai" android:debuggable="true">
+    <activity android:name=".Envoi" android:exported="true"/>
+    <provider android:name=".Fichiers" android:authorities="app.setsnotes.essai.fichiers" android:exported="false" android:grantUriPermissions="true"/>
+  </application>
+</manifest>
