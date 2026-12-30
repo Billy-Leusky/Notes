@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.setsnotes" android:versionCode="1" android:versionName="1.0">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.USE_LOOPBACK_INTERFACE"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+  <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+  <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+  <queries>
+    <package android:name="app.setsnotes.midi"/>
+    <package android:name="com.android.chrome"/>
+    <package android:name="com.android.settings"/>
+    <intent><action android:name="android.support.customtabs.action.CustomTabsService"/></intent>
+    <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>
+    <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
+  </queries>
+  <application android:name=".Appli" android:label="@string/app" android:icon="@mipmap/icone" android:theme="@style/App" android:allowBackup="false" android:enableOnBackInvokedCallback="true" android:supportsRtl="false">
+    <!-- le site et l'app sont à la même personne : ouvre le site en plein écran, sans barre d'adresse -->
+    <meta-data android:name="asset_statements" android:resource="@string/site"/>
+    <activity android:name=".Accueil" android:exported="true" android:theme="@style/Lance" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      <meta-data android:name="android.app.shortcuts" android:resource="@xml/raccourcis"/>
+    </activity>
+    <!-- Deuxième icône : c'est elle qu'on choisit pour « deux appuis sur le bouton d'alimentation » -->
+    <activity android:name=".Enregistrer" android:exported="true" android:label="@string/enregistrer" android:icon="@mipmap/icone_rec" android:theme="@style/Micro" android:launchMode="singleTask" android:taskAffinity="app.setsnotes.rec" android:excludeFromRecents="true"
+        android:showWhenLocked="true" android:turnScreenOn="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".Reglages" android:exported="true" android:label="@string/reglages" android:taskAffinity="app.setsnotes.reglages" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density">
+      <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="setsnotes" android:host="reglages"/></intent-filter>
+      <intent-filter><action android:name="android.intent.action.APPLICATION_PREFERENCES"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+    </activity>
+    <!-- Réveille l'app depuis la page (lien touché) ; n'ouvre rien à l'écran -->
+    <activity android:name=".Reveil" android:exported="true" android:theme="@style/Voile" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true">
+      <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="setsnotes" android:host="reveil"/></intent-filter>
+    </activity>
+    <activity android:name=".Partage" android:exported="true" android:label="@string/app" android:theme="@style/Voile" android:taskAffinity="" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density">
+      <intent-filter android:label="@string/app"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="video/*"/><data android:mimeType="application/pdf"/><data android:mimeType="application/ogg"/></intent-filter>
+      <intent-filter android:label="@string/app"><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/pdf"/></intent-filter>
+    </activity>
+    <service android:name=".Moteur" android:exported="false" android:foregroundServiceType="microphone|connectedDevice"/>
+    <service android:name=".Tuile" android:exported="true" android:label="@string/enregistrer" android:icon="@drawable/ic_micro" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+      <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false"/>
+    </service>
+    <receiver android:name=".WidgetSet" android:exported="false" android:label="@string/w_set">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_set"/>
+    </receiver>
+    <receiver android:name=".WidgetRec" android:exported="false" android:label="@string/enregistrer">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_rec"/>
+    </receiver>
+    <receiver android:name=".WidgetBoutons" android:exported="false" android:label="@string/w_boutons">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/w_boutons"/>
+    </receiver>
+  </application>
+</manifest>

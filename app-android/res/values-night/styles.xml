@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="fond">#0B0806</color><color name="carte">#1C1813</color><color name="encre">#F5EFE6</color><color name="gris">#B9AD9C</color><color name="or">#DDB56E</color><color name="or_plein">#D2AD6E</color><color name="sur_or">#2A1F08</color><color name="trait">#1AFFF0DC</color><color name="rouge">#FF6B60</color><color name="vert">#7FD6A4</color><color name="appui">#33FFFFFF</color>
+  <style name="App" parent="@android:style/Theme.Material.NoActionBar"><item name="android:windowBackground">@color/fond</item><item name="android:colorBackground">@color/fond</item><item name="android:colorAccent">@color/or</item><item name="android:statusBarColor">@android:color/transparent</item><item name="android:navigationBarColor">@android:color/transparent</item></style>
+</resources>

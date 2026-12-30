@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@drawable/w_fond" android:paddingStart="16dp" android:paddingEnd="12dp" android:paddingTop="10dp" android:paddingBottom="12dp" android:clipToOutline="true">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+    <TextView android:id="@+id/quand" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/ex_quand" android:textColor="@color/or" android:textSize="12sp" android:textStyle="bold" android:letterSpacing="0.04" android:maxLines="1" android:ellipsize="end"/>
+    <ImageView android:id="@+id/rec" android:layout_width="40dp" android:layout_height="40dp" android:padding="4dp" android:src="@drawable/w_rec" android:background="@drawable/w_rond" android:contentDescription="@string/enregistrer"/>
+  </LinearLayout>
+  <TextView android:id="@+id/nom" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/ex_nom" android:textColor="@color/encre" android:textSize="18sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:paddingEnd="4dp"/>
+  <TextView android:id="@+id/ou" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/ex_ou" android:textColor="@color/gris" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:paddingEnd="4dp"/>
+  <LinearLayout android:id="@+id/chants" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:layout_marginTop="6dp" android:paddingEnd="4dp"/>
+</LinearLayout>

@@ -1,0 +1,5 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:background="@drawable/w_fond" android:clipToOutline="true" android:padding="4dp">
+  <ImageView android:id="@+id/rond" android:layout_width="40dp" android:layout_height="40dp" android:src="@drawable/w_rec" android:contentDescription="@string/enregistrer"/>
+  <TextView android:id="@+id/mot" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/enregistrer" android:textColor="@color/encre" android:textSize="11sp" android:maxLines="1"/>
+  <Chronometer android:id="@+id/temps" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textColor="@color/rouge" android:textSize="12sp" android:textStyle="bold" android:maxLines="1" android:visibility="gone"/>
+</LinearLayout>

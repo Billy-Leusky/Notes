@@ -1,0 +1,14 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="rec" android:enabled="true" android:icon="@drawable/r_rec" android:shortcutShortLabel="@string/enregistrer" android:shortcutLongLabel="@string/enregistrer">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="app.setsnotes" android:targetClass="app.setsnotes.Enregistrer" android:data="setsnotes://bascule"/>
+  </shortcut>
+  <shortcut android:shortcutId="note" android:enabled="true" android:icon="@drawable/r_note" android:shortcutShortLabel="@string/note" android:shortcutLongLabel="@string/note">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="app.setsnotes" android:targetClass="app.setsnotes.Accueil" android:data="setsnotes://ouvrir/note"/>
+  </shortcut>
+  <shortcut android:shortcutId="set" android:enabled="true" android:icon="@drawable/r_set" android:shortcutShortLabel="@string/w_set" android:shortcutLongLabel="@string/w_set">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="app.setsnotes" android:targetClass="app.setsnotes.Accueil" android:data="setsnotes://ouvrir/prochain"/>
+  </shortcut>
+  <shortcut android:shortcutId="acc" android:enabled="true" android:icon="@drawable/r_acc" android:shortcutShortLabel="@string/accordeur" android:shortcutLongLabel="@string/accordeur">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="app.setsnotes" android:targetClass="app.setsnotes.Accueil" android:data="setsnotes://ouvrir/accordeur"/>
+  </shortcut>
+</shortcuts>

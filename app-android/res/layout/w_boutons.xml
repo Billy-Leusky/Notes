@@ -1,0 +1,18 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center" android:background="@drawable/w_fond" android:clipToOutline="true" android:padding="6dp">
+  <LinearLayout android:id="@+id/b_rec" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/w_touche" android:contentDescription="@string/enregistrer">
+    <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/w_rec" android:importantForAccessibility="no"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/enregistrer" android:textColor="@color/encre" android:textSize="11sp" android:maxLines="1" android:layout_marginTop="2dp"/>
+  </LinearLayout>
+  <LinearLayout android:id="@+id/b_note" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/w_touche" android:contentDescription="@string/note">
+    <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/w_note" android:importantForAccessibility="no"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/note_court" android:textColor="@color/encre" android:textSize="11sp" android:maxLines="1" android:layout_marginTop="2dp"/>
+  </LinearLayout>
+  <LinearLayout android:id="@+id/b_set" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/w_touche" android:contentDescription="@string/w_set">
+    <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/w_liste" android:importantForAccessibility="no"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/set_court" android:textColor="@color/encre" android:textSize="11sp" android:maxLines="1" android:layout_marginTop="2dp"/>
+  </LinearLayout>
+  <LinearLayout android:id="@+id/b_acc" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/w_touche" android:contentDescription="@string/accordeur">
+    <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/w_accord" android:importantForAccessibility="no"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/accordeur" android:textColor="@color/encre" android:textSize="11sp" android:maxLines="1" android:layout_marginTop="2dp"/>
+  </LinearLayout>
+</LinearLayout>

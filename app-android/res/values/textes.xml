@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app">Sets &amp; Notes</string>
+  <string name="enregistrer">Enregistrer</string>
+  <string name="reglages">Réglages de l\'app</string>
+  <string name="site">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://billy-leusky.github.io\"}}]</string>
+  <string name="w_set">Prochain set</string>
+  <string name="w_set_quoi">La date, le lieu et les chants du prochain set, avec leur tonalité.</string>
+  <string name="w_rec_quoi">Lance ou arrête un enregistrement, même sans ouvrir l\'app.</string>
+  <string name="w_boutons">Raccourcis</string>
+  <string name="w_boutons_quoi">Enregistrer, nouvelle note, prochain set, accordeur.</string>
+  <string name="note">Nouvelle note</string>
+  <string name="note_court">Note</string>
+  <string name="set_court">Set</string>
+  <string name="accordeur">Accordeur</string>
+  <string name="arreter">Arrêter</string>
+  <string name="ex_nom">Culte du dimanche</string>
+  <string name="ex_ou">10h · Église</string>
+  <string name="ex_quand">DIMANCHE 3 JANVIER</string>
+</resources>

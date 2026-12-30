@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <dimen name="coin">@android:dimen/system_app_widget_background_radius</dimen>
+  <style name="Lance" parent="App"><item name="android:windowBackground">@drawable/ouverture</item><item name="android:windowSplashScreenBackground">@color/fond</item><item name="android:windowSplashScreenAnimatedIcon">@mipmap/icone</item></style>
+  <style name="Micro" parent="@android:style/Theme.Material.NoActionBar"><item name="android:windowBackground">@android:color/black</item><item name="android:statusBarColor">@android:color/transparent</item><item name="android:navigationBarColor">@android:color/transparent</item><item name="android:colorAccent">#D2AD6E</item><item name="android:windowSplashScreenBackground">@android:color/black</item><item name="android:windowSplashScreenAnimatedIcon">@mipmap/icone_rec</item></style>
+</resources>
