@@ -29,6 +29,10 @@ final class Enregistreur extends Thread {
   /** Fin demandée ; rend la main quand le fichier est complet. */
   void end() { stop = true; try { join(8000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
   int kept() { Stereo s = st; return s == null ? -1 : s.kept(); }
+  /** Appel, ou autre app au premier plan : Android ne nous donne plus que du silence. */
+  private synchronized void silent(boolean s) { if (s == muted) return; muted = s; on.mute(s); }
+  /** Ce qu'Android dit de notre micro ; vrai s'il le sait déjà. */
+  private boolean ask(AudioRecord r) { try { AudioRecordingConfiguration k = r.getActiveRecordingConfiguration(); if (k != null) silent(k.isClientSilenced()); return k != null; } catch (RuntimeException e) { return true; } }
   /** Niveau du son, une valeur toutes les 66,7 ms depuis le début : 0 à 100 (−54 dB à 0), 127 si ça sature. */
   final byte[] hist = new byte[4096]; volatile int histN; static final int STEP = RATE / 15;
   int level() { int n = histN; return n == 0 || paused || muted ? 0 : hist[(n - 1) & 4095]; }
@@ -69,20 +73,20 @@ final class Enregistreur extends Thread {
       if (!music) { if (NoiseSuppressor.isAvailable()) { ns = NoiseSuppressor.create(rec.getAudioSessionId()); if (ns != null) ns.setEnabled(true); } if (AutomaticGainControl.isAvailable()) { ag = AutomaticGainControl.create(rec.getAudioSessionId()); if (ag != null) ag.setEnabled(true); } }
       MediaFormat m = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, ch); m.setInteger(MediaFormat.KEY_BIT_RATE, music ? ch == 2 ? 192000 : 128000 : 96000); m.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC); m.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1 << 14);
       enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC); enc.configure(m, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); enc.start();
-      final AudioRecord[] cur = {rec}; cb = new AudioManager.AudioRecordingCallback() { // appel téléphonique ou autre app prioritaire : Android ne nous donne plus que du silence
-        @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> l) { for (AudioRecordingConfiguration k : l) if (k.getClientAudioSessionId() == cur[0].getAudioSessionId() && k.isClientSilenced() != muted) { muted = !muted; on.mute(muted); } }
+      final AudioRecord[] cur = {rec}; cb = new AudioManager.AudioRecordingCallback() {
+        @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> l) { for (AudioRecordingConfiguration k : l) if (k.getClientAudioSessionId() == cur[0].getAudioSessionId()) silent(k.isClientSilenced()); }
       };
       rec.registerAudioRecordingCallback(SUIVI, cb);
-      Stereo s = st = new Stereo(RATE); short[] b = new short[960 * ch]; MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo(); boolean told = false; int bad = 0; long check = 0;
+      Stereo s = st = new Stereo(RATE); short[] b = new short[960 * ch]; MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo(); boolean told = false, sure = false; int bad = 0, reads = 0; long check = 0;
       while (!stop) {
         if (paused) { if (rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) rec.stop(); Thread.sleep(30); continue; } // en pause : micro vraiment coupé
         if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) rec.startRecording();
         int n = rec.read(b, 0, b.length);
         if (n <= 0) { if (++bad > 40) { end = "micro"; break; } if (n == AudioRecord.ERROR_DEAD_OBJECT) { rec.release(); AudioRecord z = open(); if (z == null) { end = "micro"; break; } rec = cur[0] = z; rec.registerAudioRecordingCallback(SUIVI, cb); } else Thread.sleep(25); continue; }
-        bad = 0; if (muted) continue;
+        bad = 0; if (!told || ++reads % 50 == 0) sure |= ask(rec); if (muted) continue; // au départ, puis chaque seconde : au cas où le message d'Android se perdrait
         s.run(b, n / ch, ch); meter(s, n / ch); feed(enc, b, n, ch, false); drain(enc, bi, f, ch, false); frames += n / ch;
-        if (!told) { told = true; on.ready(); } // le son arrive vraiment : c'est seulement là qu'on le confirme (vibration)
-        if (frames - check > RATE * 10L) { check = frames; if (out.getUsableSpace() < 60L << 20) { end = "place"; break; } f.getFD().sync(); }
+        if (!told && frames >= (sure ? RATE / 10 : RATE)) { told = true; on.ready(); } // le son arrive vraiment, et pas du silence : c'est seulement là qu'on le confirme (vibration)
+        if (frames - check > RATE * 10L) { check = frames; if (out.getUsableSpace() < out.length() + (60L << 20)) { end = "place"; break; } f.getFD().sync(); } // il faut encore la place de fabriquer le .m4a
       }
       feed(enc, b, 0, ch, true); drain(enc, bi, f, ch, true); f.getFD().sync();
     } catch (IOException e) { end = out.getUsableSpace() < 60L << 20 ? "place" : "ecriture"; why = e.toString(); }

@@ -58,6 +58,7 @@ final class Widgets {
     v.setViewVisibility(R.id.mot, on ? View.GONE : View.VISIBLE); v.setViewVisibility(R.id.temps, on ? View.VISIBLE : View.GONE); v.setChronometer(R.id.temps, SystemClock.elapsedRealtime() - ms, null, on && !wait); v.setOnClickPendingIntent(android.R.id.background, Enregistrer.open(c, "bascule")); return v;
   }
   private static RemoteViews buttons(Context c, boolean on) {
-    RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.w_boutons); v.setOnClickPendingIntent(R.id.b_rec, Enregistrer.open(c, on ? "voir" : "bascule")); v.setOnClickPendingIntent(R.id.b_note, web(c, "note")); v.setOnClickPendingIntent(R.id.b_set, web(c, "prochain")); v.setOnClickPendingIntent(R.id.b_acc, web(c, "accordeur")); return v;
+    RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.w_boutons); String s = c.getString(on ? R.string.arreter : R.string.enregistrer); v.setImageViewResource(R.id.b_rond, on ? R.drawable.w_stop : R.drawable.w_rec); v.setTextViewText(R.id.b_mot, s); v.setContentDescription(R.id.b_rec, s);
+    v.setOnClickPendingIntent(R.id.b_rec, Enregistrer.open(c, "bascule")); v.setOnClickPendingIntent(R.id.b_note, web(c, "note")); v.setOnClickPendingIntent(R.id.b_set, web(c, "prochain")); v.setOnClickPendingIntent(R.id.b_acc, web(c, "accordeur")); return v;
   }
 }

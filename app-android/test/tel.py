@@ -75,6 +75,14 @@ def views(activity):
     return o
 def top(): m=re.search(r'(?:topResumedActivity|mResumedActivity|ResumedActivity)[:=]\s*(?:ActivityRecord\{\S+ \S+ )?(\S+)',sh('dumpsys activity activities')); return m[1] if m else ''
 def home(): sh('input keyevent HOME'); time.sleep(1)
+def accueil(mot):
+    """Écran d'accueil, page où se trouvent nos widgets (« Accueil » touché deux fois ramène à la première) ; rend ce qui porte ce nom."""
+    home(); w,h=size()
+    for _ in range(3):
+        r=[x for x in ui() if mot in (x.desc,x.text)]
+        if r: return r
+        sh('input swipe %d %d %d %d 200'%(w*.85,h*.5,w*.15,h*.5)); time.sleep(1.2)
+    return []
 def awake(): return 'Awake' in sh('dumpsys power | grep mWakefulness=')
 def screen(on): sh('input keyevent '+('WAKEUP' if on else 'SLEEP')); wait(lambda: awake()==on,6); time.sleep(.6)
 def locked(): return bool(re.search(r'(mKeyguardShowing|showing|KeyguardShowing)=true',sh('dumpsys window policy; dumpsys activity activities | grep -i KeyguardShowing')))
@@ -82,9 +90,10 @@ def locked(): return bool(re.search(r'(mKeyguardShowing|showing|KeyguardShowing)
 key=''
 def token():
     global key; m=re.search(r'name="k">([^<]+)<',sh('cat /data/data/%s/shared_prefs/reglages.xml'%APP)); key=m[1] if m else ''; return key
+# 7816 chez nous → 47816 dans le téléphone : 47816 peut être pris, au hasard, par une connexion de l'ordinateur
 def http(path,data=None,k=True,_t=30,raw=False,**q): # _t : attente maximale ; le reste va dans l'adresse (t = titre)
     if k: q['k']=key
-    u='http://127.0.0.1:47816'+path+('?'+'&'.join('%s=%s'%(a,urllib.request.quote(str(b))) for a,b in q.items()) if q else ''); r=urllib.request.Request(u,data=data,headers={'Origin':ORI,'Content-Type':'text/plain'}); b=urllib.request.urlopen(r,timeout=_t).read(); return b if raw else json.loads(b)
+    u='http://127.0.0.1:7816'+path+('?'+'&'.join('%s=%s'%(a,urllib.request.quote(str(b))) for a,b in q.items()) if q else ''); r=urllib.request.Request(u,data=data,headers={'Host':'127.0.0.1:47816','Origin':ORI,'Content-Type':'text/plain'}); b=urllib.request.urlopen(r,timeout=_t).read(); return b if raw else json.loads(b)
 def etat():
     try: return http('/etat',_t=8)
     except Exception as e: return {'ok':False,'err':str(e),'rec':{}}
@@ -156,7 +165,7 @@ def flags(*more): # Chrome sans écran de bienvenue ; « site vérifié » simul
     f='chrome --disable-fre --no-first-run --no-default-browser-check --disable-notifications-permission-prompt '+' '.join(more); subprocess.run(['adb','shell',"echo '%s' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line"%f]); sh('am force-stop com.android.chrome')
 def prepare(perms=True,seen=True):
     """App neuve, prête à l'emploi."""
-    sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put system screen_off_timeout 600000; settings put secure immersive_mode_confirmations confirmed'); adb('forward','tcp:47816','tcp:47816')
+    sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put system screen_off_timeout 600000; settings put secure immersive_mode_confirmations confirmed'); '7816' in adb('forward','tcp:7816','tcp:47816') or note('accès au téléphone :',adb('forward','tcp:7816','tcp:47816'))
     if perms:
         for p in ('RECORD_AUDIO','POST_NOTIFICATIONS'): sh('pm grant %s android.permission.%s'%(APP,p))
         sh('dumpsys deviceidle whitelist +'+APP)

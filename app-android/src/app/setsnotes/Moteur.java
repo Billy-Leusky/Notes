@@ -37,7 +37,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
     cm = getSystemService(ConnectivityManager.class);
     net = new ConnectivityManager.NetworkCallback() { @Override public void onAvailable(Network n) { vpn(); } @Override public void onLost(Network n) { vpn(); } @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { vpn(); } };
     cm.registerNetworkCallback(new NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), net);
-    work.execute(() -> { int n = boite.tidy("", System.currentTimeMillis()); if (n > 0) { info("Enregistrement récupéré", "Le téléphone avait coupé l'app : ce qui était enregistré est gardé, dans Sets & Notes."); pont.moved(); } open(0); });
+    work.execute(() -> open(0));
     main.postDelayed(this::idle, 60_000); tile();
   }
 
@@ -45,16 +45,20 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
     String a = i == null || i.getAction() == null ? "" : i.getAction(); bornAt = System.currentTimeMillis();
     if (!front || !a.startsWith("note.")) front(); // les boutons de la notification ne changent rien aux droits déjà donnés
     if (!front) { stopSelf(); return START_NOT_STICKY; }
-    if (a.startsWith("note.")) a = a.substring(5);
+    boolean note = a.startsWith("note."); if (note) a = a.substring(5);
     switch (a) {
       case "bascule": case "start": case "stop": case "marque": ask(a); break;
       case "pause": ask(enr != null && enr.paused() ? "resume" : "pause"); break;
       case "fermer": work.execute(() -> { if (enr != null) quiet("stop"); main.post(this::quit); }); break;
       default:
     }
+    if (!note) work.execute(this::mend); // après l'ordre : un enregistrement demandé n'attend jamais
     return START_STICKY;
   }
+  /** Enregistrement coupé net (téléphone éteint, app tuée, plus de place) : on le récupère. */
+  private synchronized void mend() { JSONObject o = fiche; int n = boite.tidy(o == null ? "" : o.optString("id"), System.currentTimeMillis()); if (n > 0) { info("Enregistrement récupéré", "Il avait été interrompu : ce qui était enregistré est gardé, dans Sets & Notes."); pont.moved(); } }
   private void front() {
+    if (front && micOk && enr != null) return; // enregistrement en cours : le micro est déjà accordé, on n'y touche surtout pas
     int wanted = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE; boolean mic = Reg.mic(this) && Build.VERSION.SDK_INT >= 30;
     try { startForeground(NOTE, note(), mic ? wanted | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : wanted); front = true; micOk = Reg.mic(this); return; }
     catch (RuntimeException e) { Reg.log(this, "micro indisponible en arrière-plan : " + e.getClass().getSimpleName()); micOk = false; }
@@ -129,10 +133,10 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   private JSONObject stop(String why) throws Exception {
     Enregistreur e = enr; JSONObject o = fiche; e.end(); if (e.kept() >= 0) o.put("mono", e.kept() == 0 ? "gauche" : "droite"); o.put("ch", e.channels).put("micro", e.mic);
     boolean ok; try { ok = boite.finish(o, false); } catch (IOException x) { ok = false; Reg.log(this, "rangement : " + x); } // le son brut reste là : nouvel essai au prochain démarrage
-    if (!ok && boite.raw(o.getString("id")).length() < 4000) boite.drop(o.getString("id"));
+    boolean later = !ok && boite.raw(o.getString("id")).length() >= 4000; if (!ok && !later) boite.drop(o.getString("id"));
     lastMs = e.ms(); lastSaved = ok ? o.getString("id") : ""; toFile = ok; enr = null; fiche = null; locks(); buzz(4); state();
-    if (!why.isEmpty()) info(why.equals("place") ? "Enregistrement arrêté : téléphone plein" : "Enregistrement arrêté : micro coupé", ok ? "Les " + Reg.time(lastMs) + " déjà enregistrées sont gardées." : "Rien n'a pu être gardé.");
-    return r(ok, ok ? null : "vide").put("id", o.optString("id")).put("d", o.optDouble("d", 0)).put("s", o.optLong("s")).put("t", o.optString("t")).put("marks", o.opt("marks"));
+    if (!why.isEmpty() || later) info(why.equals("place") || later ? "Enregistrement arrêté : téléphone plein" : "Enregistrement arrêté : micro coupé", ok ? "Les " + Reg.time(lastMs) + " déjà enregistrées sont gardées." : later ? "Le son est gardé. Libère de la place, puis rouvre Sets & Notes : il s'y rangera." : "Rien n'a pu être gardé.");
+    return r(ok, ok ? null : later ? "tard" : "vide").put("id", o.optString("id")).put("d", o.optDouble("d", 0)).put("s", o.optLong("s")).put("t", o.optString("t")).put("marks", o.opt("marks"));
   }
   /** Ce qu'on sent dans la poche : 1 court (repère, reprise), 2 courts (pause), 1 franc (ça enregistre), 1 long (gardé). */
   private void buzz(int k) {
@@ -174,7 +178,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   /** Le téléphone n'est gardé éveillé que quand c'est utile : enregistrement, ou iPad relié. */
   private void locks() {
     boolean m = !pont.peers().isEmpty(); if (m) { if (!wakeMidi.isHeld()) wakeMidi.acquire(12 * 3600_000L); if (!wifi.isHeld()) wifi.acquire(); } else { if (wakeMidi.isHeld()) wakeMidi.release(); if (wifi.isHeld()) wifi.release(); }
-    if (enr == null && wakeRec.isHeld()) wakeRec.release();
+    if (enr != null) { if (!wakeRec.isHeld()) wakeRec.acquire(24 * 3600_000L); } else if (wakeRec.isHeld()) wakeRec.release();
   }
   String link() { List<String> n = pont.peers(); return pont.rtp == null ? "" : n.isEmpty() ? "En attente de l'iPad" : "Relié : " + android.text.TextUtils.join(", ", n); }
   @Override public void changed() { main.post(() -> { if (me == this) { locks(); refresh(); } }); }
