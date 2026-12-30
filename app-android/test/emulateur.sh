@@ -17,6 +17,8 @@ QEMU_AUDIO_DRV=pa emulator -avd t -no-window -gpu swiftshader_indirect -no-snaps
 pret() { for i in $(seq 180); do [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return; kill -0 $E 2>/dev/null || rate 'émulateur arrêté'; sleep 2; done; rate 'démarrage trop long'; }
 pret; adb root > /dev/null; sleep 2; timeout 60 adb wait-for-device || rate 'téléphone perdu'
 adb shell 'setprop persist.sys.locale fr-FR; setprop sys.boot_completed 0; setprop ctl.restart zygote'; sleep 6; pret # en français : Android redémarre une fois, avant les essais
-pactl list short clients | grep -i qemu || grep -i "audio driver" /tmp/emu.log; echo "prêt en ${SECONDS}s : Android $(adb shell getprop ro.build.version.release), $(adb shell getprop persist.sys.locale)"; grep -iE 'error|warn.*audio|kvm' /tmp/emu.log | head -5
+if ! pactl list short clients | grep -i qemu; then # micro simulé absent : dire pourquoi
+  head -30 /tmp/emu.log | grep -v pubkey | cut -c1-160; Q=$(ls "$ANDROID_HOME"/emulator/qemu/linux-x86_64/qemu-system-x86_64* | head -1); grep -aoE 'QEMU_(PA|AUDIO|ALSA)_[A-Z_]+|lib(pulse|asound)[A-Za-z0-9._-]*|[ -~]{0,60}pulse[ -~]{0,60}' "$Q" | sort -u | head -40; ls "$ANDROID_HOME"/emulator/lib64 | grep -iE 'pulse|asound'; ldconfig -p | grep -iE 'pulse|asound'
+fi; echo "prêt en ${SECONDS}s : Android $(adb shell getprop ro.build.version.release), $(adb shell getprop persist.sys.locale)"; grep -iE 'error|warn.*audio|kvm' /tmp/emu.log | head -5
 for i in $(seq 40); do adb shell dumpsys activity activities 2>/dev/null | grep -qi 'resumed.*launcher' && break; sleep 2; done
 for a in SetsNotes aide; do timeout 120 adb install -r $a.apk || rate "$a : installation"; done; adb logcat -c; timeout 1000 python3 -u tel_$ESSAI.py; R=$?; echo "fini en ${SECONDS}s"; exit $R

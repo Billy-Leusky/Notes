@@ -3,7 +3,7 @@ from tel import *
 from tel import key
 import os
 flags('--disable-digital-asset-link-verification-for-url='+ORI); prepare(); sdk=int(sh('getprop ro.build.version.sdk')); M='app.setsnotes/app.setsnotes.'
-def post(path,data=b'',**q): return http(path,data=data,t=60,**q)
+def post(path,data=b'',**q): return http(path,data=data,_t=60,**q)
 # 1. galerie
 subprocess.run('ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=30:d=4 -f lavfi -i sine=f=440:r=48000:d=4 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 30 -c:a aac -movflags frag_keyframe+empty_moov+default_base_moof frag.mp4',shell=True); t0=int((time.time()-86400*3)*1000); d=open('frag.mp4','rb').read()
 r=post('/galerie',d,nom='Culte – Prise 1 – Batterie.mp4',t0=t0,id='abcdef123456'); ok('vidéo copiée dans la galerie',r.get('ok') and r.get('normal'),r); r=post('/galerie',d,nom='Culte – Prise 1 – Batterie.mp4',t0=t0,id='abcdef123456'); ok('jamais deux fois la même',r.get('double'),r)

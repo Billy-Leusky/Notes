@@ -1,5 +1,6 @@
 """Outils des essais sur un Android simulé : commandes adb, écran, page web, app."""
 import base64, io, json, os, re, subprocess, sys, time, urllib.request, xml.etree.ElementTree as ET
+sys.excepthook=lambda t,e,tb: print('KO  essai interrompu :',t.__name__,str(e)[:300],[(x.lineno,x.name) for x in __import__('traceback').extract_tb(tb) if '/test/' in x.filename],'\n--- logcat ---\n'+'\n'.join(l for l in adb('logcat','-d','-v','time').split('\n') if re.search(r'setsnotes|AndroidRuntime|ForegroundService',l))[-5000:],flush=True)
 APP='app.setsnotes'; ORI='https://billy-leusky.github.io'; bad=[]; n_ok=0
 def adb(*a, t=60, raw=False):
     try: r=subprocess.run(['adb',*a],capture_output=True,timeout=t)
@@ -76,11 +77,11 @@ def locked(): return bool(re.search(r'(mKeyguardShowing|showing|KeyguardShowing)
 key=''
 def token():
     global key; m=re.search(r'name="k">([^<]+)<',sh('cat /data/data/%s/shared_prefs/reglages.xml'%APP)); key=m[1] if m else ''; return key
-def http(path,data=None,k=True,t=30,raw=False,**q):
+def http(path,data=None,k=True,_t=30,raw=False,**q): # _t : attente maximale ; le reste va dans l'adresse (t = titre)
     if k: q['k']=key
-    u='http://127.0.0.1:47816'+path+('?'+'&'.join('%s=%s'%(a,urllib.request.quote(str(b))) for a,b in q.items()) if q else ''); r=urllib.request.Request(u,data=data,headers={'Origin':ORI,'Content-Type':'text/plain'}); b=urllib.request.urlopen(r,timeout=t).read(); return b if raw else json.loads(b)
+    u='http://127.0.0.1:47816'+path+('?'+'&'.join('%s=%s'%(a,urllib.request.quote(str(b))) for a,b in q.items()) if q else ''); r=urllib.request.Request(u,data=data,headers={'Origin':ORI,'Content-Type':'text/plain'}); b=urllib.request.urlopen(r,timeout=_t).read(); return b if raw else json.loads(b)
 def etat():
-    try: return http('/etat',t=8)
+    try: return http('/etat',_t=8)
     except Exception as e: return {'ok':False,'err':str(e),'rec':{}}
 def rec(go,**q): return http('/rec',data=b'',do=go,**q)
 def on(): return etat().get('rec',{}).get('on')

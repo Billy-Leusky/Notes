@@ -1,4 +1,4 @@
-/* Sets & Notes v217 */
+/* Sets & Notes v218 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2892,3 +2892,14 @@ body:has(.sheet) #undopill.on{transform:translate(-50%,0)}
 .vrec .vtop{gap:8px}.vrec .vtop .vlg:not(.hidden)~.vset{margin-left:-2px}.vrec .vtop .vtitle{flex:1 1 48%;min-width:0}
 .lgsh .rhauto input{flex:none}
 .sheet .camlg.s-no{color:var(--ink2,var(--ink));opacity:.75}.sheet.floatmini .camlg.s-no{display:none}
+/* ---------- App Android ---------- */
+.apst a{color:var(--acc);font-weight:600;display:inline-block;padding:6px 0}
+.apsheet .rhauto{align-items:flex-start;gap:12px;font-size:15.5px;font-weight:600;margin-top:14px;min-height:44px}.apsheet .rhauto input{flex:none;margin-top:1px}
+.apsheet .rhauto small{display:block;font-weight:400;font-size:13px;line-height:1.35;color:var(--mute);margin:2px 0 0;text-align:left}
+.sheet.apsheet button.hidden{display:none}.apsheet .apset{margin-top:14px}.apsheet .apset+.rqh{display:block;margin:6px 0 0}
+.apupd{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding:12px;border-radius:14px;background:var(--fill2);text-align:left}.apupd.hidden{display:none}.sheet .apupd small{margin:0;text-align:left}.sheet .apupd .ok{margin:2px 0 0}
+.aplist{list-style:none;margin:14px 0;padding:0;text-align:left;display:grid;gap:9px;font-size:15px;line-height:1.35}
+.apwhat{display:grid;gap:6px;margin:4px 0 12px;padding:10px 12px;border-radius:14px;background:var(--fill2);text-align:left;font-size:14px;line-height:1.35}.apwhat span{overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4}
+.apbusy{text-align:center;padding:18px 0}.apbusy.hidden{display:none}
+.lgsh .mhelp .lgapp{display:inline;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;color:var(--acc);font:inherit;font-weight:600;box-shadow:none}
+.toast{box-sizing:border-box;width:max-content;max-width:min(calc(100vw - 32px),440px)}

@@ -4,12 +4,11 @@ from tel import key
 flags('--disable-digital-asset-link-verification-for-url='+ORI); prepare(); sdk=int(sh('getprop ro.build.version.sdk')); M='app.setsnotes/app.setsnotes.'
 adb('emu','avd','hostmicon'); e=etat(); ok('app prête, micro permis',e.get('micro') and not e['rec']['on'],e); note(journal())
 def take(id,name='son.m4a'):
-    b=http('/boite/%s/0'%id,raw=True,t=60); open(name,'wb').write(b); return probe(name)
+    b=http('/boite/%s/0'%id,raw=True,_t=60); open(name,'wb').write(b); return probe(name)
 def dur(p): return float(p.get('format',{}).get('duration',0) or 0)
 # 1. écran éteint, veille profonde, 12 s
 r=rec('start',t='Essai écran éteint'); ok('démarre (demandé par la page)',r.get('ok'),r); note(re.findall(r'types=\S+|foregroundServiceType=\S+',sh('dumpsys activity services '+APP))[:3]); time.sleep(1); t0=etat()['rec']['ms']; w0=time.time()
 screen(False); sh('dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle'); note('veille',sh('dumpsys deviceidle get deep')); time.sleep(6); rec('marque'); time.sleep(5); e=etat(); gap=e['rec']['ms']-t0-(time.time()-w0)*1000; ok('écran éteint et veille profonde : aucun trou',not awake() and abs(gap)<400,'écart %d ms'%gap)
-lv=http('/niveau',raw=True,t=3) if False else b''
 r=rec('stop'); sh('dumpsys deviceidle unforce; dumpsys battery reset'); screen(True); ok('rangé',r.get('ok') and len(r['marks'])==1,r); p=take(r['id']); st=(p.get('streams') or [{}])[0]; ok('fichier normal, bonne durée',abs(dur(p)-r['d'])<.1 and st.get('codec_name')=='aac' and st.get('sample_rate')=='48000',p)
 v=subprocess.run(['ffmpeg','-hide_banner','-i','son.m4a','-af','volumedetect','-f','null','-'],capture_output=True,text=True).stderr; note('niveau',re.findall(r'(?:mean|max)_volume: \S+ dB',v),'fiche',{k:r.get(k) for k in ('d','s')},[{k:x.get(k) for k in ('ch','micro','mode','mono')} for x in boite() if x['id']==r['id']])
 ok('récupéré : ne revient plus, mais reste gardé',http('/recu',data=b'',id=r['id'])['ok'] and not any(x['id']==r['id'] for x in boite()))

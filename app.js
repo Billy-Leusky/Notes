@@ -1,4 +1,4 @@
-// Sets & Notes v217
+// Sets & Notes v218
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -310,7 +310,7 @@ $('#title').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preven
 document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); flush(); } });
 
 $('#back').onclick = async () => {
-  if (rec) await stopRec();
+  if (rec && !rec.free) await stopRec(); // un enregistrement sauvage n'appartient pas à la note : il continue
   await save(); await flush(); // écrit tout de suite sur l'appareil : la liste relit la bonne version
   if (cur && !clean(cur.title || '') && !(cur.text || '').trim() && !cur.recs && !docsOf(cur).length && !$('#title').value.trim() && !body.textContent.trim() && !body.querySelector('.rec')) await removeNote(cur, []);
   cur = null; showList(); syncSoon(300);
@@ -1458,26 +1458,30 @@ function togglePlay(c) {
 }
 
 const elapsed = () => rec.acc + (rec.mr.state === 'recording' ? Date.now() - rec.start : 0);
-const tick = () => { if (!rec) return; $('#tm').textContent = fmt(elapsed() / 1000); $('#rt').textContent = rec.mr.state === 'paused' ? 'En pause' + (rec.title ? ' · ' + rec.title : '') : rec.title || 'Enregistrement'; };
+const tick = () => { if (!rec) return; $('#tm').textContent = fmt(elapsed() / 1000); $('#rt').textContent = rec.mute ? 'Micro pris par une autre app' : rec.mr.state === 'paused' ? 'En pause' + (rec.title ? ' · ' + rec.title : '') : rec.title || 'Enregistrement'; };
 const PAUSE_I = '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
 const RESUME_I = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>';
 // État « en cours d'enregistrement » visible partout (boutons Enregistrer → Arrêter)
-function recState(on) {
+function recState(on, quiet) { // quiet : le téléphone vibre déjà de lui-même
   document.body.classList.toggle('recording', on);
   setTimeout(() => { try { recFabSync(); } catch (e) {} });
   for (const id of ['#s-rec', '#it-rec']) { const b = $(id); if (b) b.lastChild.textContent = on ? 'Arrêter' : 'Enregistrer'; }
-  try { navigator.vibrate && navigator.vibrate(on ? [12, 60, 12] : 20); } catch (e) {}
+  if (!quiet) try { navigator.vibrate && navigator.vibrate(on ? [12, 60, 12] : 20); } catch (e) {}
 }
+function recPauseUI() { const p = rec.mr.state === 'paused', b = $('#pause'); b.innerHTML = p ? RESUME_I : PAUSE_I; b.setAttribute('aria-label', p ? 'Reprendre' : 'Pause'); $('#recbar').classList.toggle('paused', p); }
 $('#mic').addEventListener('click', () => {
   if (rec) return stopRec();
   // Le titre est la ligne où se trouve le curseur au moment de lancer l'enregistrement
   // (sur une ligne de structure : titre du chant au-dessus)
   const line = lineAt(range);
   const title = lineTitle(line) || 'Enregistrement ' + (body.querySelectorAll('.rec').length + 1);
-  startRec({ title, onDone: async (id, dur, t) => { insertRec(chip(id, dur, t), line && line.text ? line : null); await save(); noteBarSync(); } });
+  const n = cur; startRec({ title, to: n && { note: n.id }, onDone: async (id, dur, t) => {
+    if (cur !== n) { if (!(n && await apPlace({ note: n.id }, id, dur, t))) newRec(INBOX(), null, '', '')(id, dur, t); return; } // note quittée entre-temps
+    insertRec(chip(id, dur, t), line && line.text ? line : null); await save(); noteBarSync();
+  } });
 });
 // Bouton « Enregistrer » d'une fiche : démarre, ou arrête si un enregistrement est en cours
-const recToggle = (title, onDone) => rec ? stopRec() : startRec({ title, onDone });
+const recToggle = (title, onDone) => rec ? stopRec() : startRec({ title, onDone, to: onDone.to });
 let recStarting = false;
 async function startRec(opts) {
   if (rec || recStarting) return; // deux appuis rapprochés : un seul enregistrement
@@ -1525,6 +1529,7 @@ async function stereoFix(stream, cap) {
   } catch (e) { console.warn('stéréo', e); if (ctx) ctx.close().catch(() => {}); return null; }
 }
 async function startRec0(opts) {
+  if (await apStart(opts)) return; // app Android : c'est le téléphone qui enregistre, même écran éteint
   audioSess('play-and-record');
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Enregistrement non disponible ici. Ouvre l'app dans Safari, via une adresse https."); return; }
   let stream;
@@ -1565,7 +1570,7 @@ async function startRec0(opts) {
   let mr;
   try { mr = new MediaRecorder(rs, ro); } catch (e) { mr = new MediaRecorder(rs, type ? { mimeType: type } : undefined); }
   const chunks = [];
-  rec = { mr, stream, fix, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone, key: uid(), n: 0, saved: [], cap };
+  rec = { mr, stream, fix, chunks, start: Date.now(), acc: 0, iv: setInterval(tick, 250), title: opts.title, onDone: opts.onDone, free: !!opts.free, key: uid(), n: 0, saved: [], cap };
   const r0 = rec;
   // chaque seconde de son est aussi gardée sur l'appareil : si le téléphone ferme l'app pendant
   // l'enregistrement, il est récupéré au prochain lancement (Enregistrements sauvages)
@@ -1578,53 +1583,52 @@ async function startRec0(opts) {
   if (mr.addEventListener) mr.addEventListener('error', () => { if (rec === r0) recInterrupted(); });
   mr.start(1000);
   keepAwake(true); // l'écran reste allumé pendant l'enregistrement (pas de mise en veille)
-  $('#pause').innerHTML = PAUSE_I; $('#pause').setAttribute('aria-label', 'Pause');
-  $('#recbar').classList.remove('hidden', 'paused'); recState(true); tick();
+  recPauseUI(); $('#recbar').classList.remove('hidden'); recState(true); tick();
   startMeter(stream);
 }
 $('#pause').onclick = () => {
   if (!rec) return;
-  if (rec.mr.state === 'recording') { rec.acc += Date.now() - rec.start; rec.mr.pause(); $('#pause').innerHTML = RESUME_I; $('#pause').setAttribute('aria-label', 'Reprendre'); $('#recbar').classList.add('paused'); }
-  else { rec.start = Date.now(); rec.mr.resume(); $('#pause').innerHTML = PAUSE_I; $('#pause').setAttribute('aria-label', 'Pause'); $('#recbar').classList.remove('paused'); }
-  tick();
+  if (rec.mr.state === 'recording') { rec.acc += Date.now() - rec.start; rec.mr.pause(); }
+  else { rec.start = Date.now(); rec.mr.resume(); }
+  recPauseUI(); tick();
 };
 $('#stop').onclick = () => stopRec();
 // Niveau du micro pendant l'enregistrement : rouge quand ça sature (s'éloigner de la source)
 let meter = null;
+// Onde dorée qui défile : une barre par mesure (environ toutes les 70 ms). v : niveau de 0 à 1, sat : ça sature
+function meterDraw() {
+  const box = $('#lvl'), cv = box.querySelector('canvas'), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.max(120, box.clientWidth || 300), H = 34;
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const N = Math.floor(W / 5), bars = new Array(N).fill(0);
+  const grad = g.createLinearGradient(0, 0, W, 0); grad.addColorStop(0, 'rgba(210,173,110,.35)'); grad.addColorStop(.7, '#d2ad6e'); grad.addColorStop(1, '#f0d49a');
+  let hot = 0, wasHot = false;
+  return (v, sat) => {
+    if (sat) hot = Date.now();
+    const isHot = Date.now() - hot < 1200; if (isHot !== wasHot) { box.classList.toggle('hot', isHot); wasHot = isHot; }
+    bars.shift(); bars.push(v); g.clearRect(0, 0, W, H); g.fillStyle = isHot ? '#ff453a' : grad;
+    for (let i = 0; i < N; i++) { const h = Math.max(2, bars[i] * (H - 2)); g.fillRect(i * 5 + 1, (H - h) / 2, 3, h); }
+  };
+}
 function startMeter(stream) {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const an = ctx.createAnalyser(); an.fftSize = 1024;
     ctx.createMediaStreamSource(stream).connect(an);
-    const buf = new Float32Array(an.fftSize), box = $('#lvl'), cv = box.querySelector('canvas');
-    // Onde dorée qui défile : une barre ajoutée toutes les 70 ms, dessin seulement à ce moment-là
-    const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.max(120, box.clientWidth || 300), H = 34;
-    cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
-    const N = Math.floor(W / 5), bars = new Array(N).fill(0);
-    const grad = g.createLinearGradient(0, 0, W, 0); grad.addColorStop(0, 'rgba(210,173,110,.35)'); grad.addColorStop(.7, '#d2ad6e'); grad.addColorStop(1, '#f0d49a');
-    let hot = 0, peakHold = 0, last = 0, wasHot = false;
+    const buf = new Float32Array(an.fftSize), draw = meterDraw(); let peakHold = 0, last = 0, sat = false;
     const loop = t => {
       if (!meter) return;
       an.getFloatTimeDomainData(buf);
       let pk = 0; for (let i = 0; i < buf.length; i += 2) { const v = Math.abs(buf[i]); if (v > pk) pk = v; }
       peakHold = Math.max(pk, peakHold * 0.92);
-      if (pk > 0.97) hot = Date.now();
-      const isHot = Date.now() - hot < 1200;
-      if (isHot !== wasHot) { box.classList.toggle('hot', isHot); wasHot = isHot; }
-      if (!t || t - last > 70) {
-        last = t || 0;
-        const db = 20 * Math.log10(peakHold || 1e-6);
-        bars.shift(); bars.push(rec && rec.mr.state === 'paused' ? 0 : Math.max(0, Math.min(1, (db + 54) / 54)));
-        g.clearRect(0, 0, W, H); g.fillStyle = isHot ? '#ff453a' : grad;
-        for (let i = 0; i < N; i++) { const h = Math.max(2, bars[i] * (H - 2)); g.fillRect(i * 5 + 1, (H - h) / 2, 3, h); }
-      }
+      if (pk > 0.97) sat = true;
+      if (!t || t - last > 70) { last = t || 0; draw(rec && rec.mr.state === 'paused' ? 0 : Math.max(0, Math.min(1, (20 * Math.log10(peakHold || 1e-6) + 54) / 54)), sat); sat = false; }
       meter.raf = requestAnimationFrame(loop);
     };
     meter = { ctx, raf: 0 }; loop();
   } catch (e) { meter = null; }
 }
 const acClose = c => { try { if (c && c.state !== 'closed') c.close().catch(() => {}); } catch (e) {} }; // moteur son libéré (sans erreur s'il l'est déjà)
-function stopMeter() { if (!meter) return; cancelAnimationFrame(meter.raf); acClose(meter.ctx); meter = null; $('#lvl').classList.remove('hot'); }
+function stopMeter() { if (!meter) return; cancelAnimationFrame(meter.raf); acClose(meter.ctx); if (meter.stop) meter.stop.abort(); meter = null; $('#lvl').classList.remove('hot'); }
 function recBackup(r, blob) {
   const id = '__rc-' + r.key + '-' + String(r.n++).padStart(6, '0');
   r.saved.push(id);
@@ -1645,7 +1649,7 @@ function resumeRec() { const o = recResume; recResume = null; if (o && !rec) sta
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (recResume) { resumeRec(); return; }
-  if (rec) { keepAwake(true); tick(); const tr = rec.stream.getAudioTracks && rec.stream.getAudioTracks()[0]; if (tr && tr.readyState === 'ended') recInterrupted(); else toast('Enregistrement toujours en cours'); }
+  if (rec && !rec.tel) { keepAwake(true); tick(); const tr = rec.stream.getAudioTracks && rec.stream.getAudioTracks()[0]; if (tr && tr.readyState === 'ended') recInterrupted(); else toast('Enregistrement toujours en cours'); }
 });
 // Au lancement : un enregistrement interrompu (app fermée par le téléphone) est récupéré
 async function recoverRec() {
@@ -1663,6 +1667,7 @@ async function recoverRec() {
   toast('Un enregistrement interrompu a été récupéré : il est dans « Enregistrements sauvages » (🎙 en haut).');
 }
 function stopRec() {
+  if (rec && rec.tel) return apStop();
   return new Promise(res => {
     const r = rec; if (!r) return res();
     const dur = elapsed() / 1000;
@@ -2783,7 +2788,7 @@ async function drawUsage(box) {
 // Le choix change l'icône proposée à l'installation (écran d'accueil). Une app déjà installée
 // garde son icône : iPhone et Android ne laissent pas un site la changer ensuite.
 const appIcon = () => pref('appIcon', 'noir') === 'blanc' ? 'blanc' : 'noir';
-const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || /[?&]app=android\b/.test(location.search);
 function applyIcon() {
   const n = appIcon();
   const set = (id, href) => { const l = document.getElementById(id); if (l && l.getAttribute('href') !== href) l.setAttribute('href', href); };
@@ -2857,6 +2862,7 @@ const SICO = (o => { for (const k in o) o[k] = '<svg viewBox="0 0 24 24">' + o[k
   role: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c0-3.9 3.6-6.5 8-6.5s8 2.6 8 6.5"/>',
   tuner: '<path d="M8 3v7a4 4 0 0 0 8 0V3M12 14v7"/>',
   logic: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M9 5v8M15 5v8M9 13v6M15 13v6"/>',
+  app: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
   vids: '<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/>',
   account: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   data: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
@@ -2882,7 +2888,7 @@ function cloudSheet() {
     + '<small>Enregistrements</small><div class="seg"><button data-rq="music">Musique</button><button data-rq="voice">Voix</button></div><small class="rqh">Musique : son naturel, idéal en répétition. Voix : réduit le bruit, pour la parole. Sur iPhone/iPad, choisis aussi « Standard » ou « Spectre large » dans Centre de contrôle › Mode micro (pendant un enregistrement).</small>'
     + '<small>Raccourci pour enregistrer</small><div class="seg rsc"><button data-sc="">Aucun</button><button data-sc="fab">Bouton micro</button><button data-sc="two">2 doigts</button><button data-sc="shake">Secouer</button></div><small class="rqh schelp"></small>'
     + '<label class="micsel hidden"><small>Micro</small><select class="fld mic"></select></label></details>'
-    + grp('Outils', nv('tuner', 'Accordeur', 'Guitare, basse, ukulélé, chromatique') + nv('vids', 'Mes vidéos', 'Celles gardées sur cet appareil') + nv('logic', 'Logic Pro (iPad)', 'Le lancer avec « Tout filmer »'))
+    + grp('Outils', nv('tuner', 'Accordeur', 'Guitare, basse, ukulélé, chromatique') + nv('vids', 'Mes vidéos', 'Celles gardées sur cet appareil') + nv('logic', 'Logic Pro (iPad)', 'Le lancer avec « Tout filmer »') + (isAndroid() ? nv('app', 'App Android', ap ? 'Reliée · écran éteint, galerie, widgets' : 'Écran éteint, deux appuis, galerie, widgets') : ''))
     + grp('Compte et données', (user ? nv('account', 'Mon compte', 'Mot de passe, e-mail, suppression') : '') + nv('data', 'Données et sauvegarde', 'Exporter, importer, place sur l\'appareil') + (user ? row('trash', 'Corbeille', 'Supprimés depuis moins de 20 jours', 'class="trashbtn"') + row('admin', 'Administration de l\'app', 'Comptes, équipes, espace, erreurs', 'class="adminbtn hidden"') + row('out', 'Se déconnecter', 'Tes données perso restent sur cet appareil', 'class="out"') : ''))
     + (user ? '<div class="usage"><small>Espace utilisé (offre gratuite)</small><div class="ubox"><em>Calcul…</em></div></div>' : '')
     + grp('Aide', nv('help', 'Aide et à propos', 'Premiers pas, astuces, confidentialité') + nv('feedback', 'Signaler ou proposer', 'Un problème, une idée'))
@@ -2901,7 +2907,7 @@ function cloudSheet() {
       : 'Choisis l\'icône avant d\'installer l\'app sur l\'écran d\'accueil.';
   };
   markIco();
-  const markN = () => { s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation)); s.querySelectorAll('[data-rq]').forEach(x => x.classList.toggle('on', x.dataset.rq === pref('recMode', 'music'))); s.querySelectorAll('[data-sc]').forEach(x => x.classList.toggle('on', x.dataset.sc === pref('recShortcut', ''))); const h = s.querySelector('.schelp'); if (h) h.textContent = SC_HELP[pref('recShortcut', '')]; };
+  const markN = () => { s.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x.dataset.n === notation)); s.querySelectorAll('[data-rq]').forEach(x => x.classList.toggle('on', x.dataset.rq === pref('recMode', 'music'))); s.querySelectorAll('[data-sc]').forEach(x => x.classList.toggle('on', x.dataset.sc === pref('recShortcut', ''))); const h = s.querySelector('.schelp'); if (h) h.textContent = SC_HELP[pref('recShortcut', '')] + (isAndroid() ? ' Avec l\'app Android, deux appuis sur le bouton d\'alimentation marchent aussi, même téléphone en veille.' : ''); };
   markN();
   // Choix du micro (micro externe USB / Lightning, carte son…) quand il y en a plusieurs
   (async () => {
@@ -2920,7 +2926,7 @@ function cloudSheet() {
     if (e.target === s || (b && b.classList.contains('cancel'))) { s.remove(); return; }
     if (!b) return;
     if (b.dataset.sc != null) { await setRecShortcut(b.dataset.sc); markN(); return; }
-    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, role: roleSheet, feedback: feedbackSheet, tuner: tunerSheet, notif: notifSheet, stage: stageLayoutSheet, vids: myVidsSheet, logic: logicSheet })[b.dataset.nav](); return; }
+    if (b.dataset.nav) { s.remove(); ({ display: displaySheet, data: dataSheet, account: accountSheet, help: helpSheet, role: roleSheet, feedback: feedbackSheet, tuner: tunerSheet, notif: notifSheet, stage: stageLayoutSheet, vids: myVidsSheet, logic: logicSheet, app: apSheet })[b.dataset.nav](); return; }
     if (b.classList.contains('forgot')) { forgotPassword(s.querySelector('.em').value.trim()); return; }
     if (b.classList.contains('adminbtn') || b.classList.contains('trashbtn') || (!b.dataset.ico && !b.dataset.n && !b.dataset.rq && s.querySelector('.em') && !b.classList.contains('in') && !b.classList.contains('up')) || b.dataset.ico == null && !b.dataset.n && !b.dataset.rq && !b.classList.contains('now') && !b.classList.contains('out') && !s.querySelector('.em')) return;
     if (b.dataset.ico) { setPref('appIcon', b.dataset.ico); applyIcon(); markIco(); haptic(); return; }
@@ -3627,7 +3633,7 @@ async function go(v, params) {
   nav.push({ v, ...params }); render(true);
 }
 async function goBack() {
-  if (rec) await stopRec();
+  if (rec && !rec.free) await stopRec();
   await flush();
   const t = nav.pop();
   if (t && t.v === 'stage') closeStage();
@@ -3785,6 +3791,7 @@ try { if (!history.state || !history.state.app) history.replaceState({ app: 'roo
 for (const ev of ['pointerup', 'keydown', 'touchend', 'click']) addEventListener(ev, () => { if (guardDepth() < 2 && (!navigator.userActivation || navigator.userActivation.isActive)) guardFill(); }, { capture: true, passive: true });
 addEventListener('popstate', async () => {
   if (popIgnore) { popIgnore = false; return; }
+  if (/[#&](k|ouvrir)=/.test(location.hash)) return; // adresse demandée par une notification ou par l'app Android : ce n'est pas un « retour »
   const depth = guardDepth();
   const shs = document.querySelectorAll('.sheet:not(.ytminimode):not(.floatmini)');
   let done = true;
@@ -4927,7 +4934,7 @@ function recOp(c, op, title) {
   refreshUI(true);
 }
 function newRec(parentId, team, title, part, voice) {
-  return (id, d, t) => {
+  const done = (id, d, t) => {
     const r = { id, parentId, title: t, d, owner: user ? user.id : null, at: now(), dev: myDev };
     if (mixOn() && pref('audDevOnly', '0') === '1') r.keep = 'dev';
     if (part) r.part = part; // partie de la structure (I, C1, R…) ; absente = chant complet
@@ -4939,6 +4946,8 @@ function newRec(parentId, team, title, part, voice) {
     undoRecord('create', 'rec', o); // annulable (avec confirmation : le son serait effacé)
     refreshUI(true);
   };
+  done.to = { p: parentId, team: team || null, part: part || '', voice: voice || '' }; // même chose, en données (retrouvé si la page se ferme pendant l'enregistrement)
+  return done;
 }
 // ---------- Enregistrements par partie ----------
 // Parties proposées : les sections de la structure (I, C1, R, C2, P…), sans doublon, dans l'ordre.
@@ -6001,7 +6010,7 @@ async function vidSheet(id) {
   }
   if (!vidUrls[id]) vidUrls[id] = URL.createObjectURL(v.blob);
   const sh = sheet(`<p>🎬 Prise ${prOf(r)}${r.cam ? ' · ' + esc(prCam(r)) : ''} · ${esc(r.title || 'Vidéo')}</p><video class="vplay" src="${vidUrls[id]}" controls playsinline preload="metadata"></video><div class="mkbox"></div><small class="calsum">${esc(prCam(r))} · ${fmt(r.d)} · ${mo(v.blob.size)} · gardée sur cet appareil seulement${r.fl ? '<br>Fluidité : ' + esc(r.fl) : ''}</small>
-    <button class="ok vshare">📤 Envoyer · WhatsApp, Messages, AirDrop…</button><button class="alt vsave">Enregistrer dans Photos / Fichiers</button>${/webm/.test(v.blob.type) ? '<small class="calsum">Format WebM : WhatsApp peut le refuser. Pour une vidéo compatible partout, filme avec « Caméra du téléphone ».</small>' : ''}${user && myTeamsL().length ? '<button class="alt vsend">Envoyer à des membres de l\'équipe…</button>' : ''}<small class="calsum vtrk"></small><button class="alt vren">Renommer</button>${mine ? '<button class="alt vpos">' + (r.cam ? 'Changer la position de la caméra' : 'Indiquer la position de la caméra') + '</button><button class="alt vprno">Changer le numéro de prise</button>' : ''}${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
+    <button class="ok vshare">📤 Envoyer · WhatsApp, Messages, AirDrop…</button><button class="alt vsave">${ap ? apInGal(id) ? '✓ Dans la galerie' : 'Copier dans la galerie' : 'Enregistrer dans Photos / Fichiers'}</button>${/webm/.test(v.blob.type) ? '<small class="calsum">Format WebM : WhatsApp peut le refuser. Pour une vidéo compatible partout, filme avec « Caméra du téléphone ».</small>' : ''}${user && myTeamsL().length ? '<button class="alt vsend">Envoyer à des membres de l\'équipe…</button>' : ''}<small class="calsum vtrk"></small><button class="alt vren">Renommer</button>${mine ? '<button class="alt vpos">' + (r.cam ? 'Changer la position de la caméra' : 'Indiquer la position de la caméra') + '</button><button class="alt vprno">Changer le numéro de prise</button>' : ''}${can ? '<button class="alt vdel">Supprimer</button>' : ''}<button class="cancel">Fermer</button>`);
   sh.classList.add('vidsh');
   const vid = sh.querySelector('video');
   mkView(sh, r, vid);
@@ -6025,7 +6034,7 @@ async function vidSheet(id) {
   vid.addEventListener('loadedmetadata', () => { const b = sh.querySelector('.vfail'); if (b) b.remove(); });
   new MutationObserver((_, ob) => { if (!sh.isConnected) { vid.pause(); ob.disconnect(); } }).observe(document.body, { childList: true });
   sh.querySelector('.vshare').onclick = () => vidShareFiles([vidFile(vidFName(r), v.blob)]);
-  sh.querySelector('.vsave').onclick = () => { const f = vidFile(vidFName(r), v.blob), u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast(/iPhone|iPad|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document ? 'Pour la mettre dans Photos : « Envoyer » › « Enregistrer la vidéo ».' : 'Vidéo enregistrée dans Téléchargements'); };
+  sh.querySelector('.vsave').onclick = async e => { if (ap) { const b = e.currentTarget; b.disabled = true; if (await apGalNow([id])) b.textContent = '✓ Dans la galerie'; b.disabled = false; return; } const f = vidFile(vidFName(r), v.blob), u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast(/iPhone|iPad|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document ? 'Pour la mettre dans Photos : « Envoyer » › « Enregistrer la vidéo ».' : 'Vidéo enregistrée dans Téléchargements'); };
   const vs = sh.querySelector('.vsend'); if (vs) vs.onclick = () => { sh.remove(); vtSheet(id); };
   if (r.from) sh.querySelector('.vtrk').textContent = 'Reçue de ' + (r.fromName || memberName(r.team, r.from)) + ' le ' + dShort(new Date(r.at).toISOString().slice(0, 10));
   else vtTrack(id, sh.querySelector('.vtrk')).catch(() => {});
@@ -6054,6 +6063,7 @@ async function saveVideo(blob, parentId, team, title, d0, how, x) {
   await put('video', { id: o.id, blob, thumb: t.thumb || '', at: Date.now(), how: how || '', ok: t.thumb || t.d ? 1 : 0 });
   if (!t.thumb && !t.d) setTimeout(() => toast('⚠️ Vidéo gardée, mais cet appareil n\'arrive pas à la relire. Ouvre-la pour voir le détail.'), 1800);
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+  if (x.end === undefined && apGalOn()) apGalAdd([o.id]); // filmée maintenant : aussi dans la galerie du téléphone (app Android)
   refreshUI(true); haptic(); actionToast('🎬 Prise ' + o.prise + ' gardée (' + mo(blob.size) + ')', '📤 Envoyer', () => vidShareFiles([vidFile(vidFName(o), blob)]));
   return o;
 }
@@ -6529,18 +6539,19 @@ function camHost(c) {
     end() { gone = true; unhold(); camUseSave(true); clearInterval(stT); clearInterval(rbT); clearInterval(inT); offs.forEach(f => f()); for (const k of [...pcs.keys()]) pcEnd(k); camSay('bye', {}); setTimeout(camLeave, 300); } };
 }
 // ---------- Logic Pro (iPad) ----------
-// Une page web n'a pas le droit de faire du MIDI par le Wi-Fi : la mini-app Android « Sets & Notes MIDI »
-// (dossier android/) le fait. On lui parle à l'intérieur du téléphone (127.0.0.1). Depuis un autre appareil du
-// même compte, l'ordre passe par ce téléphone, app ouverte (« relais », canal privé des caméras).
-const LG_URL = 'http://127.0.0.1:47816', LG_APK = 'https://github.com/Billy-Leusky/Notes/releases/download/midi-android/SetsNotesMIDI.apk';
+// Une page web n'a pas le droit de faire du MIDI par le Wi-Fi : l'app Android « Sets & Notes » (dossier app-android/)
+// le fait, comme avant elle la mini-app « Sets & Notes MIDI » (dossier android/). On lui parle à l'intérieur du
+// téléphone (127.0.0.1). Depuis un autre appareil du même compte, l'ordre passe par ce téléphone, app ouverte
+// (« relais », canal privé des caméras).
+const LG_URL = 'http://127.0.0.1:47816';
 const isAndroid = () => /Android/i.test(navigator.userAgent);
 const lgMine = () => pref('lgLocal', '') === '1', lgOn = () => pref('lgOn', '') === '1',
   lgCam = () => pref('lgCam', '') === '1'; // vidéo normale
 let lgRec = false, lgBusy = Promise.resolve(), lgJoined = null;
 // Demande à la mini-app de ce téléphone. ms long la première fois : Chrome peut demander l'autorisation.
-async function lgAsk(path, post, ms = 2500) {
+async function lgAsk(path, post, ms = 2500, body) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
-  try { return await (await fetch(LG_URL + path, { method: post ? 'POST' : 'GET', cache: 'no-store', signal: c.signal })).json(); }
+  try { return await (await fetch(LG_URL + path, { method: post ? 'POST' : 'GET', cache: 'no-store', signal: c.signal, ...(body ? { body } : {}) })).json(); }
   catch (e) { return null; } finally { clearTimeout(t); }
 }
 // Chrome a-t-il reçu un « Bloquer » ? (le nom de l'autorisation a changé selon les versions)
@@ -6559,7 +6570,7 @@ function lgFar(q, more, ms = 3000) {
 }
 const lgState = ms => lgMine() ? lgAsk('/etat', false, ms) : lgFar('etat');
 const lgSend = m => { const id = uid(); return lgMine() ? lgAsk('/envoi?m=' + m + '&id=' + id, true) : lgFar('envoi', { m }); };
-const lgWhy = r => !r ? (lgMine() ? 'ouvre la mini-app « Sets & Notes MIDI ».' : 'le téléphone Android ne répond pas (app ouverte, écran allumé ?).') : 'l\'iPad n\'est pas relié (coche « Sets & Notes » dans RTP-MIDI).';
+const lgWhy = r => !r ? (lgMine() ? apKey() ? 'l\'app Android ne répond pas : rouvre-la.' : 'ouvre la mini-app « Sets & Notes MIDI ».' : 'le téléphone Android ne répond pas (app ouverte, écran allumé ?).') : 'l\'iPad n\'est pas relié (coche « Sets & Notes » dans RTP-MIDI).';
 // Départ et arrêt, l'un après l'autre. Si Logic tourne peut-être encore, on l'arrête d'abord : « Enregistrer »
 // appuyé deux fois l'arrêterait au lieu de le lancer.
 function lgPress(go, note, on = lgOn()) {
@@ -6596,8 +6607,8 @@ function logicSheet() {
     + '<small>Tester (et associer dans Logic)</small><div class="mrow lgtest"><button type="button" data-lg="rec">● Départ</button><button type="button" data-lg="stop">■ Arrêt</button><button type="button" data-lg="play">▶ Lecture</button></div>'
     + '<small>Pour arrêter, envoyer</small><div class="seg lgseg"><button data-ls="stop">Arrêt</button><button data-ls="play">Lecture</button><button data-ls="rec">Départ</button></div>'
     + `<details class="hdet"${pref('lgLocal', '') || lgOn() ? '' : ' open'}><summary>Installer et relier (une seule fois)</summary><ol class="mhelp">
-      <li>${and ? `<a href="${LG_APK}">Télécharge la mini-app</a>, ouvre le fichier et accepte l'installation (Android prévient parce qu'elle ne vient pas du Play Store).` : 'Sur un téléphone Android connecté au même compte, ouvre cette même page pour installer la mini-app « Sets & Notes MIDI ».'}</li>
-      <li>Téléphone et iPad sur le même Wi-Fi, <b>sans VPN</b>. Ouvre la mini-app et ferme TouchDAW.</li>
+      <li>${and ? AP_IN ? 'L\'app Android est déjà là : rien à installer.' : 'Installe l\'app Android <b>« Sets & Notes »</b> : <button type="button" class="lgapp">Réglages › App Android</button>. Si tu as déjà la mini-app « Sets & Notes MIDI », elle marche aussi.' : 'Sur un téléphone Android connecté au même compte, installe l\'app « Sets & Notes » : Réglages › App Android.'}</li>
+      <li>Téléphone et iPad sur le même Wi-Fi, <b>sans VPN</b>. Ouvre l'app sur le téléphone et ferme TouchDAW.</li>
       <li>Sur l'iPad, dans RTP-MIDI, coche <b>« Sets & Notes »</b>.</li>
       <li>${and ? 'Reviens ici et touche <b>« Relier ce téléphone »</b>. Si le navigateur demande l\'accès au réseau local ou aux applis de l\'appareil, accepte.' : 'Sur le téléphone Android, touche <b>« Relier ce téléphone »</b>.'}</li>
       <li>Dans Logic : ⋯ › Learn MIDI. Dans cette fenêtre, ⋯ : désactive « Ignore MIDI Notes While Learning ». Puis Start Learning, touche Enregistrer dans Logic, et <b>« Départ »</b> ici. Refais-le avec Stop et <b>« Arrêt »</b>.</li>
@@ -6609,9 +6620,9 @@ function logicSheet() {
   const draw = r => {
     const link = !!(r && r.ipad && r.ipad.length), via = r && r.tel ? 'Par ' + esc(r.tel) + '. ' : '';
     if (link) say(true, '✓ iPad relié : ' + esc(r.ipad.join(', ')), via + 'Prêt.');
-    else if (r && r.ipad) say(false, 'Mini-app trouvée, iPad non relié', via + (r.vpn ? '<b>Un VPN est actif sur le téléphone : coupe-le.</b>' : 'Sur l\'iPad, coche « Sets & Notes » dans RTP-MIDI.'));
-    else if (lgMine()) say(false, 'Mini-app fermée', '<a href="intent://ouvrir#Intent;scheme=setsmidi;package=app.setsnotes.midi;end">Ouvrir la mini-app</a>, puis reviens ici.');
-    else say(false, 'Pas encore relié', and ? 'Installe la mini-app, puis touche « Relier ce téléphone ».' : 'Aucun téléphone Android ne répond pour l\'instant.');
+    else if (r && r.ipad) say(false, (r.app ? 'App Android ouverte' : 'Mini-app trouvée') + ', iPad non relié', via + (r.vpn ? '<b>Un VPN est actif sur le téléphone : coupe-le.</b>' : 'Sur l\'iPad, coche « Sets & Notes » dans RTP-MIDI.'));
+    else if (lgMine()) say(false, apKey() ? 'L\'app Android ne répond pas' : 'Mini-app fermée', apKey() ? AP_IN ? `<a href="${apLink('reveil')}">La réveiller</a>` : 'Ouvre l\'app « Sets & Notes » sur ce téléphone.' : '<a href="intent://ouvrir#Intent;scheme=setsmidi;package=app.setsnotes.midi;end">Ouvrir la mini-app</a>, puis reviens ici.');
+    else say(false, 'Pas encore relié', and ? AP_IN ? 'Touche « Relier ce téléphone ».' : 'Installe l\'app Android, puis touche « Relier ce téléphone ».' : 'Aucun téléphone Android ne répond pour l\'instant.');
     const pb = sh.querySelector('.lgpair'); if (pb) pb.classList.toggle('hidden', lgMine() && !!r);
     sh.querySelectorAll('[data-lg]').forEach(b => { b.disabled = !link; });
   };
@@ -6619,24 +6630,322 @@ function logicSheet() {
   const seg = () => sh.querySelectorAll('[data-ls]').forEach(b => b.classList.toggle('on', b.dataset.ls === pref('lgStop', 'stop')));
   sh.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('lgapp')) { sh.remove(); apSheet(); return; }
     if (b.dataset.ls) { setPref('lgStop', b.dataset.ls); seg(); haptic(); return; }
     if (b.dataset.lg) { haptic(); const r = await lgSend(b.dataset.lg); toast(r && r.ok ? 'Signal envoyé : regarde si Logic réagit.' : '⚠️ Pas envoyé : ' + lgWhy(r)); look(); return; }
     if (b.classList.contains('lgpair')) {
       b.disabled = true; const r = await lgAsk('/etat', false, 45000); b.disabled = false;
       if (!r || !r.ok) {
         const no = await lgDenied();
-        toast(no ? 'Le navigateur bloque l\'accès à la mini-app.' : 'Mini-app introuvable : ouvre « Sets & Notes MIDI » sur ce téléphone, puis réessaie.');
+        toast(no ? 'Le navigateur bloque l\'accès aux applis de l\'appareil.' : 'App introuvable : ouvre l\'app Android « Sets & Notes » sur ce téléphone, puis réessaie.');
         if (no) say(false, 'Accès bloqué par le navigateur', 'Dans Chrome, ouvre ce site, touche l\'icône à gauche de l\'adresse › Autorisations, autorise les applis de l\'appareil (ou le réseau local), puis réessaie.');
         return;
       }
       if (!lgMine()) { setPref('lgLocal', '1'); setPref('lgOn', '1'); sh.querySelector('.lgon').checked = true; lgRelay(); }
-      haptic(); toast('Téléphone relié à la mini-app'); draw(r);
+      haptic(); toast('Téléphone relié'); draw(r);
     }
   });
   sh.querySelector('.lgon').onchange = e => { setPref('lgOn', e.target.checked ? '1' : ''); haptic(); };
   sh.querySelector('.lgcam').onchange = e => { setPref('lgCam', e.target.checked ? '1' : ''); haptic(); };
   seg(); if (and && !lgMine()) draw(null); else look();
   const t = setInterval(() => { if (!sh.isConnected) { clearInterval(t); return; } if (!document.hidden && !(and && !lgMine())) look(); }, 4000);
+}
+// =====================================================================
+// =====================  App Android « Sets & Notes »  ================
+// =====================================================================
+// Dossier app-android/. Elle ouvre cette page en plein écran avec un code secret (#k=…) et fait ce qu'une page ne peut
+// pas faire : enregistrer écran éteint, copier les vidéos dans la galerie, recevoir ce qu'on partage depuis d'autres
+// apps, widgets, Logic. On lui parle à l'intérieur du téléphone (127.0.0.1). Sans elle, rien ne change.
+const AP_IN = /[?&]app=android\b/.test(location.search), // page ouverte par l'app
+  apLink = w => 'intent://' + w + '#Intent;scheme=setsnotes;package=app.setsnotes;end';
+let ap = null, apRun = 0, apOff = ''; // ap : dernière réponse de l'app (null : pas d'app, ou fermée) ; apOff : enregistrement qu'on est en train d'arrêter
+const apKey = () => pref('apKey', ''), apK = p => p + (p.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(apKey());
+const apAsk = (p, post, ms, body) => lgAsk(apK(p), post, ms, body);
+const apJson = (k, d) => { try { return JSON.parse(pref(k, '')) || d; } catch (e) { return d; } };
+// Ouverture par l'app : #k=CODE[&ouvrir=QUOI] → QUOI (ou '') ; null si l'adresse ne vient pas d'elle
+function apHash() {
+  const m = /(?:^#|&)k=([\w-]{20,64})(?=&|$)/.exec(location.hash); if (!m) return null;
+  const o = /[#&]ouvrir=([^&]+)/.exec(location.hash); setPref('apKey', m[1]);
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
+  try { return o ? decodeURIComponent(o[1]) : ''; } catch (e) { return ''; }
+}
+let apOuv = apHash() || '';
+addEventListener('hashchange', () => {
+  const o = apHash(); if (o === null) return;
+  // Page déjà ouverte : cette arrivée a ajouté une étape à l'historique. On l'enlève, sinon il faudrait un « retour » de plus pour quitter.
+  if (!history.state) { popIgnore = true; history.back(); setTimeout(() => { popIgnore = false; try { if (!history.state) history.replaceState({ app: 'root' }, ''); } catch (e) {} }, 500); }
+  apLoop(); if (o) openFromNotif(o);
+});
+// Chrome demande une seule fois l'accès aux applis de l'appareil : on explique avant qu'il pose la question
+async function apPerm() { for (const name of ['loopback-network', 'local-network-access']) try { return (await navigator.permissions.query({ name })).state; } catch (e) {} return ''; }
+function apAllow() {
+  if (!AP_IN || document.querySelector('.sheet')) { if (AP_IN) setTimeout(() => { if (!ap) apLoop(); }, 3000); return; }
+  const sh = sheet('<p>Relier l\'app à ton téléphone</p><small class="calsum">Chrome va demander si Sets & Notes peut accéder aux applis de cet appareil. Touche <b>Autoriser</b> : c\'est ce qui permet l\'enregistrement écran éteint, la galerie et les widgets.</small><button type="button" class="ok">Continuer</button><button type="button" class="cancel">Plus tard</button>');
+  sh.querySelector('.ok').onclick = async () => { sh.remove(); await apAsk('/etat', false, 60000); if (await lgDenied()) toast('Accès refusé : tu pourras le changer dans Réglages › App Android.'); else apLoop(); };
+}
+// Liaison : l'app répond dès que quelque chose change (au plus tard après 25 s), tant que la page est à l'écran
+async function apLoop() {
+  const me = ++apRun; let miss = 0; if (!apKey() || document.hidden) return;
+  if (!ap && await apPerm() === 'prompt') { if (me === apRun) apAllow(); return; }
+  while (me === apRun && apKey() && !document.hidden) {
+    const r = await apAsk(ap ? '/attente?vu=' + ap.vu : '/etat', false, ap ? 32000 : 3000);
+    if (me !== apRun) return;
+    if (r && r.ok && r.rec) { miss = 0; apSync(r); continue; }
+    ap = null; if (rec && rec.tel) apBye(); // app fermée : ce qui est enregistré est dans le téléphone
+    if (!AP_IN && miss) return;
+    await new Promise(z => setTimeout(z, Math.min(15000, 1500 * 2 ** miss++)));
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { apRun++; apSets(); if (meter && meter.stop) meter.stop.abort(); } else apLoop(); });
+function apSync(r) {
+  ap = r; const n = r.rec;
+  if (n.on && n.id !== apOff) { if (rec && rec.tel && rec.id === n.id) apClock(n); else if (!rec && !recStarting) apShow(n); }
+  else if (!n.on && rec && rec.tel) apBye(); // arrêté depuis le téléphone (deux appuis, notification, widget)
+  if (r.boite) apBox();
+  if (r.ipad && r.ipad.length && !lgMine()) { setPref('lgLocal', '1'); lgRelay(); } // ce téléphone est celui qui parle à Logic
+  apGalRun(); apSets();
+}
+// Réveil de l'app, si le téléphone l'a arrêtée (il faut qu'un bouton vienne d'être touché)
+async function apWake() {
+  if (!AP_IN) return false;
+  try { location.href = apLink('reveil'); } catch (e) { return false; }
+  for (let i = 0; i < 12; i++) { await new Promise(z => setTimeout(z, 250)); const r = await apAsk('/etat', false, 800); if (r && r.rec && r.micro) { apSync(r); apLoop(); return true; } }
+  return false;
+}
+// ---------- Enregistreur du téléphone ----------
+// Même barre et mêmes boutons que l'enregistreur du navigateur, mais le son est capté par l'app : écran éteint ou autre app ouverte,
+// ça continue. Où le ranger est retenu sur l'appareil (si la page a été fermée entre-temps) et en mémoire (suite exacte).
+const apFn = new Map(), apTo = () => apJson('apTo', {}), apToSet = (id, to) => { const m = apTo(); if (to) m[id] = to; else delete m[id]; const k = Object.keys(m); setPref('apTo', JSON.stringify(k.length > 20 ? Object.fromEntries(k.slice(-20).map(x => [x, m[x]])) : m)); };
+function apShow(n, o) {
+  const send = go => { mr.state = go === 'pause' ? 'paused' : 'recording'; apAsk('/rec?do=' + go, true); }, mr = { state: 'recording', pause() { send('pause'); }, resume() { send('resume'); } };
+  rec = { tel: true, id: n.id, mr, stream: { getTracks: () => [], getAudioTracks: () => [] }, start: Date.now(), acc: 0, title: n.t, free: !apTo()[n.id], iv: setInterval(tick, 250), ...o };
+  apClock(n); $('#recbar').classList.remove('hidden'); recState(true, true); apMeter();
+}
+function apClock(n) { rec.acc = n.ms || 0; rec.start = Date.now(); rec.mute = !!n.tu; rec.mr.state = n.pause || n.tu ? 'paused' : 'recording'; if (n.t) rec.title = n.t; recPauseUI(); tick(); }
+function apBye() { const r = rec; rec = null; clearInterval(r.iv); stopMeter(); recState(false, true); $('#recbar').classList.add('hidden'); }
+const tunOn = () => { try { return !!T.stream; } catch (e) { return false; } };
+// false : pas d'app (ou micro refusé) → l'enregistreur du navigateur prend le relais
+async function apStart(opts) {
+  if (!apKey() || pref('apRec', '1') === '0' || tunOn()) return false; // accordeur ouvert : il tient déjà le micro
+  if (!ap && !(await apWake())) return false;
+  closeStrayMics();
+  const q = '/rec?do=start&t=' + encodeURIComponent(opts.title || '') + '&mode=' + (pref('recMode', 'music') === 'voice' ? 'voice' : 'music');
+  stopPlay();
+  let r = await apAsk(q, true, 7000);
+  if (r && r.why === 'ouvre' && await apWake()) r = await apAsk(q, true, 7000);
+  if (r && r.why === 'place') { toast('Téléphone presque plein : libère de la place, puis réessaie.'); return true; }
+  if (r && r.why === 'deja') { toast('Un enregistrement est déjà en cours.'); const s = await apAsk('/etat'); if (s && s.rec) apSync(s); return true; }
+  if (!r || !r.ok) return false;
+  apFn.set(r.id, opts.onDone); if (opts.to) apToSet(r.id, opts.to);
+  apShow({ id: r.id, t: r.t, ms: 0 }, { free: !!opts.free });
+  if (+pref('apTip', '0') < 3) { setPref('apTip', String(+pref('apTip', '0') + 1)); toast('Tu peux éteindre l\'écran ou changer d\'app : l\'enregistrement continue.'); }
+  return true;
+}
+async function apStop() {
+  const id = rec.id, slow = setTimeout(() => toast('Rangement de l\'enregistrement…'), 1500);
+  apOff = id; apBye();
+  const r = await apAsk('/rec?do=stop', true, 180000); clearTimeout(slow);
+  if (!r) toast('L\'app du téléphone ne répond plus. Ce qui est enregistré est gardé : il arrivera ici quand tu la rouvriras.');
+  else if (r.why === 'vide') toast('Rien n\'a été enregistré.');
+  await apBox(); apOff = '';
+}
+// Niveau du micro : une valeur toutes les 66 ms, 0 à 100 ; 127 = ça sature
+async function apMeter() {
+  const draw = meterDraw(), me = meter = { raf: 0, ctx: null, stop: null };
+  while (meter === me) {
+    me.stop = new AbortController();
+    if (!document.hidden) try {
+      const rd = (await fetch(LG_URL + apK('/niveau'), { cache: 'no-store', signal: me.stop.signal })).body.getReader();
+      for (;;) { const { done, value } = await rd.read(); if (done || meter !== me) break; for (const n of value) draw(n > 100 ? 1 : n / 100, n > 100); }
+    } catch (e) {}
+    await new Promise(z => setTimeout(z, 700));
+  }
+}
+// ---------- Ce qui attend dans l'app : enregistrements terminés, éléments partagés ----------
+let apQ = Promise.resolve(); const apSeen = new Set();
+const apBox = () => apQ = apQ.then(() => navigator.locks ? navigator.locks.request('apBoite', apBox0) : apBox0()).catch(e => console.warn('app Android', e));
+async function apBox0() {
+  const r = await apAsk('/boite', false, 6000); let n = 0, last = null, share = null;
+  for (const x of (r && r.l) || []) {
+    if (x.k === 'partage') { if (!apSeen.has(x.id)) share = x; continue; }
+    const w = await apTake(x).catch(e => { console.warn('enregistrement du téléphone', e); if (e && e.name === 'QuotaExceededError') toast('Plus de place pour ranger l\'enregistrement ici : il reste gardé dans le téléphone.'); return null; });
+    if (w === 'boite') { n++; last = x; }
+  }
+  if (n) {
+    toast(n > 1 ? n + ' enregistrements du téléphone rangés dans « Enregistrements sauvages »' : 'Rangé dans « Enregistrements sauvages » (icône en haut de l\'écran)');
+    wildBadge(); if (tab === 'notes' && !nav.length && $('#editor').classList.contains('hidden')) renderTab(); if (document.querySelector('.sheet .inbox')) drawInbox();
+  }
+  if (share) { apSeen.add(share.id); apShare(share); }
+}
+const apFile = async (id, n) => { const r = await fetch(LG_URL + apK('/boite/' + id + (n ? '/' + n : '')), { cache: 'no-store' }); return r.ok ? r.blob() : null; };
+const apGot = id => apAsk('/recu?id=' + id, true, 6000);
+// Un enregistrement : le son d'abord (relu), puis sa fiche, puis « bien reçu ». Rien ne se perd si on est coupé entre deux.
+async function apTake(x) {
+  const old = await get('recs', x.id).catch(() => null);
+  if (old && (!old.deleted || !x.encore) || recDocs.has(x.id)) { apFn.delete(x.id); apToSet(x.id); await apGot(x.id); return ''; } // déjà rangé (ou supprimé depuis)
+  const blob = await apFile(x.id); if (!blob || !blob.size || x.s && blob.size !== x.s) return null;
+  const id = old ? uid() : x.id, d = x.d || 0, t = x.t || 'Enregistrement'; await putAudio({ id, blob, d, norm: 1 });
+  const chk = await getAudio(id); if (!chk || !chk.blob || chk.blob.size !== blob.size) return null;
+  urls[id] = URL.createObjectURL(blob); if (blob.size < 4e7) memBlob(id, blob); else blobs[id] = blob; // très long : pas de copie en mémoire
+  const marks = (x.marks || []).filter(m => m && isFinite(m.t)).map(m => ({ t: m.t, l: m.l || 'Repère' }));
+  const fn = apFn.get(x.id), to = apTo()[x.id]; let where = '';
+  if (fn) await fn(id, d, t); else if (!(to && await apPlace(to, id, d, t, marks))) { newRec(INBOX(), null, '', '')(id, d, t); where = 'boite'; }
+  const r = recDocs.get(id);
+  if (r) sysEdit('rec', r, { at: x.at || r.at, ...(marks.length ? { marks } : {}), cap: { mode: x.mode || 'musique', tel: 1, ch: x.ch || 0, micro: x.micro || '', ...(x.mono ? { mono: x.mono } : {}) } });
+  else if (marks.length) setMarks(id, marks);
+  apFn.delete(x.id); apToSet(x.id); await flush(); await apGot(x.id); pushSoon(500); return where;
+}
+// Page rechargée pendant l'enregistrement : on retrouve le chant, le chant du set ou la note d'où il était parti
+async function apPlace(to, id, d, t, marks) {
+  if (to.p && (songs.has(to.p) || items.has(to.p))) { newRec(to.p, to.team || null, '', to.part, to.voice)(id, d, t); return true; }
+  const n = to.note && await noteObj(to.note); if (!n || n.deleted) return false;
+  if (cur && cur.id === n.id && !$('#editor').classList.contains('hidden')) { insertRec(chip(id, d, t), null); await save(); return true; }
+  edit('note', n, { html: (n.html || '') + `<div class="rec" contenteditable="false" data-id="${id}" data-d="${d.toFixed(1)}" data-title="${esc(t)}"${marks && marks.length ? ` data-marks="${esc(JSON.stringify(marks))}"` : ''}></div><div><br></div>`, recs: (n.recs || 0) + 1, edited: Date.now() }); return true;
+}
+// ---------- Galerie du téléphone ----------
+// Chaque vidéo filmée ou reçue est copiée dans l'album « Sets & Notes ». Si l'app est fermée, la copie se fait à la prochaine ouverture.
+const apGalOn = () => !!apKey() && pref('apGal', '1') === '1';
+function apGalAdd(ids) { const q = apJson('apGalQ', []); for (const id of ids) if (!q.includes(id)) q.push(id); setPref('apGalQ', JSON.stringify(q.slice(-200))); return apGalRun(); }
+let apGalP = null;
+function apGalRun() { if (!ap || !apJson('apGalQ', []).length) return apGalP || Promise.resolve(0); return apGalP = apGalP || apGal0().catch(e => { console.warn('galerie', e); return 0; }).finally(() => { apGalP = null; }); }
+async function apGal0() {
+  let n = 0;
+  for (let id; ap && (id = apJson('apGalQ', [])[0]);) {
+    while (vrec) await vtWait(1000); // on filme : la copie attend, pour ne pas gêner la caméra
+    const v = await get('video', id).catch(() => null), r = recDocs.get(id); let a = { ok: true, no: 1 };
+    if (v && v.blob) { // text/plain : envoi direct à l'app, sans question préalable du navigateur
+      const f = vidFile(r ? vidFName(r) : 'Vidéo', v.blob), t0 = (r && (prStart(r) || r.at)) || v.at || 0;
+      a = await apAsk('/galerie?id=' + id + '&nom=' + encodeURIComponent(f.name) + '&t0=' + Math.round(t0) + '&type=' + encodeURIComponent(f.type), true, 900000, new Blob([v.blob], { type: 'text/plain' }));
+      if (!a) break; // app fermée : on reprendra
+      if (a.why === 'place') { toast('Téléphone presque plein : la vidéo n\'a pas été copiée dans la galerie.'); setPref('apGalQ', '[]'); break; }
+    }
+    setPref('apGalQ', JSON.stringify(apJson('apGalQ', []).filter(x => x !== id)));
+    if (a.ok && !a.no) { n++; const ok = apJson('apGalOk', []); if (!ok.includes(id)) setPref('apGalOk', JSON.stringify([...ok, id].slice(-500))); }
+  }
+  return n;
+}
+const apInGal = id => apJson('apGalOk', []).includes(id);
+async function apGalNow(ids) { // demandé avec un bouton
+  if (!ap) { toast('L\'app Android ne répond pas : rouvre-la, puis réessaie.'); return false; }
+  toast('Copie dans la galerie…'); const n = await apGalAdd(ids), all = ids.filter(apInGal).length;
+  if (all) { haptic(); toast((all > 1 ? all + ' vidéos sont' : 'La vidéo est') + ' dans la galerie, album « Sets & Notes ».'); } else if (!n) toast('La copie n\'a pas marché : réessaie.');
+  return !!all;
+}
+// ---------- Widget « Prochain set » ----------
+const apNext = () => { const today = todayISO(), k = s => s.date + (s.time || '99'); return [...sets.values()].filter(s => !s.template && !s.deleted && s.date && s.date >= today && (!s.team || teamOf(s.team))).sort((a, b) => k(a).localeCompare(k(b))); };
+let apSent = '', apGen = -1;
+function apSets() {
+  if (!ap || apGen === dataGen + notation || (!sets.size && user && !pulledAt)) return; apGen = dataGen + notation; // rien ici et rien reçu : on attend la synchro
+  const j = JSON.stringify({ v: 1, sets: apNext().slice(0, 12).map(s => ({ id: s.id, d: s.date, h: s.time || '', n: clean(s.name || '') || 'Set sans nom', p: clean(s.place || ''), c: itemsOf(s.id).slice(0, 40).map(it => ({ t: itemTitle(it), k: itemKey(it) ? keyLabel(itemKey(it)) : '' })) })) });
+  if (j === apSent) return; apSent = j; apAsk('/sets', true, 5000, new Blob([j], { type: 'text/plain' })).then(r => { if (!r || !r.ok) apSent = ''; });
+}
+setInterval(() => { if (ap && !document.hidden) apSets(); }, 4000);
+// ---------- Endroit demandé par un widget, un raccourci ou une notification de l'app ----------
+async function apGo(o) {
+  if (o === 'partage') { apSeen.clear(); await apBox(); return; }
+  document.querySelectorAll('.sheet:not(.floatmini):not(.ytminimode)').forEach(x => x.remove());
+  if (o === 'accordeur') { tunerSheet(); return; }
+  if (o === 'sauvages') { inboxSheet(); apBox(); return; } // la liste se complète si quelque chose vient d'arriver du téléphone
+  if (!$('#editor').classList.contains('hidden')) await $('#back').onclick();
+  while (nav.length) await goBack();
+  if (o === 'note') { tab = 'notes'; setPref('tab', tab); renderTab(); newNote(); return; }
+  tab = 'sets'; setPref('tab', tab); const s = apNext()[0]; if (s) go('set', { id: s.id }); else { renderTab(); toast('Aucun set à venir.'); }
+}
+// ---------- Partagé depuis une autre app ----------
+const apKind = f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|wav|ogg|opus|flac|amr)$/i.test(f.n) ? 'son' : /^video\//.test(f.type) || /\.(mp4|mov|webm|mkv|3gp)$/i.test(f.n) ? 'video' : 'doc';
+const ytName = s => { const m = /[«“"]\s*(.+?)\s*[»”"]/.exec(s || ''); return clean(m ? m[1] : ''); }; // « Regarder "Titre" sur YouTube »
+const apTitle = n => clean(String(n || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/_/g, ' ')) || 'Sans titre';
+const sndDur = blob => new Promise(ok => { const u = URL.createObjectURL(blob), a = new Audio(), end = d => { URL.revokeObjectURL(u); ok(d); }; a.preload = 'metadata'; a.onloadedmetadata = () => end(isFinite(a.duration) ? a.duration : 0); a.onerror = () => end(0); setTimeout(() => end(0), 6000); a.src = u; });
+async function apShare(x) {
+  const fs = (x.f || []).map((f, i) => ({ ...f, i, k: apKind(f) })), txt = String(x.txt || '').trim(), url = (txt.match(/https?:\/\/\S+/) || [])[0] || '', yt = ytId(url), of = k => fs.filter(f => f.k === k);
+  const file = async f => { const b = await apFile(x.id, f.i); if (!b || !b.size) throw new Error('« ' + f.n + ' » illisible'); return new File([b], f.n, { type: f.type }); };
+  const sound = async f => { const b = await file(f), id = uid(), blob = new Blob([b], { type: /^audio\//.test(f.type) ? f.type : 'audio/mpeg' }), d = await sndDur(blob); await putAudio({ id, blob, d }); urls[id] = URL.createObjectURL(blob); memBlob(id, blob); return { id, d, t: apTitle(f.n) }; };
+  if (fs.length && fs.every(f => f.k === 'son') && !txt) { // des sons : la liste « Enregistrements sauvages » permet déjà de les ranger partout
+    try { for (const f of fs) { const s = await sound(f); newRec(INBOX(), null, '', '')(s.id, s.d, s.t); } await flush(); await apGot(x.id); } catch (e) { toast('Ajout impossible : ' + errText(e)); return; }
+    document.querySelectorAll('.sheet:not(.floatmini)').forEach(s => s.remove()); inboxSheet(); haptic(); toast(fs.length > 1 ? fs.length + ' sons ajoutés' : 'Son ajouté'); return;
+  }
+  const what = fs.length ? fs.map(f => ({ son: '🎙', video: '🎬', doc: docIsImg({ t: f.type, n: f.n }) ? '🖼' : '📄' })[f.k] + ' ' + f.n) : [txt.slice(0, 220) + (txt.length > 220 ? '…' : '')], docs = of('doc').filter(f => docIsPdf({ t: f.type, n: f.n }) || /^image\//.test(f.type)), edSets = docs.length && [...sets.values()].some(s => !s.template && canEdit(s.team));
+  const sh = sheet(`<p>Ajouter à Sets & Notes</p><div class="apwhat">${what.slice(0, 6).map(t => `<span>${esc(t)}</span>`).join('')}${what.length > 6 ? `<span>+ ${what.length - 6} autres</span>` : ''}</div><div class="mnu">`
+    + mnuBtn('apnew', ICO.doc, 'Nouvelle note', '') + mnuBtn('apnote', ICO.sel, 'Dans une note', 'À la fin, sans rien effacer')
+    + (of('video').length ? mnuBtn('apvid', ICO.song, 'Dans un chant', 'Avec ses autres vidéos') : url && !fs.length ? mnuBtn('aplien', ICO.song, 'Dans un chant', yt ? 'Comme version YouTube' : 'Avec ses liens') : '')
+    + (yt && !fs.length && canEdit(space || null) ? mnuBtn('apchant', ICO.star, 'Nouveau chant', 'Avec cette vidéo') : '')
+    + (edSets ? mnuBtn('apset', SICO.stage, 'Dans un set', 'Programme, plan, texte… visible en mode scène') : '')
+    + '</div><small class="apbusy hidden">Ajout en cours…</small><button type="button" class="cancel">Ne pas ajouter</button>');
+  let done = false; const end = async m => { done = true; await flush(); await apGot(x.id); sh.remove(); haptic(); if (m) toast(m); pushSoon(500); }, open = (v, id) => { nav = []; tab = v === 'set' ? 'sets' : 'songs'; setPref('tab', tab); go(v, { id }); };
+  const run = async f => { sh.querySelector('.mnu').classList.add('hidden'); sh.querySelector('.apbusy').classList.remove('hidden'); try { await f(); } catch (e) { sh.querySelector('.mnu').classList.remove('hidden'); sh.querySelector('.apbusy').classList.add('hidden'); if (e) toast('Ajout impossible : ' + errText(e)); } }; // 0 : la raison est déjà affichée ; le partage reste proposé
+  // Texte, sons, documents et vidéos à la fin d'une note
+  const toNote = async (n, isNew) => {
+    let h = ''; const subj = clean(x.sub || ''), lines = txt ? txt.split(/\r?\n/) : [];
+    if (lines.length) h += lines.map(l => `<div>${l.trim() ? esc(l) : '<br>'}</div>`).join('');
+    let r = 0; for (const f of of('son')) { const s = await sound(f); r++; h += `<div class="rec" contenteditable="false" data-id="${s.id}" data-d="${s.d.toFixed(1)}" data-title="${esc(s.t)}"></div>`; }
+    if (h) { const html = (n.html || '') + (n.html && !isNew ? '<div><br></div>' : '') + h + '<div><br></div>', b = document.createElement('div'); b.innerHTML = html; b.querySelectorAll('.rec').forEach(e => e.remove()); b.querySelectorAll('div,p,li,br').forEach(e => e.before(' ')); edit('note', n, { html, text: b.textContent.replace(/\s+/g, ' ').trim(), recs: (n.recs || 0) + r, edited: Date.now() }); }
+    await flush(); if (of('doc').length) { const l = []; for (const f of of('doc')) l.push(await file(f)); if (!await noteAttach(n, l) && !h && !of('video').length) { if (isNew) remove('note', n); throw 0; } }
+    for (const f of of('video')) await saveVideo(await file(f), n.id, null, clean(n.title || '') || subj || apTitle(f.n), 0, 'fichier partagé', { end: 0 });
+    await end(isNew ? '' : 'Ajouté à « ' + (clean(n.title || '') || 'Sans titre') + ' »'); nav = []; tab = 'notes'; setPref('tab', tab); openNote(await noteObj(n.id) || n);
+  };
+  sh.addEventListener('click', e => {
+    const b = e.target.closest('.mnu button'); if (!b) return; const is = c => b.classList.contains(c);
+    if (is('apnew')) run(async () => {
+      if (!$('#editor').classList.contains('hidden')) await $('#back').onclick();
+      const l0 = txt.split(/\r?\n/)[0].trim(), title = clean(x.sub || '') || (l0 && !/^https?:/.test(l0) ? l0.slice(0, 80) : fs.length ? apTitle(fs[0].n) : 'Lien partagé – ' + dShort(todayISO()));
+      await toNote(create('note', { title, html: '', text: '', recs: 0, edited: Date.now() }), true);
+    });
+    else if (is('apnote')) findNote('Ajouter à quelle note ?', n => run(async () => { if (!$('#editor').classList.contains('hidden')) await $('#back').onclick(); await toNote(await noteObj(n.id) || n); }));
+    else if (is('apset')) findSet('Ajouter à quel set ?', s => run(async () => { const l = []; for (const f of docs) l.push(await file(f)); if (!await progUpload(s, l)) throw 0; await end(); open('set', s.id); }));
+    else if (is('apvid')) findSong('Ajouter à quel chant ?', s => run(async () => { for (const f of of('video')) await saveVideo(await file(f), s.id, s.team, clean(s.title || '') + ' – ' + dShort(todayISO()), 0, 'fichier partagé', { end: 0 }); await end(); open('song', s.id); }));
+    else if (is('aplien')) findSong('Ajouter à quel chant ?', s => run(async () => {
+      if (yt) { if (!songVideos(s).some(v => v.id === yt)) saveVideos(s, [...songVideos(s), { id: yt, label: (ytName(x.sub) || clean(txt.replace(url, ''))).slice(0, 60) }]); } else edit('song', s, { links: (String(s.links || '').trim() + '\n' + url).trim() });
+      await end('Ajouté à « ' + clean(s.title || '') + ' »'); open('song', s.id);
+    }), s => canEdit(s.team));
+    else if (is('apchant')) run(async () => { const s = create('song', { title: ytName(x.sub) || clean(txt.replace(url, '')).slice(0, 80), artist: '', key: '', bpm: '', sig: '', dur: 0, style: '', struct: [], links: '', notes: '', videos: [{ id: yt, label: '' }] }, space || null); await end(); open('song', s.id); });
+  });
+  new MutationObserver((_, ob) => { if (!sh.isConnected) { ob.disconnect(); (done ? Promise.resolve() : apGot(x.id)).then(apBox); } }).observe(document.body, { childList: true }); // fermée sans choisir : rien n'est ajouté
+}
+// Choisir un chant, une note ou un set (recherche comprise)
+function findSheet(title, ph, list, done) {
+  const sh = sheet(`<p>${esc(title)}</p><input class="fld ibq" placeholder="${esc(ph)}" autocomplete="off" enterkeyhint="search"><div class="ibres"></div><button class="cancel">Annuler</button>`), q = sh.querySelector('.ibq'), box = sh.querySelector('.ibres'); let L = [];
+  const draw = async () => { const f = fold(q.value.trim()); L = await list(f); html(box, L.slice(0, 60).map((o, i) => `<button type="button" data-f="${i}"><b>${esc(o.t)}</b><small>${esc(o.s || '')}</small></button>`).join('') + (L.length > 60 ? `<p class="empty-st pmore">+ ${L.length - 60} autres : tape quelques lettres.</p>` : '') || '<p class="empty-st">Rien trouvé.</p>'); };
+  q.addEventListener('input', draw); draw();
+  box.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; sh.remove(); done(L[+b.dataset.f].o); });
+  return sh;
+}
+function findSong(title, done, ok) {
+  warmLyrics(); return findSheet(title, 'Chercher un chant (titre, paroles…)', f => {
+    const rk = new Map(), res = songsAZ().filter(s => { if ((s.team && !teamOf(s.team)) || !clean(s.title || '') || (ok && !ok(s))) return false; const m = songMatch(s, f); if (m === null) return false; rk.set(s.id, searchRank(s, f, m)); return true; });
+    res.sort((a, b) => ((a.team || null) === (space || null) ? 0 : 1) - ((b.team || null) === (space || null) ? 0 : 1) || rk.get(a.id) - rk.get(b.id));
+    return res.map(s => ({ o: s, t: clean(s.title), s: [s.key && keyLabel(s.key), s.artist, s.team ? spaceName(s.team) : 'Mon espace'].filter(Boolean).join(' · ') }));
+  }, done);
+}
+const findNote = (title, done) => findSheet(title, 'Chercher une note…', async f => (await allNotes()).filter(n => !n.deleted && (!f || fold((n.title || '') + ' ' + (n.text || '')).includes(f))).sort((a, b) => (b.edited || 0) - (a.edited || 0)).map(n => ({ o: n, t: clean(n.title || '') || 'Sans titre', s: dfmt(n.edited || 0) })), done);
+const findSet = (title, done) => findSheet(title, 'Chercher un set…', f => { const today = todayISO(), l = [...sets.values()].filter(s => !s.template && !s.deleted && canEdit(s.team) && (!f || fold(s.name || '').includes(f))), up = l.filter(s => (s.date || '9') >= today).sort((a, b) => (a.date || '9').localeCompare(b.date || '9')), old = l.filter(s => (s.date || '9') < today).sort((a, b) => b.date.localeCompare(a.date)); return [...up, ...old].map(s => ({ o: s, t: clean(s.name || '') || 'Set sans nom', s: s.date ? dShort(s.date) : 'Sans date' })); }, done);
+// ---------- Réglages › App Android ----------
+const AP_DL = 'https://github.com/Billy-Leusky/Notes/releases/download/app-android/SetsNotes.apk';
+// Dernière version publiée (nom de la publication : « Sets & Notes 1.4 »), au plus une question par heure
+async function apLast() {
+  const o = apJson('apLast', null); if (o && Date.now() - o.at < 3600000) return o.v;
+  try { const r = await fetch('https://api.github.com/repos/Billy-Leusky/Notes/releases/tags/app-android', { cache: 'no-store' }), v = r.ok ? ((await r.json()).name || '').replace(/^\D+/, '') : r.status === 404 ? '' : null; if (v !== null) setPref('apLast', JSON.stringify({ at: Date.now(), v })); return v; } catch (e) { return o ? o.v : null; }
+}
+const verCmp = (a, b) => { const x = String(a).split('.'), y = String(b).split('.'); for (let i = 0; i < 4; i++) { const d = (+x[i] || 0) - (+y[i] || 0); if (d) return d; } return 0; };
+function apSheet() {
+  const has = !!apKey(), sh = sheet(`<p>App Android</p><div class="mlno apst"><b>Recherche…</b><small></small></div><div class="apupd hidden"><b>Une mise à jour de l'app est prête</b><small>Ouvre le fichier téléchargé : tes données ne bougent pas.</small><button type="button" class="ok" data-href="${AP_DL}">Télécharger</button></div>`
+    + (has ? `<label class="rhauto"><input type="checkbox" class="aprec"${pref('apRec', '1') === '1' ? ' checked' : ''}> <span>Enregistrer avec le téléphone<small>Continue écran éteint ou dans une autre app</small></span></label>
+      <label class="rhauto"><input type="checkbox" class="apgal"${pref('apGal', '1') === '1' ? ' checked' : ''}> <span>Copier mes vidéos dans la galerie<small>Album « Sets & Notes », dès qu'elles sont filmées ou reçues</small></span></label>
+      <button type="button" class="alt apold hidden"></button><button type="button" class="alt apset" data-href="${apLink('reglages')}">Réglages de l'app</button><small class="rqh">Deux appuis sur le bouton d'alimentation, widgets, micro, autorisations.</small>`
+      : `<ul class="aplist"><li>🎙 Enregistrer <b>écran éteint</b>, ou en utilisant une autre app.</li><li>⚡ <b>Deux appuis sur le bouton d'alimentation</b> pour lancer un enregistrement.</li><li>🎬 Tes vidéos copiées dans la <b>galerie</b>.</li><li>📱 <b>Widgets</b> : prochain set, enregistrer, raccourcis.</li><li>↗️ « Partager » vers Sets & Notes depuis WhatsApp, YouTube, tes fichiers…</li><li>🎹 Logic Pro sur iPad, relié dès l'ouverture.</li></ul>
+      <button type="button" class="ok apdl hidden" data-href="${AP_DL}">Télécharger l'app</button><small class="rqh apwait">Même compte, mêmes notes, mêmes sets : rien n'est à refaire. Ouvre le fichier téléchargé et accepte l'installation (Android prévient parce qu'elle ne vient pas du Play Store).</small>`)
+    + '<button class="cancel">Fermer</button>');
+  sh.addEventListener('click', e => { const b = e.target.closest('[data-href]'); if (b) location.href = b.dataset.href; });
+  sh.classList.add('apsheet'); const box = sh.querySelector('.apst'), say = (ok, t, s) => { box.className = (ok ? 'mlok' : 'mlno') + ' apst'; html(box, `<b>${t}</b><small>${s}</small>`); };
+  const draw = async () => {
+    if (ap) say(true, '✓ App reliée', 'Version ' + esc(ap.ver || '?') + (ap.perm === false ? ' · <b>micro pas encore autorisé</b> : ouvre les réglages de l\'app.' : ap.batterie === false ? ' · autorise la batterie dans les réglages de l\'app, pour les longs enregistrements.' : ' · prête.'));
+    else if (has) say(false, 'L\'app ne répond pas', AP_IN ? await lgDenied() ? 'Le navigateur bloque l\'accès : dans Chrome, ouvre ce site › Autorisations, et autorise les applis de l\'appareil.' : `<a href="${apLink('reveil')}">Réveiller l'app</a>` : 'Ouvre l\'app « Sets & Notes » sur ce téléphone.');
+    else say(false, 'Pas installée sur ce téléphone', 'Ici, tu es dans le navigateur.');
+  };
+  const old = async () => { const b = sh.querySelector('.apold'); if (!b) return; const l = ap ? (await all('video')).filter(v => v.blob && !v.part && !apInGal(v.id)) : []; b.classList.toggle('hidden', !l.length); b.textContent = l.length > 1 ? 'Copier aussi les ' + l.length + ' vidéos déjà là' : 'Copier aussi la vidéo déjà là'; b.onclick = async () => { b.disabled = true; await apGalNow(l.map(v => v.id)); b.disabled = false; old(); }; };
+  draw(); old(); apLast().then(v => { if (!sh.isConnected) return; if (has) { if (v && ap && ap.ver && verCmp(v, ap.ver) > 0) sh.querySelector('.apupd').classList.remove('hidden'); } else if (v) sh.querySelector('.apdl').classList.remove('hidden'); else sh.querySelector('.apwait').textContent = v === '' ? 'L\'app arrive bientôt ici.' : 'Pas de connexion : reviens avec Internet pour la télécharger.'; });
+  if (has) { sh.querySelector('.aprec').onchange = e => { setPref('apRec', e.target.checked ? '1' : '0'); haptic(); }; sh.querySelector('.apgal').onchange = e => { setPref('apGal', e.target.checked ? '1' : '0'); haptic(); }; }
+  let was = !!ap; const t = setInterval(() => { if (!sh.isConnected) { clearInterval(t); return; } if (!!ap !== was) { was = !!ap; draw(); old(); } }, 700);
+  if (has && !ap) apLoop();
 }
 // Côté télécommande
 function camRemote(ctx) {
@@ -6968,8 +7277,8 @@ async function myVidsSheet() {
   const sh = sheet(`<p>Mes vidéos</p><small class="calsum mvsum">Calcul…</small>
     <div class="mvbar"><div class="chips mvsort"><button type="button" class="chip on" data-s="date">Récentes</button><button type="button" class="chip" data-s="size">Taille</button><button type="button" class="chip" data-s="rx">Reçues</button></div><button type="button" class="mvsel">Sélectionner</button></div>
     <div class="mvlist"></div>
-    <div class="mvacts hidden"><span class="mvn"></span><button type="button" class="mvsave">📤 Envoyer</button><button type="button" class="mvsend">À l\x27équipe</button><button type="button" class="mvdel">Supprimer</button></div>
-    <small class="rqh">Ces vidéos sont seulement sur cet appareil : elles ne sont pas dans le cloud. Pour garder une vidéo importante, enregistre-la dans Photos.</small><button class="cancel">Fermer</button>`);
+    <div class="mvacts hidden"><span class="mvn"></span><button type="button" class="mvsave">📤 Envoyer</button>${ap ? '<button type="button" class="mvgal">Galerie</button>' : ''}<button type="button" class="mvsend">À l\x27équipe</button><button type="button" class="mvdel">Supprimer</button></div>
+    <small class="rqh">Ces vidéos sont seulement sur cet appareil : elles ne sont pas dans le cloud. ${ap && apGalOn() ? 'Celles que tu filmes ou reçois sont aussi copiées dans la galerie, album « Sets & Notes » : tu peux donc les supprimer ici pour gagner de la place.' : 'Pour garder une vidéo importante, enregistre-la dans ' + (ap ? 'la galerie.' : 'Photos.')}</small><button class="cancel">Fermer</button>`);
   sh.classList.add('mvsh');
   let sort = 'date', sel = null, rows = [];
   const load = async () => {
@@ -7013,6 +7322,7 @@ async function myVidsSheet() {
     }
     const s = sel ? rows.filter(x => sel.has(x.id)) : [];
     if (e.target.closest('.mvsend') && s.length) { const first = s.find(x => x.r); if (!first) return; sh.remove(); vtSheet(first.id, s.filter(x => x.r).map(x => x.id)); return; }
+    if (e.target.closest('.mvgal') && s.length) { const b = e.target.closest('.mvgal'); b.disabled = true; await apGalNow(s.map(x => x.id)); b.disabled = false; return; }
     if (e.target.closest('.mvsave') && s.length) {
       await vidShareFiles(s.map(x => vidFile(x.r ? vidFName(x.r) : x.title, x.v.blob)));
       return;
@@ -7118,6 +7428,7 @@ async function vtSelf() {
       await put('video', { id: r.id, blob, thumb: t.thumb || '', at: Date.now(), how: 'copiée depuis ' + (x.from || 'un autre appareil') });
       if (!(await vidCheck(r.id, blob.size))) { await del('video', r.id).catch(() => {}); throw new Error('rangement'); }
       for (const y of parts) await del('video', y.id);
+      if (apGalOn()) apGalAdd([r.id]);
       const want = { ...r.want }; delete want[myDev];
       if (Object.keys(want).length) sysEdit('rec', r, { want }); else { sysEdit('rec', r, { want: {}, xfer: null }); vtCall({ op: 'cancel', tid: x.tid }).catch(() => {}); }
       pushSoon(); vtBar(''); haptic(); refreshUI(true);
@@ -7220,6 +7531,7 @@ async function vtReceive(force) {
       const o = newVid(parent, null, pt ? it.title.slice(pt[0].length) : it.title, it.d, { prise: or ? prOf(or) : pt ? +pt[1] : 0, cam: or ? or.cam ? prCam(or) : '' : (pt && pt[2]) || '', t0: or ? prStart(or) : 0, ...(or && (or.marks || []).length ? { marks: or.marks.map(m => ({ ...m })) } : {}), dev: or ? or.dev : who, devId: or ? prDev(or) : 'rx-' + t.from, from: t.from, fromName: who, src: it.src, rx: t.tid });
       await put('video', { id: o.id, blob, thumb: it.thumb || '', at: Date.now(), how: 'reçue de ' + who });
       if (!(await vidCheck(o.id, blob.size))) { remove('rec', o); await del('video', o.id).catch(() => {}); throw new Error('rangement'); }
+      if (apGalOn()) apGalAdd([o.id]);
       for (const x of parts) await del('video', x.id);
     }
     await vtCall({ op: 'ack', from: t.from, tid: t.tid });
@@ -8489,6 +8801,7 @@ async function progUpload(set, files) {
   } finally { progBusy = ''; drawProgRow(set); if (curView() === 'stage') render(); }
   if (ok) toast('📄 ' + (ok > 1 ? ok + ' documents ajoutés' : 'Document ajouté') + (set.team ? ' : l\'équipe les verra en mode scène' : '') + ' ✓' + (errs.length ? ' · ' + errs.length + ' non envoyé' + (errs.length > 1 ? 's' : '') : ''));
   if (errs.length) setTimeout(() => toast('Non envoyé : ' + errs.join(' · ')), ok ? 2600 : 0);
+  return ok;
 }
 function docRemove(set, d) {
   if (!canEdit(set.team)) return;
@@ -8774,6 +9087,7 @@ async function noteAttach(n, files) {
     toast('📎 ' + (add.length > 1 ? add.length + ' documents ajoutés' : 'Document ajouté') + ' ✓'); noteDocsSoon(100); if (typeof durable === 'function') durable().catch(() => {});
   }
   if (errs.length) setTimeout(() => toast('Non ajouté : ' + errs.join(' · ')), add.length ? 2600 : 0);
+  return add.length;
 }
 // Envoi des documents pas encore dans le cloud, puis récupération de ceux des notes récentes (hors ligne)
 let ndT = 0, ndRun = false, ndAgain = false;
@@ -9130,12 +9444,13 @@ function rehearsal(set) {
     const it = its[i], c = { set, it };
     const start = (p, v = voice) => {
       a.pause();
-      recToggle(withVoice(withPart(itemRecTitles(c)[0], p), v), (id, d, t) => {
-        newRec(it.id, it.team, '', p, v)(id, d, t); sess.recs.add(id);
+      const nr = newRec(it.id, it.team, '', p, v), done = (id, d, t) => {
+        nr(id, d, t); sess.recs.add(id);
         if (!sh.isConnected) return;
         part = p || ''; load(false); // le nouvel enregistrement devient la référence affichée
         toast('Enregistré : prêt à réécouter.');
-      });
+      };
+      done.to = nr.to; recToggle(withVoice(withPart(itemRecTitles(c)[0], p), v), done);
       setTimeout(draw, 300);
     };
     if (part) start(part);
@@ -10518,7 +10833,7 @@ const inboxRecs = () => recsOf(INBOX()).slice().reverse();
 function quickRec() {
   const d = new Date();
   const title = 'Enregistrement sauvage – ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  startRec({ title, onDone: (id, dur, t) => {
+  startRec({ title, free: true, onDone: (id, dur, t) => {
     newRec(INBOX(), null, '', '')(id, dur, t);
     toast('Rangé dans « Enregistrements sauvages » (icône en haut de l\'écran)'); wildBadge();
     if (tab === 'notes' && !nav.length && $('#editor').classList.contains('hidden')) renderTab();
@@ -10686,7 +11001,7 @@ function narrow() { const w = innerWidth / (+pref('textSize', '1') || 1), c = do
 addEventListener('resize', narrow);
 // Écran allumé : « scène » (par défaut) | « travail » (répétition et notes aussi) | « toujours »
 function awakeWanted() {
-  if (rec) return true; // pendant un enregistrement, l'écran ne se met pas en veille
+  if (rec && !rec.tel) return true; // pendant un enregistrement, l'écran ne se met pas en veille (inutile avec l'app Android)
   const m = pref('awake', 'stage'), v = curView();
   if (m === 'always') return true;
   if (m === 'work') return v === 'stage' || v === 'editor' || !!document.querySelector('.sheet .rhplayer');
@@ -10848,6 +11163,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [218, 'Un enregistrement sauvage continue maintenant quand tu changes de page dans l\'app.'],
   [217, 'Logic Pro : l\'option « Nouvelle piste à chaque prise » est retirée. Le départ et l\'arrêt avec tes vidéos ne changent pas.'],
   [216, 'Logic Pro : le bouton 🎹 est maintenant toujours là, dans la caméra comme dans la télécommande, même avec une seule caméra. Et si tu lances ou arrêtes la vidéo sur l\'appareil qui filme, Logic suit aussi.'],
   [215, 'Logic Pro : il peut aussi se lancer quand tu filmes une vidéo normale (bouton 🎹 en haut de la caméra).'],
@@ -11023,6 +11339,7 @@ async function pushRefresh() { if (!sb || !(await linkWait(20000)) || pref('nfOn
 // Toucher une notification : ouvre le set, ou Mes répétitions
 function openFromNotif(o) {
   if (o === 'vt') { vtPolled = 0; vtRun(true); return; }
+  if (/^(note|prochain|accordeur|sauvages|partage)$/.test(o || '')) { apGo(o).catch(e => console.warn('app Android', e)); return; }
   const m = /^(set|reh):(.+)$/.exec(o || ''); if (!m) return;
   if (m[1] === 'set' && sets.get(m[2])) { document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove()); nav = []; tab = 'sets'; setPref('tab', tab); go('set', { id: m[2] }); }
   else if (m[1] === 'reh') { document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove()); rehSheet(); }
@@ -11159,6 +11476,12 @@ function helpSheet() {
       <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (l'icône en forme de bac, en haut de chaque page) : lie-le à un chant, mets-le dans un chant d'un set (« 🎵 Dans un set »), ou fais-en une note.</li>
       <li><b>Repères 📍</b> : dans « Travailler » (⇄ sur un enregistrement) ou le lecteur de répétition, « Repère ici » marque un moment (Refrain, Solo…) ; touche-le pour y revenir, appui long pour le renommer ou le supprimer.</li>
       <li><b>Écouteurs Bluetooth</b> : si le son devient faible et de mauvaise qualité après un enregistrement (Android), ferme complètement l'app puis rouvre-la : le téléphone était resté en « mode appel ».</li></ul></details>
+    ${isAndroid() ? `<details class="hdet"><summary>App Android</summary><ul>
+      <li><b>Écran éteint</b> : un enregistrement continue quand tu éteins l'écran ou changes d'app. La notification permet la pause, les repères et l'arrêt.</li>
+      <li><b>Deux appuis sur le bouton d'alimentation</b> : à régler une fois (Réglages › App Android › Réglages de l'app). Deux appuis de plus pour arrêter ; c'est rangé dans « Enregistrements sauvages ».</li>
+      <li><b>Galerie</b> : tes vidéos sont copiées dans l'album « Sets & Notes ».</li>
+      <li><b>Widgets</b> : prochain set, enregistrer, raccourcis. Et un bouton « Enregistrer » dans le volet rapide.</li>
+      <li><b>Partager vers Sets & Notes</b> : depuis WhatsApp, YouTube, tes fichiers… (texte, lien, son, image, PDF, vidéo).</li></ul></details>` : ''}
     <details class="hdet"><summary>Mode scène, accordeur et Ableton</summary><ul>
       <li><b>Mode scène</b> : « Diriger » fait suivre ton défilement et envoie des repères à l'équipe ; un minuteur affiche la durée.</li>
       <li><b>Accordeur</b> : Réglages › Accordeur, ou 🎚 en répétition et en mode scène. Guitare, basses 4, 5 et 6 cordes, ukulélé ou chromatique, plusieurs accordages (Drop D, ½ ton…), La = 440 Hz réglable. Touche une corde pour la verrouiller et entendre sa note.</li>
@@ -11656,11 +11979,12 @@ splashOff();
 if (!pref('fabShone', '')) { setPref('fabShone', '1'); $('#new').classList.add('shine'); setTimeout(() => $('#new').classList.remove('shine'), 4200); }
 if (!pref('toured', '') && !songs.size && !sets.size && !(await allNotes()).length && !roToken) setTimeout(tourSheet, 600);
 else if (!roToken) {
-  const ouv = (location.hash.match(/ouvrir=([^&]+)/) || [])[1];
-  if (ouv) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} setTimeout(() => openFromNotif(decodeURIComponent(ouv)), 600); }
+  const ouv = apOuv || (location.hash.match(/ouvrir=([^&]+)/) || [])[1];
+  if (ouv) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} setTimeout(() => openFromNotif(apOuv || decodeURIComponent(ouv)), apOuv ? 100 : 600); }
   else { setTimeout(newsCheck, 1200); if (!new URLSearchParams(location.search).has('rec') && !location.hash.slice(1)) setTimeout(() => resumeOffer().catch(() => {}), 900); }
 }
 setTimeout(() => pushRefresh().catch(() => {}), 4000);
+apLoop();
 openRecLink(); // ouverte par le raccourci « Note vocale »
 if (sb) {
   sb.auth.onAuthStateChange((ev, session) => {

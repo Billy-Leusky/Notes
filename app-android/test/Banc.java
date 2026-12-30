@@ -7,7 +7,7 @@ import org.json.*;
 public class Banc implements Pont.Tel {
   final File dir; final byte[] son; final Boite b; final Pont p; volatile String id = ""; volatile boolean on, pause; volatile long ms; JSONObject o; int lvl; Thread t; FileOutputStream w; String logic = "1";
   Banc(File d, File s) throws Exception { dir = d; son = Files.readAllBytes(s.toPath()); b = new Boite(new File(d, "boite")); System.out.println("repris " + b.tidy("", System.currentTimeMillis())); p = new Pont("cle-de-test-pour-les-essais", b, this, () -> {}); p.start(); System.out.println(p.midi(true, "Sets & Notes") ? "pret" : "midi occupe"); }
-  public void etat(JSONObject e) throws JSONException { e.put("rec", new JSONObject().put("on", on).put("pause", pause).put("ms", ms).put("id", id).put("t", o == null ? "" : o.optString("t"))).put("micro", true).put("gal", true).put("logic", logic); }
+  public void etat(JSONObject e) throws JSONException { e.put("rec", new JSONObject().put("on", on).put("pause", pause).put("ms", ms).put("id", id).put("t", o == null ? "" : o.optString("t"))).put("micro", true).put("perm", true).put("batterie", true).put("ver", "1.0").put("gal", true).put("logic", logic); }
   public int niveau() { if (!on) return -1; lvl = (lvl + 7) % 100; return pause ? 0 : lvl; }
   public File temp() { return dir; }
   public void sets(String j) throws Exception { new JSONObject(j); Files.write(new File(dir, "sets.json").toPath(), j.getBytes("UTF-8")); }
