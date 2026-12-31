@@ -1,4 +1,4 @@
-// Sets & Notes v224
+// Sets & Notes v225
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -6176,15 +6176,46 @@ async function vrecOpen(parentId, team, title, opts) {
   const showPrev = () => { const pv = ov.querySelector('.vprev'); try { if (pv.srcObject !== stream) pv.srcObject = stream; } catch (e) {} pv.classList.toggle('mirror', facing === 'user'); ov.querySelector('.vland').classList.toggle('on', land); ov.querySelector('.vrot').classList.toggle('off', !land); };
   for (const ev of ['loadedmetadata', 'resize']) ov.querySelector('.vprev').addEventListener(ev, outFit);
   const setLand = on => { if (vrec) return; land = on; setPref('camLand', on ? '1' : ''); outStart(); showPrev(); if (cam) { cam.retrack(); cam.state(); } };
-  const open = async () => {
+  // Ouvrir la caméra. Android met parfois une seconde ou deux à la libérer (autre app, changement avant/arrière) :
+  // on réessaie au lieu d'abandonner. Une seule ouverture à la fois ; rien tant que l'app n'est pas à l'écran.
+  let opP = null, opWake = null, closed = false;
+  const opSleep = ms => new Promise(r => { const t = setTimeout(() => opWake && opWake(), ms); opWake = () => { clearTimeout(t); opWake = null; r(); }; });
+  const open = () => { if (opWake) opWake(); return opP || (opP = open1().finally(() => { opP = null; })); };
+  const open1 = async () => {
     if (stream) stream.getTracks().forEach(t => t.stop());
+    closeStrayMics();
+    try {
+      for (let n = 0; ;) {
+        while (document.hidden && !closed) await opSleep(1000);
+        if (closed) return false;
+        const want = () => [facing, pref('camQ', '720'), pref('camMic', '')].join(), f0 = want(); let st = null;
+        try { st = await camGet(); } catch (e) {
+          if (closed) return false;
+          console.warn('caméra', e); const nm = (e && e.name) || '';
+          if (nm === 'NotAllowedError' || nm === 'NotFoundError') { toast(nm === 'NotAllowedError' ? 'Accès à la caméra refusé (Réglages de l\'appareil).' : 'Aucune caméra ou aucun micro trouvé sur cet appareil.'); close(); return false; }
+          n++; opSay(n, e); await opSleep([300, 600, 1000, 1500, 2000][n - 1] || 4000); continue;
+        }
+        if (closed || want() !== f0) { st.getTracks().forEach(t => t.stop()); if (closed) return false; continue; }
+        stream = st; break;
+      }
+    } finally { opSay(0); }
+    stream.__keep = 1; outStart(); showPrev(); camExtras(); return true;
+  };
+  const opSay = (n, e) => {
+    let b = ov.querySelector('.vwait'); if (!n) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.className = 'vwait'; b.setAttribute('role', 'status'); ov.append(b); }
+    if (n < 6) { if (!b.firstChild) b.innerHTML = '<b>La caméra se prépare…</b>'; return; }
+    const mic = /audio|micro/i.test((e && e.message) || '');
+    if (n > 6 && b.dataset.mic === String(mic)) return; b.dataset.mic = mic;
+    b.innerHTML = `<b>${mic ? 'Le micro est déjà pris' : 'La caméra est déjà prise'}</b><span>${mic ? 'Un appel ou une autre app l\'utilise sans doute.' : 'Une autre app l\'utilise sans doute (appareil photo, WhatsApp, appel vidéo…).'} Ferme-la : l'image reviendra toute seule.</span><button type="button">Réessayer</button><small>${esc(((e && e.name) || 'Erreur') + (e && e.message ? ' : ' + e.message : ''))}</small>`;
+    b.querySelector('button').onclick = () => { haptic(); if (opWake) opWake(); };
+  };
+  const camGet = async () => {
     const hd = pref('camQ', '720') === '1080', mic = pref('camMic', '');
     const vc = { facingMode: facing, width: { ideal: hd ? 1920 : 1280 }, height: { ideal: hd ? 1080 : 720 }, frameRate: { ideal: 30 } };
     const ac = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
-    try { stream = await navigator.mediaDevices.getUserMedia({ video: vc, audio: mic ? { ...ac, deviceId: { exact: mic } } : ac }); }
-    catch (e0) { try { if (!mic || (e0 && e0.name === 'NotAllowedError')) throw e0; stream = await navigator.mediaDevices.getUserMedia({ video: vc, audio: ac }); toast('Micro choisi introuvable : micro de l\'appareil utilisé.'); } catch (e) {
-      toast(e && e.name === 'NotAllowedError' ? 'Accès à la caméra refusé (Réglages de l\'appareil).' : 'Caméra indisponible.'); close(); return false; } }
-    stream.__keep = 1; outStart(); showPrev(); camExtras(); return true;
+    try { return await navigator.mediaDevices.getUserMedia({ video: vc, audio: mic ? { ...ac, deviceId: { exact: mic } } : ac }); }
+    catch (e) { if (!mic || !e || !/NotFound|Overconstrained/.test(e.name) && !/audio/i.test(e.message || '')) throw e; const s = await navigator.mediaDevices.getUserMedia({ video: vc, audio: ac }); toast('Micro choisi introuvable : micro de l\'appareil utilisé.'); return s; }
   };
   // ---- Outils de prise de vue : niveau du son, batterie, place, zoom, lampe, grille, horizon ----
   let actx = null, an = null, peak = 0, clipN = 0, bat = null, freeB = null, torchOn = false, zoomV = null;
@@ -6254,7 +6285,7 @@ async function vrecOpen(parentId, team, title, opts) {
   { const pv = ov.querySelector('.vprev'); if (pv.requestVideoFrameCallback) { const f = (t, m) => { wdF = m && m.presentedFrames ? m.presentedFrames : wdF + 1; if (pv.isConnected) pv.requestVideoFrameCallback(f); }; pv.requestVideoFrameCallback(f); } }
   const wdT = setInterval(async () => {
     showPr();
-    const pv = ov.querySelector('.vprev'); if (!stream || !pv.isConnected) return;
+    const pv = ov.querySelector('.vprev'); if (!stream || !pv.isConnected || opP || document.hidden) return;
     if (pv.paused) pv.play().catch(() => {}); if (lv && lv.paused) lv.play().catch(() => {});
     const tr0 = rawV(), dead = !tr0 || tr0.readyState === 'ended';
     const t = pv.requestVideoFrameCallback ? wdF : pv.currentTime; if (t !== wdT0 && !dead) { wdT0 = t; wdN = 0; return; }
@@ -6264,7 +6295,7 @@ async function vrecOpen(parentId, team, title, opts) {
     if (vrec && vrec.ov === ov) return; // la prise s'arrête et se range d'elle-même si la caméra a été coupée
     if (await open() && cam) { cam.retrack(); cam.state(); }
   }, 1000);
-  const onVis = () => { if (!document.hidden) { const pv = ov.querySelector('.vprev'); if (pv.paused) pv.play().catch(() => {}); } };
+  const onVis = () => { if (!document.hidden) { if (opWake) opWake(); const pv = ov.querySelector('.vprev'); if (pv.paused) pv.play().catch(() => {}); } };
   document.addEventListener('visibilitychange', onVis);
   const applyAids = () => { ov.querySelector('.vgrid').classList.toggle('hidden', !grid); ov.querySelector('.vlevel').classList.toggle('hidden', !lvlOn); removeEventListener('devicemotion', onGrav); if (lvlOn) addEventListener('devicemotion', onGrav); };
   applyAids();
@@ -6308,17 +6339,18 @@ async function vrecOpen(parentId, team, title, opts) {
   const lgEnd = () => { clearInterval(lgT); if (lgHold) { lgHold = false; lgBusy.then(camLeave); } };
   const lgT = setInterval(() => { if (!ov.isConnected) { lgEnd(); return; } lgDraw(); if (!vrec) lgLook(); }, 8000);
   lgDraw(); lgLook();
-  const close = () => { lgEnd(); if (cam) { cam.end(); cam = null; } outStop(); clearInterval(wdT); clearInterval(flT); document.removeEventListener('visibilitychange', onVis); clearInterval(estT); clearInterval(lvT); clearInterval(lvlT); removeEventListener('devicemotion', onGrav); try { actx && actx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
+  const close = () => { closed = true; if (opWake) opWake(); lgEnd(); if (cam) { cam.end(); cam = null; } outStop(); clearInterval(wdT); clearInterval(flT); document.removeEventListener('visibilitychange', onVis); clearInterval(estT); clearInterval(lvT); clearInterval(lvlT); removeEventListener('devicemotion', onGrav); try { actx && actx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); keepAwake(awakeWanted()); audioSess('playback'); };
   // après une prise en mode télécommandé, la caméra reste prête pour la suivante
   const ready = () => { ov.classList.remove('on'); ov.querySelector('.vtime').textContent = '0:00'; showPr(); outFit(); if (cam) { cam.busy(false); cam.state(); } };
   audioSess('play-and-record');
-  if (!(await open())) return;
   ov.querySelector('.vx').onclick = () => { if (vrec && !cam) vrecStop(); else if (vrec) { vrecStop(); setTimeout(close, 300); } else close(); };
+  ov.querySelector('.vflip').onclick = async () => { if (vrec) return; facing = facing === 'environment' ? 'user' : 'environment'; if (await open() && cam) cam.retrack(); };
+  if (!(await open())) return;
   ov.querySelector('.vland').onclick = () => { haptic(); setLand(!land); if (land && window.DeviceMotionEvent && DeviceMotionEvent.requestPermission && pref('camMotionOk', '') !== '1') DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') setPref('camMotionOk', '1'); }).catch(() => {}).then(() => setTimeout(() => ov.querySelector('.vprev').play().catch(() => {}), 300)); };
   ov.querySelector('.vrot').onclick = () => { rotAuto = false; rot = -rot; haptic(); };
-  ov.querySelector('.vflip').onclick = async () => { if (vrec) return; facing = facing === 'environment' ? 'user' : 'environment'; if (await open() && cam) cam.retrack(); };
   ov.querySelector('.vgo').onclick = () => {
     if (vrec) { vrecStop(); return; }
+    if (opP) { toast('La caméra se prépare…'); return; }
     const type = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', ...(/Android/.test(navigator.userAgent) ? ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus'] : ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus']), 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
     const ro = { videoBitsPerSecond: vbps(), audioBitsPerSecond: 128000 }; if (type) ro.mimeType = type;
     let mr; try { mr = new MediaRecorder(cur(), ro); } catch (e) { mr = new MediaRecorder(cur()); }
@@ -11270,6 +11302,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [225, 'Filmer : si la caméra est encore prise par une autre app, l\'écran reste ouvert et réessaie tout seul, au lieu de se fermer avec «\u00a0Caméra indisponible\u00a0».'],
   [223, 'App Android 1.2 : en mode scène, le téléphone passe en «\u00a0Ne pas déranger\u00a0». Tes données et tes enregistrements sont copiés dans un dossier du téléphone. Et un widget «\u00a0À travailler\u00a0» fait écouter les chants du prochain set. Mise à jour : Réglages › App Android.'],
   [222, 'Android : une seule app « Sets & Notes », avec l\'enregistrement écran éteint, deux appuis sur le bouton d\'alimentation pour enregistrer, tes vidéos dans la galerie, des widgets et le partage depuis les autres apps. Réglages › App Android.'],
   [219, 'En haut de l\'écran du téléphone, la barre prend la bonne couleur dès que tu passes du clair au sombre.'],

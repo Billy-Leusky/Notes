@@ -1,4 +1,4 @@
-/* Sets & Notes v224 */
+/* Sets & Notes v225 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -1888,6 +1888,10 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .vrec{position:fixed;inset:0;z-index:40;background:#000;color:#fff;display:flex;flex-direction:column}
 .vrec .vprev{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
 .vrec .vprev.mirror{transform:scaleX(-1)}
+.vrec .vwait{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);width:min(320px,calc(100% - 48px));display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;font-size:15px;line-height:1.4}
+.vrec .vwait b{font-size:18px}
+.vrec .vwait button{width:auto;height:48px;min-height:0;margin:6px 0 0;padding:0 24px;border:0;border-radius:24px;background:#fff;color:#111;font-size:16px;font-weight:600}
+.vrec .vwait small{font-size:12px;color:rgba(255,255,255,.6);overflow-wrap:anywhere}
 .vrec .vtop{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;background:linear-gradient(rgba(0,0,0,.6),transparent)}
 .vrec .vtitle{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vrec .vtime{font-variant-numeric:tabular-nums;font-weight:700;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.15)}
