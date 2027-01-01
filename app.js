@@ -1,4 +1,4 @@
-// Sets & Notes v225
+// Sets & Notes v226
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -1321,6 +1321,12 @@ function monoOut(el) {
     if (monoCtx.state !== 'running') monoCtx.resume().catch(() => {});
   } catch (e) { console.warn('mono', e); }
 }
+// Même chose pour une vidéo : ses boutons sont ceux du téléphone, seul l'événement « lecture » nous prévient.
+document.addEventListener('play', e => {
+  const v = e.target; if (!v || v.tagName !== 'VIDEO' || v.muted || v.srcObject) return; // aperçu de la caméra, image à distance : non
+  if (!micBusy()) { audioSess('playback'); closeStrayMics(); }
+  monoOut(v);
+}, true);
 const onScreen = el => { if (!el || !el.isConnected || el.offsetParent === null && !el.classList.contains('sheet')) return false; const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
 let miniLast = 0;
 function miniDraw() {
@@ -11302,6 +11308,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [226, 'Android : le son d\'une vidéo lue dans l\'app sort maintenant par les deux haut-parleurs, comme pour les enregistrements.'],
   [225, 'Filmer : si la caméra est encore prise par une autre app, l\'écran reste ouvert et réessaie tout seul, au lieu de se fermer avec «\u00a0Caméra indisponible\u00a0».'],
   [223, 'App Android 1.2 : en mode scène, le téléphone passe en «\u00a0Ne pas déranger\u00a0». Tes données et tes enregistrements sont copiés dans un dossier du téléphone. Et un widget «\u00a0À travailler\u00a0» fait écouter les chants du prochain set. Mise à jour : Réglages › App Android.'],
   [222, 'Android : une seule app « Sets & Notes », avec l\'enregistrement écran éteint, deux appuis sur le bouton d\'alimentation pour enregistrer, tes vidéos dans la galerie, des widgets et le partage depuis les autres apps. Réglages › App Android.'],
