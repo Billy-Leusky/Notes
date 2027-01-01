@@ -12,7 +12,7 @@ def autre(dev,ip,cher,*v): p=subprocess.Popen(['java','-cp',CP,'app.setsnotes.Un
 def service(s='Copies'): return 'app.setsnotes/.'+s in sh('dumpsys activity services '+APP)
 def ferme():
     """L'app est balayée, son processus arrêté, l'écran éteint."""
-    home(); t=re.search(r'Task\{\w+ #(\d+)[^\n]*A=\d+:%s[ }]'%APP.replace('.',r'\.'),sh('dumpsys activity recents')); t and sh('am stack remove '+t[1]); wait(lambda: not service('Moteur'),8); sh('am kill '+APP); wait(lambda: not pid(),6); screen(False); return not pid()
+    home(); t=re.search(r'Task\{\w+ #(\d+)[^\n]*A=\d+:%s[ }]'%APP.replace('.',r'\.'),sh('dumpsys activity recents')); t and sh('am stack remove '+t[1]); wait(lambda: not service('Moteur'),8); sh('am kill '+APP); wait(lambda: not pid(),6); screen(False); return not service('Moteur')
 def galerie(): return sh('content query --uri content://media/external/video/media --projection _display_name:_size:relative_path:is_pending')
 def arrivee(id,f,t=60):
     """Vérifie la vidéo rangée par l'app (lue directement dans ses fichiers, sans la réveiller)."""
@@ -30,9 +30,11 @@ ok('en direct : vidéo identique, app fermée',arrivee('video-a1',gros),journal(
 sh('dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle'); pose('video-b2',want={'tel00001':1},wc={'tel00001':0}); p=autre('pc000001','-','0','video-b2='+petit); wait(lambda: fiche('video-b2').get('xfer'),15); sh('am kill '+APP); note('veille',sh('dumpsys deviceidle get deep'),sh(JOB)); ok('par Internet, en veille profonde : identique',arrivee('video-b2',petit),journal()[:600]); ok('cloud vidé',wait(lambda: not [x for x in nu('/_r2')['l'] if 'appareils' not in x],10),nu('/_r2')['l']); sh('dumpsys deviceidle unforce; dumpsys battery reset'); p.kill()
 # 3. grosse vidéo sans lien direct : question, puis oui
 n0=puts(); pose('video-c3',want={'tel00001':1},wc={'tel00001':-1}); p=autre('pc000001','-','0','video-c3='+gros); wait(lambda: (fiche('video-c3').get('xfer') or {}).get('att'),15); wait(lambda: not service(),20); sh(JOB); ok('la question est posée en notification',wait(lambda: 'Passer par Internet' in notes(),12),notes()); ok('rien envoyé avant la réponse',puts()==n0,puts()); screen(True); sh('wm dismiss-keyguard'); sh('cmd statusbar expand-notifications'); time.sleep(1.5); x=find('^Passer par Internet$')
-if not x:
-    for y in [z for z in ui() if z.desc in ('Développer','Expand')][:3]: sh('input tap %d %d'%y.mid()); time.sleep(.8)
-    x=find('^Passer par Internet$')
+for _ in range(3): # replier ou déplier : la flèche à la hauteur de la question
+    if x: break
+    n=ui(); q=find(r'^Passer par Internet \?$',n); f=[z for z in n if z.desc in ('Développer','Expand')]
+    if q and f: y=min(f,key=lambda z: abs(z.mid()[1]-q.mid()[1])); sh('input tap %d %d'%y.mid())
+    time.sleep(1.5); x=find('^Passer par Internet$')
 shot('question'); ok('bouton dans la notification',x,texts()[:25]); x and sh('input tap %d %d'%x.mid()); time.sleep(4); sh('cmd statusbar expand-notifications'); time.sleep(1); shot('avancement'); sh('cmd statusbar collapse'); ok('après le oui : vidéo identique',arrivee('video-c3',gros,90),journal()[:700]); p.kill()
 # 4. envoi depuis la galerie, app fermée
 r=http('/galerie',data=open(petit,'rb').read(),_t=90,nom='Filmee.mp4',id='video-d4') if wait(lambda: etat().get('ok'),2) else (go('Reglages'),wait(lambda: etat().get('ok'),15),http('/galerie',data=open(petit,'rb').read(),_t=90,nom='Filmee.mp4',id='video-d4'))[2]
