@@ -1,4 +1,4 @@
-/* Sets & Notes v228 */
+/* Sets & Notes v229 */
 :root{--bg:#faf7f1;--card:#fff;--ink:#2b2119;--mute:#8c8073;--line:#ebe3d5;--acc:#9a6a2b;--acc2:#c9a063;--gold:linear-gradient(135deg,#d2ad6e 0%,#a87631 55%,#7d5420 100%);--rec:#c8372d;--serif:"Marcellus","Cormorant Garamond",Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--bg:#14100c;--card:#1f1913;--ink:#f3ece1;--mute:#a69a89;--line:#33291f;--acc:#cfa25f;--acc2:#e2c08a}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -1907,6 +1907,8 @@ body.minion .view{padding-top:calc(env(safe-area-inset-top) + 58px)}
 .vfail{color:var(--rec);margin:4px 0}.vdiag{display:block;margin-top:4px;color:var(--mute);font-size:11px;word-break:break-all;-webkit-user-select:text;user-select:text}
 /* Envoi de vidéos à l'équipe */
 .vtsh .vtlist{display:flex;flex-direction:column;gap:6px;max-height:38vh;overflow:auto}
+.vssh .brow2 .vth{flex:none;width:64px;height:36px;border-radius:7px;overflow:hidden;background:#1c1c1e;color:#fff;display:flex;align-items:center;justify-content:center}
+.vssh .brow2 .vth img{width:100%;height:100%;object-fit:cover}
 .vtsh .vtrow{display:flex;align-items:center;gap:10px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:14px}
 .vtsh .vtrow input{width:20px;height:20px;flex:none;margin:0 2px}
 .vtsh .vtrow .vth{flex:none;width:64px;height:36px;border-radius:7px;overflow:hidden;background:#1c1c1e;color:#fff;display:flex;align-items:center;justify-content:center}

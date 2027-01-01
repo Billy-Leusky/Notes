@@ -1,4 +1,4 @@
-// Sets & Notes v228
+// Sets & Notes v229
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -5881,14 +5881,14 @@ function prSheetText(scope, takes) {
 }
 async function prisesSheet(scope) {
   document.querySelectorAll('.sheet.prsh').forEach(x => x.remove());
-  const sh = sheet(`<p>🎬 Prises${prName(scope) ? ' · ' + esc(prName(scope)) : ''}</p><small class="calsum prsum"></small><div class="prlist"></div><button class="alt prtxt">📋 Feuille de montage</button><button class="cancel">Fermer</button>`);
+  const sh = sheet(`<p>🎬 Prises${prName(scope) ? ' · ' + esc(prName(scope)) : ''}</p><small class="calsum prsum"></small><button type="button" class="ok prmany hidden">📤 Envoyer plusieurs vidéos</button><div class="prlist"></div><button class="alt prtxt">📋 Feuille de montage</button><button class="cancel">Fermer</button>`);
   sh.classList.add('prsh');
   let takes = [];
   const draw = async () => {
     takes = await prTakes(scope); if (!sh.isConnected) return;
     const nv = takes.reduce((n, t) => n + t.v.length, 0);
     sh.querySelector('.prsum').textContent = takes.length ? takes.length + ' prise' + (takes.length > 1 ? 's' : '') + ' · ' + nv + ' vidéo' + (nv > 1 ? 's' : '') + '. Même numéro = filmé en même temps.' : 'Aucune prise pour l\'instant.';
-    sh.querySelector('.prtxt').classList.toggle('hidden', !takes.length);
+    sh.querySelector('.prtxt').classList.toggle('hidden', !takes.length); sh.querySelector('.prmany').classList.toggle('hidden', takes.reduce((n, t) => n + t.v.filter(x => x.loc).length, 0) < 2);
     html(sh.querySelector('.prlist'), takes.map(t => {
       const here = t.v.filter(x => x.loc), far = t.v.filter(x => !x.loc && user && x.r.owner === user.id && !(x.r.want && x.r.want[myDev]));
       return `<div class="prk" data-pr="${t.n}"><div class="prh"><b>Prise ${t.n}</b><span>${esc([t.t0 ? prHour(t.t0) : '', ...t.songs].filter(Boolean).join(' · '))}</span><button type="button" class="prstar${t.best ? ' on' : ''}" aria-label="Bonne prise" aria-pressed="${t.best}">${t.best ? '★' : '☆'}</button></div>`
@@ -5902,6 +5902,7 @@ async function prisesSheet(scope) {
   // ⭐ et note : gardées sur les vidéos de la prise qu'on a le droit de modifier
   const mark = (t, f) => { const l = t.v.map(x => x.r).filter(r => !r.owner || (user && r.owner === user.id) || canEdit(r.team)); if (!l.length) { toast('Seul celui qui a filmé cette prise (ou un admin) peut la noter.'); return; } for (const r of l) sysEdit('rec', r, f); refreshUI(true); };
   sh.addEventListener('click', async e => {
+    if (e.target.closest('.prmany')) { vidsSheet(takes.flatMap(t => t.v.filter(x => x.loc).map(x => x.r.id))); return; }
     if (e.target.closest('.prtxt')) {
       const t = prSheetText(scope, takes);
       try { if (navigator.share) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); toast('Feuille de montage copiée'); } } catch (x) { if (!x || x.name !== 'AbortError') toast('Impossible de partager ici.'); }
@@ -5913,7 +5914,7 @@ async function prisesSheet(scope) {
     else if (e.target.closest('.prstar')) { haptic(); mark(t, { best: t.best ? 0 : 1 }); }
     else if (e.target.closest('.prnote')) valueSheet('Note de la prise ' + t.n, t.memo, { placeholder: 'Ex. bon chant, caméra floue au début' }, v => mark(t, { memo: clean(v || '') }));
     else if (e.target.closest('.prwant')) { for (const x of t.v) if (!x.loc && user && x.r.owner === user.id) vtWant(x.r); refreshUI(true); pushSoon(); toast(vtWantMsg(t.v.find(x => !x.loc).r, t.v.filter(x => !x.loc).length)); }
-    else if (e.target.closest('.prsend')) await vidShareFiles(t.v.filter(x => x.loc).map(x => vidFile(vidFName(x.r), x.loc.blob)));
+    else if (e.target.closest('.prsend')) await vidShare(t.v.filter(x => x.loc).map(x => ({ r: x.r, v: x.loc })));
   });
   await draw();
 }
@@ -6012,9 +6013,9 @@ async function renderVids(host, parentId) {
   const sig = nT + '|' + list.map(r => r.id + r.title + pm.get(r.id) + (r.best ? '*' : '') + (r.cam ? prCam(r) : '') + (local.has(r.id) ? 1 : 0) + (r.want && r.want[myDev] ? 'w' : '') + (r.xfer && r.xfer.ok ? 'x' : '')).join('/');
   if (host.__sig === sig) return; host.__sig = sig;
   html(host, list.map(r => { const v = local.get(r.id), mine = !r.owner || (user && r.owner === user.id);
-    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '<span class="recico" aria-hidden="true"><i></i>REC</span>'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${prTag(pm.get(r.id), r.best, r.cam && prCam(r))}${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) + (r.from ? ' · de ' + esc(r.fromName || 'un membre') : '') : 'Sur ' + devWhere(r) + (user && r.owner === user.id && r.want && r.want[myDev] ? (r.xfer && r.xfer.ok ? ' · arrive…' : ' · demandée ⏳') : user && r.owner === user.id ? ' · toucher pour la faire venir' : ' (pas envoyée dans le cloud)')}</small></span></button>`; }).join('') + (list.length ? `<button type="button" class="vallk vprk" data-prs="${esc(prScope(parentId))}">${inSet ? 'Prises du set' : 'Les prises'} (${nT}) ›</button>` : '') + (local.size ? '<button type="button" class="vallk">Toutes mes vidéos ›</button>' : ''));
+    return `<button type="button" class="vidc${v ? '' : ' away'}" data-vid="${esc(r.id)}"><span class="vth">${v && v.thumb ? `<img src="${v.thumb}" alt="">` : '<span class="recico" aria-hidden="true"><i></i>REC</span>'}<i>${fmt(r.d)}</i></span><span class="vtx"><b>${prTag(pm.get(r.id), r.best, r.cam && prCam(r))}${esc(r.title || 'Vidéo')}</b><small>${v ? mo(v.blob.size) + ' · ' + dShort(new Date(r.at).toISOString().slice(0, 10)) + (r.from ? ' · de ' + esc(r.fromName || 'un membre') : '') : 'Sur ' + devWhere(r) + (user && r.owner === user.id && r.want && r.want[myDev] ? (r.xfer && r.xfer.ok ? ' · arrive…' : ' · demandée ⏳') : user && r.owner === user.id ? ' · toucher pour la faire venir' : ' (pas envoyée dans le cloud)')}</small></span></button>`; }).join('') + (list.length ? `<button type="button" class="vallk vprk" data-prs="${esc(prScope(parentId))}">${inSet ? 'Prises du set' : 'Les prises'} (${nT}) ›</button>` : '') + (list.filter(r => local.has(r.id)).length > 1 ? `<button type="button" class="vallk vmany" data-vp="${esc(parentId)}">📤 Envoyer plusieurs vidéos</button>` : '') + (local.size ? '<button type="button" class="vallk">Toutes mes vidéos ›</button>' : ''));
 }
-document.addEventListener('click', e => { const b = e.target.closest('.vidc'); if (b) vidSheet(b.dataset.vid); else if (e.target.closest('.vprk')) prisesSheet(e.target.closest('.vprk').dataset.prs); else if (e.target.closest('.vallk')) myVidsSheet(); });
+document.addEventListener('click', e => { const b = e.target.closest('.vidc'); if (b) vidSheet(b.dataset.vid); else if (e.target.closest('.vmany')) vidsSheet(vidsOf(e.target.closest('.vmany').dataset.vp).map(r => r.id)); else if (e.target.closest('.vprk')) prisesSheet(e.target.closest('.vprk').dataset.prs); else if (e.target.closest('.vallk')) myVidsSheet(); });
 async function vidSheet(id) {
   const r = recDocs.get(id); if (!r) return;
   const v = await get('video', id).catch(() => null);
@@ -6059,7 +6060,7 @@ async function vidSheet(id) {
   });
   vid.addEventListener('loadedmetadata', () => { const b = sh.querySelector('.vfail'); if (b) b.remove(); });
   new MutationObserver((_, ob) => { if (!sh.isConnected) { vid.pause(); ob.disconnect(); } }).observe(document.body, { childList: true });
-  sh.querySelector('.vshare').onclick = () => vidShareFiles([vidFile(vidFName(r), v.blob)]);
+  sh.querySelector('.vshare').onclick = () => vidShare([{ r, v }]);
   sh.querySelector('.vsave').onclick = async e => { if (ap) { const b = e.currentTarget; b.disabled = true; if (await apGalNow([id])) b.textContent = '✓ Dans la galerie'; b.disabled = false; return; } const f = vidFile(vidFName(r), v.blob), u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast(/iPhone|iPad|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document ? 'Pour la mettre dans Photos : « Envoyer » › « Enregistrer la vidéo ».' : 'Vidéo enregistrée dans Téléchargements'); };
   const vs = sh.querySelector('.vsend'); if (vs) vs.onclick = () => { sh.remove(); vtSheet(id); };
   if (r.from) sh.querySelector('.vtrk').textContent = 'Reçue de ' + (r.fromName || memberName(r.team, r.from)) + ' le ' + dShort(new Date(r.at).toISOString().slice(0, 10));
@@ -6090,10 +6091,23 @@ async function saveVideo(blob, parentId, team, title, d0, how, x) {
   if (!t.thumb && !t.d) setTimeout(() => toast('⚠️ Vidéo gardée, mais cet appareil n\'arrive pas à la relire. Ouvre-la pour voir le détail.'), 1800);
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
   if (x.end === undefined && apGalOn()) apGalAdd([o.id]); // filmée maintenant : aussi dans la galerie du téléphone (app Android)
-  refreshUI(true); haptic(); actionToast('🎬 Prise ' + o.prise + ' gardée (' + mo(blob.size) + ')', '📤 Envoyer', () => vidShareFiles([vidFile(vidFName(o), blob)]));
+  refreshUI(true); if (!x.quiet) { haptic(); actionToast('🎬 Prise ' + o.prise + ' gardée (' + mo(blob.size) + ')', '📤 Envoyer', () => vidShare([{ r: o, v: { blob, thumb: t.thumb || '' } }])); }
   return o;
 }
 async function freeSpaceTxt() { try { const e = await navigator.storage.estimate(); return e && e.quota ? Math.max(0, e.quota - e.usage) : 0; } catch (e) { return 0; } }
+// Vidéos choisies dans le téléphone (une ou plusieurs) ou filmée à l'instant avec sa caméra : rangées l'une après l'autre
+async function vidImport(l, parentId, team, title, capture) {
+  l = l.sort((a, b) => (a.lastModified || 0) - (b.lastModified || 0)); let n = 0, err = ''; const many = l.length > 1; // dans l'ordre du tournage : les numéros de prise suivent
+  if (!many) toast('Vidéo en cours d\'enregistrement sur l\'appareil…');
+  for (const f of l) {
+    if (many) vtBar('🎬 Import de la vidéo ' + (n + 1) + ' sur ' + l.length + '… garde l\'app ouverte');
+    try { await saveVideo(f, parentId, team, title, 0, 'fichier ' + (f.type || f.name.split('.').pop()), { quiet: many, end: capture ? undefined : f.lastModified && Date.now() - f.lastModified > 60000 ? f.lastModified : 0 }); n++; }
+    catch (e) { err = e && e.name === 'QuotaExceededError' ? 'vidéo trop lourde pour la place disponible sur l\'appareil.' : 'vidéo non gardée : ' + ((e && (e.name + ' ' + (e.message || ''))) || 'erreur'); break; }
+  }
+  if (many) { vtBar(''); if (n) haptic(); }
+  if (err) toast(many ? n + ' vidéo' + (n > 1 ? 's' : '') + ' sur ' + l.length + ' importée' + (n > 1 ? 's' : '') + ' : ' + err : err[0].toUpperCase() + err.slice(1));
+  else if (many) toast('🎬 ' + n + ' vidéos importées');
+}
 // Choix : caméra du téléphone, filmer dans l'app (léger), importer
 async function vidStart(parentId, team, title, ctx) {
   if (rec || vrec) { toast('Un enregistrement est déjà en cours.'); return; }
@@ -6104,14 +6118,14 @@ async function vidStart(parentId, team, title, ctx) {
     <button class="alt vapp"><span class="recico" aria-hidden="true"><i></i>REC</span> Filmer dans l'app<small>léger (720p) · ≈ 9 Mo par minute · 20 min ≈ 180 Mo</small></button>
     <button class="alt vrm">📡 Mode caméra télécommandée<small>cet appareil filme · tu lances et arrêtes depuis ton autre appareil</small></button>
     <button class="alt vctl">🎮 Piloter la caméra d'un autre appareil<small>voir l'image, lancer et arrêter la vidéo à distance</small></button>
-    <button class="alt vimp">Importer une vidéo déjà filmée</button><button class="cancel">Annuler</button>`);
+    <button class="alt vimp">Importer des vidéos déjà filmées<small>une ou plusieurs à la fois</small></button><button class="cancel">Annuler</button>`);
   sh.classList.add('vstartsh');
   const needAcc = () => { if (user && sb) return true; toast('Connecte-toi (☁️) avec le même compte sur les deux appareils pour la télécommande.'); return false; };
   sh.querySelector('.vrm').onclick = () => { if (!needAcc()) return; sh.remove(); vrecOpen(parentId, team, title + ' – ' + dShort(todayISO()), { remote: true, set: ctx.set || null, base: title }); };
   sh.querySelector('.vctl').onclick = () => { if (!needAcc()) return; sh.remove(); camRemote({ set: ctx.set || null, item: ctx.item || null }); };
-  const pick = capture => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'video/*'; if (capture) i.setAttribute('capture', 'environment');
+  const pick = capture => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'video/*'; if (capture) i.setAttribute('capture', 'environment'); else i.multiple = true;
     i.style.cssText = 'position:fixed;left:-9999px;opacity:0'; document.body.append(i); // iPhone : un champ détaché peut perdre la vidéo choisie
-    i.onchange = async () => { const f = i.files && i.files[0]; setTimeout(() => i.remove(), 1000); if (!f) return; sh.remove(); toast('Vidéo en cours d\'enregistrement sur l\'appareil…'); try { await saveVideo(f, parentId, team, title + ' – ' + dShort(todayISO()), 0, 'fichier ' + (f.type || f.name.split('.').pop()), { end: capture ? undefined : f.lastModified && Date.now() - f.lastModified > 60000 ? f.lastModified : 0 }); } catch (e) { toast(e && e.name === 'QuotaExceededError' ? 'Vidéo trop lourde pour la place disponible sur l\'appareil.' : 'Vidéo non gardée : ' + ((e && (e.name + ' ' + (e.message || ''))) || 'erreur')); } };
+    i.onchange = () => { const l = [...i.files || []]; setTimeout(() => i.remove(), 1000); if (!l.length) return; sh.remove(); vidImport(l, parentId, team, title + ' – ' + dShort(todayISO()), capture); };
     i.click(); };
   sh.querySelector('.vcam').onclick = () => pick(true);
   sh.querySelector('.vimp').onclick = () => pick(false);
@@ -7404,6 +7418,58 @@ async function vidShareFiles(files) {
   toast(navigator.share ? 'Ce navigateur ne peut pas partager ce fichier : enregistré dans Téléchargements, envoie-le depuis WhatsApp (📎 › Document ou Galerie).' : 'Vidéo enregistrée dans Téléchargements : envoie-la depuis WhatsApp (📎).');
   return false;
 }
+// ---------- Envoyer plusieurs vidéos à la fois ----------
+// Chrome (Android, ordinateur) refuse plus de 10 fichiers ou 50 Mo par partage. L'app Android (1.5), elle, partage les copies
+// de la galerie sans limite. Sans elle : plusieurs paquets, un toucher par paquet.
+const VS_MAX = 48e6, vsLimited = () => /Android|Chrome\//i.test(navigator.userAgent), vsBig = l => vsLimited() && (l.length > 10 || l.reduce((n, x) => n + x.v.blob.size, 0) > VS_MAX);
+const vsFiles = l => { const used = new Map(); return l.map(({ r, v }) => { const f = vidFile(r ? vidFName(r) : 'Video', v.blob), n = used.get(f.name) || 0; used.set(f.name, n + 1); return n ? new File([f], f.name.replace(/(\.[^.]+)$/, ' (' + (n + 1) + ')$1'), { type: f.type }) : f; }); };
+async function vidShare(l) { if (vsBig(l)) { await vidsSheet(l.map(x => x.id || x.r.id)); return false; } return vidShareFiles(vsFiles(l)); }
+// Vidéos que l'app peut partager depuis la galerie ; null : pas d'app, ou version trop ancienne
+async function apHas(ids) {
+  if (!ap) return null; const r = await apAsk('/copie?do=galerie&ids=' + ids.join(','), true, 5000); if (!r || !r.ok || !Array.isArray(r.gal)) return null;
+  const gone = ids.filter(id => !r.gal.includes(id)); if (gone.some(apInGal)) setPref('apGalOk', JSON.stringify(apJson('apGalOk', []).filter(x => !gone.includes(x)))); // supprimées de la galerie entre-temps
+  return new Set(r.gal);
+}
+async function vidsSheet(ids) {
+  const l = [];
+  for (const id of ids) { const v = await get('video', id).catch(() => null), r = recDocs.get(id); if (v && v.blob && !v.part) l.push({ id, v, r: r && !r.deleted ? r : null }); }
+  if (!l.length) { toast('Aucune vidéo sur cet appareil.'); return; }
+  const sh = sheet(`<p>${l.length > 1 ? 'Envoyer plusieurs vidéos' : 'Envoyer la vidéo'}</p>${l.length > 1 ? '<div class="bulkall"><button type="button" class="ball">Tout cocher</button><button type="button" class="bnone">Tout décocher</button></div>' : ''}
+    <div class="bulklist">${l.map((x, i) => `<label class="brow2"><input type="checkbox" data-i="${i}" checked><div class="vth">${x.v.thumb ? `<img src="${x.v.thumb}" alt="">` : '🎬'}</div><span><b>${x.r ? prTag(prOf(x.r), x.r.best, x.r.cam && prCam(x.r)) : ''}${esc((x.r && x.r.title) || 'Vidéo')}</b><em>${fmt(x.r ? x.r.d : 0)} · ${mo(x.v.blob.size)}</em></span><i class="st"></i></label>`).join('')}</div>
+    <button type="button" class="ok go">Envoyer</button>${user && myTeamsL().length && l.some(x => x.r) ? '<button type="button" class="alt tm">Envoyer à des membres de l\'équipe…</button>' : ''}<small class="rqh vsinfo"></small><button type="button" class="cancel">Annuler</button>`);
+  sh.classList.add('vssh');
+  const box = sh.querySelector('.bulklist'), go = sh.querySelector('.go'), sent = new Set(); let gal = null, busy = false;
+  const picked = () => l.filter((x, i) => box.querySelector(`[data-i="${i}"]`).checked), sum = a => a.reduce((n, x) => n + x.v.blob.size, 0);
+  // Ce qui part au prochain toucher : tout, ou un paquet que Chrome accepte (une vidéo trop lourde seule est enregistrée à la place)
+  const lot = () => { const a = picked(); if (gal || !vsBig(a)) return a; const out = []; for (const x of a) { if (out.length && (out.length >= 10 || sum(out) + x.v.blob.size > VS_MAX)) break; out.push(x); } return out; };
+  const heavy = a => !gal && vsLimited() && a.length === 1 && a[0].v.blob.size > VS_MAX;
+  const upd = () => {
+    const a = picked(), b = lot(), tm = sh.querySelector('.tm');
+    go.disabled = !a.length || busy; if (tm) tm.disabled = !a.some(x => x.r) || busy;
+    if (!busy) go.textContent = !a.length ? 'Envoyer' : heavy(b) ? 'Enregistrer la ' + (sent.size ? 'suivante' : 'première') + ' (' + mo(sum(b)) + ')' : b.length < a.length ? '📤 Envoyer ' + (b.length > 1 ? 'les ' + b.length + (sent.size ? ' suivantes' : ' premières') : 'la ' + (sent.size ? 'suivante' : 'première')) + ' (sur ' + a.length + ')' : '📤 Envoyer ' + (a.length > 1 ? a.length + ' vidéos' : 'la vidéo') + ' (' + mo(sum(a)) + ')';
+    sh.querySelector('.vsinfo').textContent = gal || !vsBig(a) ? 'WhatsApp, Messages, AirDrop, e-mail… selon les apps de ton appareil.' : 'Chrome n\'accepte pas plus de 50 Mo par envoi : ça part en plusieurs fois' + (a.some(x => x.v.blob.size > VS_MAX) ? ', et une vidéo plus lourde est enregistrée dans Téléchargements, à joindre depuis WhatsApp (📎)' : '') + '.' + (isAndroid() ? ' Avec l\'app Android 1.5 (Réglages › App Android), tout part d\'un coup.' : '');
+  };
+  const mark = (a, txt) => { for (const x of a) { const i = l.indexOf(x), st = box.querySelectorAll('.st')[i]; sent.add(x); box.querySelector(`[data-i="${i}"]`).checked = false; st.textContent = txt; st.classList.add('ok1'); } if (picked().length) upd(); else sh.remove(); };
+  box.addEventListener('change', upd);
+  const all_ = on => { box.querySelectorAll('input').forEach(x => { x.checked = on; }); upd(); };
+  if (l.length > 1) { sh.querySelector('.ball').onclick = () => all_(true); sh.querySelector('.bnone').onclick = () => all_(false); }
+  const tm = sh.querySelector('.tm'); if (tm) tm.onclick = () => { const a = picked().filter(x => x.r).map(x => x.id); if (!a.length) return; sh.remove(); vtSheet(a[0], a); };
+  go.onclick = async () => {
+    const a = lot(); if (!a.length || busy) return;
+    if (gal && vsBig(a)) { // par l'app : il faut d'abord une copie de chacune dans la galerie
+      const no = a.filter(x => !gal.has(x.id)), t = Date.now();
+      if (no.length) {
+        busy = true; upd(); go.textContent = 'Préparation…'; await apGalAdd(no.map(x => x.id)); gal = await apHas(l.map(x => x.id)); busy = false; if (!sh.isConnected) return; upd();
+        if (!gal || a.some(x => !gal.has(x.id))) { toast('L\'app n\'a pas pu préparer toutes les vidéos : réessaie.'); return; }
+        if (Date.now() - t > 3500) { go.textContent = '📤 C\'est prêt : ouvrir le partage'; return; } // trop tard pour ce toucher : le navigateur en veut un nouveau
+      }
+      location.href = apLink('envoi?ids=' + a.map(x => x.id).join(',')); mark(a, '✓'); return;
+    }
+    if (heavy(a)) { download(vsFiles(a)[0]); mark(a, '✓ dans Téléchargements'); toast('Vidéo enregistrée dans Téléchargements : joins-la depuis WhatsApp (📎).'); return; }
+    if (await vidShareFiles(vsFiles(a))) mark(a, '✓ envoyée');
+  };
+  upd(); if (ap) { gal = await apHas(l.map(x => x.id)); if (sh.isConnected) upd(); }
+}
 // Petit message avec un bouton (ex. « Envoyer » juste après avoir filmé)
 function actionToast(m, label, fn, ms = 7000) {
   const t = document.createElement('div'); t.className = 'toast tact'; t.append(m);
@@ -7471,7 +7537,7 @@ async function myVidsSheet() {
     if (e.target.closest('.mvsend') && s.length) { const first = s.find(x => x.r); if (!first) return; sh.remove(); vtSheet(first.id, s.filter(x => x.r).map(x => x.id)); return; }
     if (e.target.closest('.mvgal') && s.length) { const b = e.target.closest('.mvgal'); b.disabled = true; await apGalNow(s.map(x => x.id)); b.disabled = false; return; }
     if (e.target.closest('.mvsave') && s.length) {
-      await vidShareFiles(s.map(x => vidFile(x.r ? vidFName(x.r) : x.title, x.v.blob)));
+      await vidShare(s);
       return;
     }
     if (e.target.closest('.mvdel') && s.length) {
@@ -11445,6 +11511,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [229, 'Plusieurs vidéos à la fois dans une note, un chant ou un set : «\u00a0Envoyer plusieurs vidéos\u00a0» sous les vidéos ou dans les prises du set, et «\u00a0Importer des vidéos déjà filmées\u00a0». Sur Android, avec l\'app 1.5, les grosses vidéos partent d\'un coup.'],
   [228, 'Faire venir une vidéo d\'un de tes appareils : en direct sur le même Wi-Fi, plus vite par Internet, et l\'app demande avant d\'y faire passer une grosse vidéo. Sur Android, avec l\'app 1.4, ça continue même app fermée et écran éteint.'],
   [226, 'Android : le son d\'une vidéo lue dans l\'app sort maintenant par les deux haut-parleurs, comme pour les enregistrements.'],
   [225, 'Filmer : si la caméra est encore prise par une autre app, l\'écran reste ouvert et réessaie tout seul, au lieu de se fermer avec «\u00a0Caméra indisponible\u00a0».'],
@@ -11763,6 +11830,7 @@ function helpSheet() {
     <details class="hdet"><summary>Enregistrer</summary><ul>
       <li><b>Enregistrement sauvage</b> : appui long sur +, le raccourci choisi dans les Réglages, ou ⌘/Ctrl + Maj + E. Il est rangé dans « Enregistrements sauvages » (l'icône en forme de bac, en haut de chaque page) : lie-le à un chant, mets-le dans un chant d'un set (« 🎵 Dans un set »), ou fais-en une note.</li>
       <li><b>Repères 📍</b> : dans « Travailler » (⇄ sur un enregistrement) ou le lecteur de répétition, « Repère ici » marque un moment (Refrain, Solo…) ; touche-le pour y revenir, appui long pour le renommer ou le supprimer.</li>
+      <li><b>Plusieurs vidéos à la fois</b> : « 📤 Envoyer plusieurs vidéos » sous les vidéos d'une note ou d'un chant, ou dans « Prises filmées » d'un set. Pour en ajouter plusieurs : bouton Vidéo › « Importer des vidéos déjà filmées ».</li>
       <li><b>Écouteurs Bluetooth</b> : si le son devient faible et de mauvaise qualité après un enregistrement (Android), ferme complètement l'app puis rouvre-la : le téléphone était resté en « mode appel ».</li></ul></details>
     ${isAndroid() ? `<details class="hdet"><summary>App Android</summary><ul>
       <li><b>Écran éteint</b> : un enregistrement continue quand tu éteins l'écran ou changes d'app. La notification permet la pause, les repères et l'arrêt.</li>
