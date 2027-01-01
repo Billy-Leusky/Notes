@@ -1,4 +1,4 @@
-// Sets & Notes v227
+// Sets & Notes v228
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -7637,7 +7637,7 @@ async function vtPush(r, v, soon) {
   if (!vtApart(r.id) && others.some(d => Date.now() - (vtSeen.get(r.id + d) || 0) < 5000)) await vtWait(700);
   if (vtDirs.has(r.id)) { if (await vtDirs.get(r.id).end) { soon(15000); return; } }
   const t = await vtRelay('prend', { id: r.id, size, type, nom: devName() }); if (!t.ok) { soon(60000); return; } if (t.fini) return;
-  if (size > VT_BIG && !others.every(d => net(d) || r.wc && r.wc[d] === 0 && !vtCell())) { await vtRelay('attend', { id: r.id }); vtBar('🎬 ' + vtName(r) + ' (' + vtMo(size) + ') : réponds sur ton autre appareil, ou mets-les sur le même Wi-Fi', () => vtBar('')); soon(20000); return; }
+  if (size > VT_BIG && !others.every(d => net(d) || r.wc && r.wc[d] === 0 && vtMyCost() === 0)) { await vtRelay('attend', { id: r.id }); vtBar('🎬 ' + vtName(r) + ' (' + vtMo(size) + ') : réponds sur ton autre appareil, ou mets-les sur le même Wi-Fi', () => vtBar('')); soon(20000); return; }
   for (let dit = false; ;) {
     if (!r.want || !Object.keys(r.want).some(d => d !== myDev)) { vtBar(''); return; } // annulée
     const a = await vtRelay('liens', { id: r.id, n: 6 }); if (a.parti) { vtBar(''); soon(20000); return; }
@@ -11445,7 +11445,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
-  [227, 'Faire venir une vidéo d\'un de tes appareils : en direct sur le même Wi-Fi, plus vite par Internet, et l\'app demande avant d\'y faire passer une grosse vidéo. Sur Android, avec l\'app 1.4, ça continue même app fermée et écran éteint.'],
+  [228, 'Faire venir une vidéo d\'un de tes appareils : en direct sur le même Wi-Fi, plus vite par Internet, et l\'app demande avant d\'y faire passer une grosse vidéo. Sur Android, avec l\'app 1.4, ça continue même app fermée et écran éteint.'],
   [226, 'Android : le son d\'une vidéo lue dans l\'app sort maintenant par les deux haut-parleurs, comme pour les enregistrements.'],
   [225, 'Filmer : si la caméra est encore prise par une autre app, l\'écran reste ouvert et réessaie tout seul, au lieu de se fermer avec «\u00a0Caméra indisponible\u00a0».'],
   [223, 'App Android 1.2 : en mode scène, le téléphone passe en «\u00a0Ne pas déranger\u00a0». Tes données et tes enregistrements sont copiés dans un dossier du téléphone. Et un widget «\u00a0À travailler\u00a0» fait écouter les chants du prochain set. Mise à jour : Réglages › App Android.'],
