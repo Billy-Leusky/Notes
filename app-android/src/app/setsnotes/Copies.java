@@ -45,6 +45,7 @@ public class Copies extends Service implements Transfert.Hote {
       case "voir": go(c, false); break;
       case "retenu": tenu = id; tenuA = System.currentTimeMillis(); break; // la page fait passer celle-ci elle-même, en direct
       case "net": net(c, id); break;
+      case "galerie": { JSONArray l = new JSONArray(); for (String x : Envoi.ids(q.get("ids"))) if (Galerie.of(c, x) != null) l.put(x); return new JSONObject().put("ok", true).put("gal", l); } // celles que « Envoi » peut partager
       default: ok = false;
     }
     return new JSONObject().put("ok", ok);

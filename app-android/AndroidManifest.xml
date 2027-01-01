@@ -50,6 +50,10 @@
     <activity android:name=".Reveil" android:exported="true" android:theme="@style/Voile" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true">
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="setsnotes" android:host="reveil"/></intent-filter>
     </activity>
+    <!-- Envoie des vidéos de la galerie (bouton touché dans la page) ; n'ouvre que le partage du téléphone -->
+    <activity android:name=".Envoi" android:exported="true" android:theme="@style/Voile" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true">
+      <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="setsnotes" android:host="envoi"/></intent-filter>
+    </activity>
     <activity android:name=".Partage" android:exported="true" android:label="@string/app" android:theme="@style/Voile" android:taskAffinity="" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density">
       <intent-filter android:label="@string/app"><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="video/*"/><data android:mimeType="application/pdf"/><data android:mimeType="application/ogg"/></intent-filter>
       <intent-filter android:label="@string/app"><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/pdf"/></intent-filter>
