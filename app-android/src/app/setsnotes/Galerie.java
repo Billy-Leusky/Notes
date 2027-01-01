@@ -36,6 +36,8 @@ final class Galerie {
       v.clear(); v.put(MediaStore.MediaColumns.IS_PENDING, 0); r.update(u, v, null, null); return true;
     } catch (IOException | RuntimeException e) { Reg.log(c, "copie : " + e); if (u != null) r.delete(u, null, null); return false; }
   }
+  /** La copie dans la galerie d'une vidéo de Sets & Notes, si elle y est encore. */
+  static Uri of(Context c, String id) { String s = Boite.good(id) ? c.getSharedPreferences("galerie", Context.MODE_PRIVATE).getString(id, "") : ""; if (s.isEmpty()) return null; Uri u = Uri.parse(s); return there(c, u) ? u : null; }
   private static boolean there(Context c, Uri u) { try (Cursor k = c.getContentResolver().query(u, new String[] {MediaStore.MediaColumns._ID}, null, null, null)) { return k != null && k.moveToFirst(); } catch (RuntimeException e) { return false; } }
   static String clean(String s, String d) { s = s == null ? "" : s.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "-").trim(); if (s.length() > 120) { int p = s.lastIndexOf('.'); String x = p > 0 && s.length() - p < 6 ? s.substring(p) : ""; s = s.substring(0, 110) + x; } return s.isEmpty() ? d : s; }
 }

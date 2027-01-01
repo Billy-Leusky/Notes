@@ -20,7 +20,7 @@ jobs:
         run: |
           (sudo apt-get install -y -q ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)) > /dev/null 2>&1
           mkdir -p /tmp/b && curl -sfL -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
-          cd app-android && javac --release 11 -encoding UTF-8 -cp /tmp/json.jar -d /tmp/b src/app/setsnotes/{Atom,Mp4,Stereo,RtpMidi,LocalHttp,Boite,Travail,Pont}.java test/*.java
+          cd app-android && javac --release 11 -encoding UTF-8 -cp /tmp/json.jar -d /tmp/b src/app/setsnotes/{Atom,Mp4,Stereo,RtpMidi,LocalHttp,Boite,Travail,Transfert,Pont}.java test/*.java
           ffmpeg -v error -f lavfi -i "sine=440:r=48000:d=6" -ac 2 -c:a aac -b:a 192k -f adts /tmp/son.aac
       - name: Son et vidéo
         run: python3 -u app-android/test/medias.py /tmp/b
@@ -28,6 +28,10 @@ jobs:
         run: python3 -u app-android/test/faux_ipad.py /tmp/b:/tmp/json.jar /tmp/son.aac
       - name: Échanges avec Sets & Notes
         run: python3 -u app-android/test/echanges.py /tmp/b:/tmp/json.jar /tmp/son.aac
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Vidéos entre deux téléphones (direct, Internet, coupures)
+        run: app-android/test/deuxtel.sh /tmp/b:/tmp/json.jar
   apk:
     name: Fabrication
     runs-on: ubuntu-latest
@@ -66,12 +70,19 @@ jobs:
           - { api: '37.2', essai: culte }
           - { api: '34', essai: son }
           - { api: '36', essai: son }
+          - { api: '30', essai: copie }
+          - { api: '34', essai: copie }
+          - { api: '36', essai: copie }
+          - { api: '37.2', essai: copie }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: actions/download-artifact@v4
         with: { name: apk, path: app-android/test }
+      - uses: actions/setup-node@v4
+        if: matrix.essai == 'copie'
+        with: { node-version: '22' }
       - name: Essai
         env: { VRAIE_CLE: "${{ secrets.CLE_ANDROID != '' && '1' || '' }}" } # avec la vraie clé, Chrome vérifie lui-même que l'app et le site vont ensemble
         run: app-android/test/emulateur.sh ${{ matrix.api }} ${{ matrix.essai }}

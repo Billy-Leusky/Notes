@@ -28,7 +28,7 @@
     <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>
     <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
   </queries>
-  <application android:name=".Appli" android:label="@string/app" android:icon="@mipmap/icone" android:theme="@style/App" android:allowBackup="false" android:enableOnBackInvokedCallback="true" android:supportsRtl="false">
+  <application android:name=".Appli" android:label="@string/app" android:icon="@mipmap/icone" android:theme="@style/App" android:allowBackup="false" android:enableOnBackInvokedCallback="true" android:networkSecurityConfig="@xml/reseau" android:supportsRtl="false">
     <!-- le site et l'app sont à la même personne : ouvre le site en plein écran, sans barre d'adresse -->
     <meta-data android:name="asset_statements" android:resource="@string/site"/>
     <activity android:name=".Accueil" android:exported="true" android:theme="@style/Lance" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden|density">
@@ -55,12 +55,15 @@
       <intent-filter android:label="@string/app"><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/pdf"/></intent-filter>
     </activity>
     <service android:name=".Moteur" android:exported="false" android:foregroundServiceType="microphone|connectedDevice"/>
+    <!-- Vidéos d'un appareil à l'autre, app fermée comprise -->
+    <service android:name=".Copies" android:exported="false" android:foregroundServiceType="connectedDevice"/>
+    <service android:name=".Copies$Veille" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
     <!-- Widget « À travailler » : appui sur un chant (invisible), lecture, lignes de la liste -->
     <activity android:name=".Ecouter" android:exported="false" android:theme="@style/Voile" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"/>
     <service android:name=".Lecteur" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
     <service android:name=".ListeTravail" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS"/>
     <!-- Téléphone rallumé en plein mode scène : remet la sonnerie -->
-    <receiver android:name=".Demarrage" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>
+    <receiver android:name=".Demarrage" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
     <service android:name=".Tuile" android:exported="true" android:label="@string/enregistrer" android:icon="@drawable/ic_micro" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
       <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
       <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/><meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>

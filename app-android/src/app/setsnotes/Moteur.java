@@ -38,7 +38,7 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
     net = new ConnectivityManager.NetworkCallback() { @Override public void onAvailable(Network n) { vpn(); } @Override public void onLost(Network n) { vpn(); } @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { vpn(); } };
     cm.registerNetworkCallback(new NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), net);
     work.execute(() -> open(0));
-    main.postDelayed(this::idle, 60_000); tile();
+    main.postDelayed(this::idle, 60_000); tile(); Copies.veille(this);
   }
 
   @Override public int onStartCommand(Intent i, int flags, int id) {
@@ -151,10 +151,11 @@ public class Moteur extends Service implements Pont.Tel, RtpMidi.Listener {
   // ---------- Demandes de la page ----------
   @Override public void etat(JSONObject o) throws JSONException {
     Enregistreur e = enr; JSONObject f = fiche; o.put("rec", new JSONObject().put("on", e != null).put("pause", e != null && e.paused()).put("tu", e != null && e.muted).put("ms", e == null ? 0 : e.ms()).put("id", f == null ? "" : f.optString("id")).put("t", f == null ? "" : f.optString("t")).put("n", marks()));
-    o.put("micro", micOk && Reg.mic(this)).put("perm", Reg.mic(this)).put("batterie", getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())).put("ancienne", Reg.installed(this, "app.setsnotes.midi")).put("ver", Reg.version(this)).put("sdk", Build.VERSION.SDK_INT).put("widgets", Widgets.count(this)).put("gal", true).put("calme", new JSONObject().put("acces", Calme.may(this)).put("on", Calme.on(this))).put("sauve", Sauve.at(this)).put("erreur", error);
+    o.put("micro", micOk && Reg.mic(this)).put("perm", Reg.mic(this)).put("batterie", getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())).put("ancienne", Reg.installed(this, "app.setsnotes.midi")).put("ver", Reg.version(this)).put("sdk", Build.VERSION.SDK_INT).put("widgets", Widgets.count(this)).put("gal", true).put("calme", new JSONObject().put("acces", Calme.may(this)).put("on", Calme.on(this))).put("sauve", Sauve.at(this)).put("erreur", error); Copies.etat(this, o);
   }
   @Override public File temp() { return getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(); }
   @Override public JSONObject galerie(File f, Map<String, String> q) throws Exception { return Galerie.save(this, f, q); }
+  @Override public JSONObject copie(Map<String, String> q) throws Exception { return Copies.page(this, q); }
   @Override public void scene(boolean on) { Calme.set(this, on); changed(); }
   @Override public JSONObject sauves() throws Exception { return Sauve.list(this); }
   @Override public JSONObject sauve(File f, Map<String, String> q) throws Exception { return q.containsKey("id") ? Sauve.sound(this, f, q) : Sauve.data(this, f); }

@@ -21,6 +21,7 @@ final class Pont {
     JSONObject sauves() throws Exception;
     JSONObject sauve(File f, Map<String, String> q) throws Exception; // avec id : un son ; sans : chants, sets et notes
     void regle(Map<String, String> q);
+    JSONObject copie(Map<String, String> q) throws Exception; // vidéos d'un appareil à l'autre
     File temp();
   }
   final Boite boite; private final Tel tel; private final byte[] key; private final LocalHttp http; private final RtpMidi.Listener on; volatile RtpMidi rtp;
@@ -80,6 +81,7 @@ final class Pont {
       case "/rec": r.json(tel.rec(q.arg("do"), q.q)); return;
       case "/recu": if (Boite.good(q.arg("id"))) { boite.taken(q.arg("id"), q.arg("t")); moved(); on.changed(); r.json(ok(true)); } return;
       case "/sets": r.json(ok(true).put("manque", tel.sets(q.text(1 << 19)))); return;
+      case "/copie": r.json(tel.copie(q.q)); return;
       case "/scene": tel.scene(q.arg("on").equals("1")); moved(); r.json(etat(true)); return;
       case "/regle": tel.regle(q.q); r.json(etat(true)); return;
       case "/galerie": case "/sauve": case "/son": { // gros contenu : écrit d'abord à part, puis rangé

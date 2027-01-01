@@ -19,4 +19,9 @@ adb shell 'setprop persist.sys.locale fr-FR; setprop sys.boot_completed 0; setpr
 python3 -u faux_micro.py > /tmp/micro.log 2>&1 &
 echo "prêt en ${SECONDS}s : Android $(adb shell getprop ro.build.version.release), $(adb shell getprop persist.sys.locale)"; grep -iE 'error|warn.*audio|kvm' /tmp/emu.log | head -5
 for i in $(seq 40); do adb shell dumpsys activity activities 2>/dev/null | grep -qi 'resumed.*launcher' && break; sleep 2; done
-for a in SetsNotes aide; do timeout 120 adb install -r $a.apk || rate "$a : installation"; done; adb logcat -c; timeout 1000 python3 -u tel_$ESSAI.py; R=$?; echo '--- micro simulé ---'; tail -5 /tmp/micro.log | cut -c1-300; echo "fini en ${SECONDS}s"; exit $R
+for a in SetsNotes aide; do timeout 120 adb install -r $a.apk || rate "$a : installation"; done; adb logcat -c
+if [ $ESSAI = copie ]; then # l'autre téléphone et le cloud
+  mkdir -p /tmp/b; curl -sfL -o /tmp/json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar; javac --release 11 -encoding UTF-8 -cp /tmp/json.jar -d /tmp/b ../src/app/setsnotes/Transfert.java DeuxTel.java UnTel.java || rate 'autre téléphone'; node --experimental-strip-types nuage.mjs 8799 > /tmp/nuage.log 2>&1 &
+  sleep 2
+fi
+timeout 1000 python3 -u tel_$ESSAI.py; R=$?; echo '--- micro simulé ---'; tail -5 /tmp/micro.log | cut -c1-300; echo "fini en ${SECONDS}s"; exit $R

@@ -7,7 +7,7 @@ rapide, partage depuis les autres apps, liaison MIDI Wi-Fi avec Logic Pro (iPad)
 ## Publier une version
 
 1. Monter le numéro dans `VERSION` (la page « App Android » propose alors la mise à jour).
-2. Pousser sur la branche. GitHub Actions (« App Android ») fabrique l'app, l'essaie sur quatorze téléphones simulés
+2. Pousser sur la branche. GitHub Actions (« App Android ») fabrique l'app, l'essaie sur dix-huit téléphones simulés
    (Android 11 à 17), puis met ce même fichier, `SetsNotes.apk`, dans la release `app-android`.
 
 Les améliorations du site arrivent toutes seules dans l'app : une nouvelle version n'est utile que si ce dossier change.
@@ -34,7 +34,8 @@ publication s'arrête si elle ne correspond plus. La même empreinte est dans `.
 | `Travail`, `Lecteur`, `Ecouter`, `ListeTravail` | widget « À travailler » : sons des prochains sets et lecture |
 | `Pont`, `LocalHttp` | la page parle à l'app sur 127.0.0.1:47816, avec une clé propre au téléphone |
 | `RtpMidi` | liaison MIDI Wi-Fi avec l'iPad |
+| `Transfert`, `Copies` | vidéos d'un appareil à l'autre, app fermée : en direct sur le Wi-Fi (chiffré), sinon par la fonction `video-relay` ; réveil toutes les 15 minutes |
 | `Galerie`, `Partage`, `Boite` | vidéos dans la galerie, fichiers reçus, enregistrements en attente |
 
-`test/echanges.py` et `test/medias.py` vérifient le cœur sans téléphone ; `test/emulateur.sh <API> <ouverture|micro|autour|culte|son>`
+`test/echanges.py` et `test/medias.py` vérifient le cœur sans téléphone, `test/deuxtel.sh` les copies entre deux téléphones (avec la vraie fonction `video-relay` sur un faux cloud) ; `test/emulateur.sh <API> <ouverture|micro|autour|culte|son|copie>`
 lance un téléphone simulé.
