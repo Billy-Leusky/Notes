@@ -1,4 +1,4 @@
-// Sets & Notes v226
+// Sets & Notes v227
 (async () => {
 // ---------- Configuration de la synchronisation (projet Supabase) ----------
 const SB_URL = 'https://hblqrpppbtljrncpjrsy.supabase.co';
@@ -2941,7 +2941,7 @@ function cloudSheet() {
     if (b.classList.contains('now')) { s.remove(); await linkWait(); await sync(true); toast(syncErr ? 'Erreur de synchro : ' + syncErr : navigator.onLine && linked() ? 'Tout est synchronisé' : 'Pas de connexion : la synchro partira toute seule au retour d\'Internet.'); return; }
     if (b.classList.contains('out')) {
       ask('Se déconnecter de cet appareil ? Tes données perso restent ici. Il faudra ton mot de passe pour te reconnecter.', async () => {
-        b.disabled = leaving = true; await flush(); const r = navigator.onLine ? await sb.auth.signOut({ scope: 'local' }) : { error: 1 }; // cet appareil seulement
+        b.disabled = leaving = true; await flush(); await apForget(); const r = navigator.onLine ? await sb.auth.signOut({ scope: 'local' }) : { error: 1 }; // cet appareil seulement
         if (r && r.error) { try { localStorage.removeItem(AUTH_KEY); } catch (e) {} setPref('space', ''); location.reload(); return; } // sans Internet : déconnecté quand même sur cet appareil
         s.remove(); toast('Déconnecté. Tes données perso restent sur cet appareil.');
       }, 'Se déconnecter');
@@ -5912,7 +5912,7 @@ async function prisesSheet(scope) {
     if (c) vidSheet(c.dataset.prv);
     else if (e.target.closest('.prstar')) { haptic(); mark(t, { best: t.best ? 0 : 1 }); }
     else if (e.target.closest('.prnote')) valueSheet('Note de la prise ' + t.n, t.memo, { placeholder: 'Ex. bon chant, caméra floue au début' }, v => mark(t, { memo: clean(v || '') }));
-    else if (e.target.closest('.prwant')) { for (const x of t.v) if (!x.loc && user && x.r.owner === user.id) sysEdit('rec', x.r, { want: { ...(x.r.want || {}), [myDev]: Date.now() } }); refreshUI(true); pushSoon(); toast('Demande enregistrée : les vidéos arriveront quand l\'app sera ouverte sur les appareils qui ont filmé.'); }
+    else if (e.target.closest('.prwant')) { for (const x of t.v) if (!x.loc && user && x.r.owner === user.id) vtWant(x.r); refreshUI(true); pushSoon(); toast(vtWantMsg(t.v.find(x => !x.loc).r, t.v.filter(x => !x.loc).length)); }
     else if (e.target.closest('.prsend')) await vidShareFiles(t.v.filter(x => x.loc).map(x => vidFile(vidFName(x.r), x.loc.blob)));
   });
   await draw();
@@ -6020,15 +6020,18 @@ async function vidSheet(id) {
   const v = await get('video', id).catch(() => null);
   const mine = !r.owner || (user && r.owner === user.id), can = mine || canEdit(r.team);
   if (!v) {
-    const own = user && r.owner === user.id, asked = own && r.want && r.want[myDev];
+    const own = user && r.owner === user.id, asked = own && r.want && r.want[myDev], wnAsk = asked && r.xfer && r.xfer.att && !(r.wnet && r.wnet[myDev]);
     const sh = sheet(`<p>🎬 Prise ${prOf(r)}${r.cam ? ' · ' + esc(prCam(r)) : ''} · ${esc(r.title || 'Vidéo')}</p><small class="calsum">${own
-      ? asked ? (r.xfer && r.xfer.ok ? '⬇︎ La vidéo est prête : elle arrive sur cet appareil (garde l\'app ouverte).' : '⏳ Demandée le ' + dShort(new Date(r.want[myDev]).toISOString().slice(0, 10)) + '. Elle arrivera ici dès que l\'app sera ouverte (avec Internet) sur ' + devWhere(r) + '. Elle passe par le cloud seulement le temps de la copie.')
-        : 'Cette vidéo est sur ' + devWhere(r) + ' : les vidéos ne vont pas dans le cloud. Tu peux la faire venir ici : elle sera copiée la prochaine fois que l\'app sera ouverte sur ' + devWhere(r) + '.'
+      ? asked ? wnAsk ? '⏸ Pas de lien direct entre tes appareils. Par Internet, il faut l\'envoyer puis la recevoir : environ ' + mo(r.xfer.size * 2) + '. Sinon, mets-les sur le même Wi-Fi, avec l\'app ouverte.'
+        : r.xfer && r.xfer.tid ? '⬇︎ Elle arrive' + (vtPct.get(id) ? ' : ' + vtPct.get(id) + ' %' : '') + (vtAppOn() ? '. Tu peux fermer l\'app.' : ' (garde l\'app ouverte).')
+        : '⏳ Demandée le ' + dShort(new Date(r.want[myDev]).toISOString().slice(0, 10)) + '. Elle arrivera dès que ' + devWhere(r) + ' sera joignable : avec l\'app Android, même fermée (compte jusqu\'à 15 minutes) ; sur iPad ou iPhone, l\'app doit être ouverte à l\'écran.'
+        : 'Cette vidéo est sur ' + devWhere(r) + ' : les vidéos ne vont pas dans le cloud. Tu peux la faire venir ici. Sur le même Wi-Fi, elle passe en direct d\'un appareil à l\'autre ; sinon par Internet, le temps de la copie.'
       : 'Cette vidéo est restée sur ' + devWhere(r) + ' : les vidéos ne sont pas envoyées dans le cloud, pour ne pas le remplir. Pour l\'avoir, demande-la (bouton « Envoyer à des membres de l\'équipe » sur l\'appareil qui l\'a filmée).'}</small>
-      ${own && sb ? asked ? '<button class="alt vwantx">Annuler la demande</button>' : '<button class="ok vwant">Faire venir sur cet appareil</button>' : ''}${can ? '<button class="alt vdel">Retirer de la liste</button>' : ''}<button class="cancel">Fermer</button>`);
+      ${own && sb ? asked ? (wnAsk ? '<button class="ok vwantn">Passer par Internet</button>' : '') + '<button class="alt vwantx">Annuler la demande</button>' : '<button class="ok vwant">Faire venir sur cet appareil</button>' : ''}${can ? '<button class="alt vdel">Retirer de la liste</button>' : ''}<button class="cancel">Fermer</button>`);
     const d = sh.querySelector('.vdel'); if (d) d.onclick = () => { sh.remove(); vidRemove(r); refreshUI(true); };
-    const w = sh.querySelector('.vwant'); if (w) w.onclick = () => { sh.remove(); sysEdit('rec', r, { want: { ...(r.want || {}), [myDev]: Date.now() } }); refreshUI(true); pushSoon(); toast('Demande enregistrée : la vidéo arrivera quand l\'app sera ouverte sur ' + devWhere(r) + '.'); };
-    const wx = sh.querySelector('.vwantx'); if (wx) wx.onclick = () => { sh.remove(); const want = { ...(r.want || {}) }; delete want[myDev]; sysEdit('rec', r, Object.keys(want).length ? { want } : { want: {}, xfer: null }); if (!Object.keys(want).length && r.xfer && r.xfer.tid) vtCall({ op: 'cancel', tid: r.xfer.tid }).catch(() => {}); refreshUI(true); pushSoon(); toast('Demande annulée'); };
+    const w = sh.querySelector('.vwant'); if (w) w.onclick = () => { sh.remove(); vtWant(r); refreshUI(true); pushSoon(); toast(vtWantMsg(r)); };
+    const wx = sh.querySelector('.vwantx'); if (wx) wx.onclick = async () => { sh.remove(); const d = vtDirs.get(id); if (d) d.close(false); try { await vtUnwant(r); toast('Demande annulée'); } catch (e) { toast('Pas de connexion : réessaie dans un moment.'); } refreshUI(true); };
+    const wn = sh.querySelector('.vwantn'); if (wn) wn.onclick = () => { sh.remove(); vtNet(r); };
     return;
   }
   if (!vidUrls[id]) vidUrls[id] = URL.createObjectURL(v.blob);
@@ -6460,7 +6463,7 @@ function camJoin() {
   camReady = new Promise((res, rej) => {
     try {
       camCh = sb.channel('cam-' + user.id, { config: { private: true, broadcast: { self: false } } });
-      for (const ev of ['st', 'hello', 'cmd', 'saved', 'bye', 'rtc', 'mark', 'logic']) camCh.on('broadcast', { event: ev }, ({ payload }) => { camCount(ev.length + JSON.stringify(payload || {}).length + 60); for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
+      for (const ev of ['st', 'hello', 'cmd', 'saved', 'bye', 'rtc', 'mark', 'logic', 'vt']) camCh.on('broadcast', { event: ev }, ({ payload }) => { camCount(ev.length + JSON.stringify(payload || {}).length + 60); for (const f of camOn.get(ev) || []) { try { f(payload || {}); } catch (e) { console.warn(e); } } });
       let done = false;
       camCh.subscribe(st => {
         if (st === 'SUBSCRIBED' && !done) { done = true; res(camCh); }
@@ -6759,7 +6762,7 @@ function apSync(r) {
   else if (!n.on && rec && rec.tel) apBye(); // arrêté depuis le téléphone (deux appuis, notification, widget)
   if (r.boite) apBox();
   if (r.ipad && r.ipad.length && !lgMine()) { setPref('lgLocal', '1'); lgRelay(); } // ce téléphone est celui qui parle à Logic
-  apGalRun(); apSets(); apScene(); apSav();
+  apGalRun(); apSets(); apScene(); apSav(); apCopie(r);
 }
 // Réveil de l'app, si le téléphone l'a arrêtée (il faut qu'un bouton vienne d'être touché)
 async function apWake() {
@@ -6825,6 +6828,7 @@ async function apBox0() {
   const r = await apAsk('/boite', false, 6000); let n = 0, last = null, share = null;
   for (const x of (r && r.l) || []) {
     if (x.k === 'partage') { if (!apSeen.has(x.id)) share = x; continue; }
+    if (x.k === 'video') { await apVideo(x).catch(e => { console.warn('vidéo du téléphone', e); if (e && e.name === 'QuotaExceededError') toast('Plus de place pour ranger la vidéo ici : elle reste dans la galerie.'); }); continue; }
     const w = await apTake(x).catch(e => { console.warn('enregistrement du téléphone', e); if (e && e.name === 'QuotaExceededError') toast('Plus de place pour ranger l\'enregistrement ici : il reste gardé dans le téléphone.'); return null; });
     if (w === 'boite') { n++; last = x; }
   }
@@ -7535,76 +7539,208 @@ async function vtRun(force) {
 }
 // Édition faite par l'app (pas par la personne) : n'entre pas dans « Annuler »
 function sysEdit(kind, o, f) { const u = undoing; undoing = true; try { edit(kind, o, f); } finally { undoing = u; } }
-// Faire venir une vidéo d'un appareil à l'autre (même compte) :
-// l'appareil qui demande ajoute son identifiant dans « want » ; l'appareil qui a la vidéo l'envoie
-// (morceaux de 8 Mo) et l'indique dans « xfer » ; l'appareil qui a demandé la télécharge, puis tout est effacé.
+// ---------- Faire venir une vidéo d'un appareil à l'autre (même compte) ----------
+// L'appareil qui demande ajoute son identifiant dans « want » (et dans « wc » : 0 connexion libre, 1 forfait, -1 inconnue).
+// Trois chemins, toujours par morceaux de 8 Mo, et chacun reprend là où l'autre s'est arrêté :
+//  1. l'app Android fait tout elle-même, même fermée, quand elle est là (et que la vidéo est dans la galerie, pour envoyer) ;
+//  2. en direct d'une page à l'autre (WebRTC), seulement sur le même réseau : rien ne passe par Internet ;
+//  3. par le cloud (fonction « video-relay »), le temps de la copie. Au-delà de 50 Mo, on demande d'abord, sauf connexions libres connues.
+const VT_BIG = 50 * 1024 * 1024, VT_DC = 64 * 1024;
+async function vtRelay(op, b) { const { data, error } = await sb.functions.invoke('video-relay', { body: { op, dev: myDev, ...b } }); if (error) throw error; if (!data || data.enabled === false) throw new Error('indisponible'); if (data.error && !data.parti) throw new Error(data.error); return data; }
+const vtMyCost = () => { if (ap && ap.copie) return ap.copie.cher ? 1 : 0; const c = navigator.connection; return c && c.type === 'wifi' ? 0 : c && c.type === 'cellular' ? 1 : -1; };
+const vtList = () => user ? [...recDocs.values()].filter(r => r.video && !r.deleted && r.owner === user.id && r.want && Object.keys(r.want).length) : [];
+const vtAppOn = () => !!(ap && ap.copie && user && String(ap.copie.j || '').startsWith(user.id + '.' + myDev + '.')); // l'app sait copier pour ce compte
+const vtName = r => '« ' + (r.title || 'Vidéo') + ' »', vtMo = s => mo(s);
+let vtAwake = false; const vtDirs = new Map(), vtSaid = new Set(), vtSeen = new Map(), vtPct = new Map(); // directs en cours ; questions posées ; appareils qui attendent
+function vtWant(r) { const w = { ...(r.wnet || {}) }; delete w[myDev]; sysEdit('rec', r, { want: { ...(r.want || {}), [myDev]: Date.now() }, wc: { ...(r.wc || {}), [myDev]: vtMyCost() }, wnet: w }); vtSaid.delete(r.id); vtTried.delete(r.id); vtAgain(2500); }
+const vtWantMsg = (r, n) => 'Demande enregistrée : ' + (n > 1 ? 'les vidéos arriveront' : 'la vidéo arrivera') + ' dès que ' + devWhere(r) + ' sera joignable' + (vtAppOn() ? ', même si tu fermes l\'app ici.' : '. Garde l\'app ouverte ici.');
+async function vtUnwant(r) {
+  const cut = o => { const x = { ...(o || {}) }; delete x[myDev]; return x; }, want = cut(r.want); await vtRelay('recu', { id: r.id });
+  sysEdit('rec', r, { want, wnet: cut(r.wnet), wc: cut(r.wc), ...(Object.keys(want).length ? {} : { xfer: null }) }); pushSoon(); if (vtAppOn()) apAsk('/copie?do=voir', true);
+}
+async function vtNet(r) { // « oui, passe par Internet »
+  sysEdit('rec', r, { wnet: { ...(r.wnet || {}), [myDev]: Date.now() } }); pushSoon();
+  if (vtAppOn()) await apAsk('/copie?do=net&id=' + r.id, true, 6000); else await vtRelay('net', { id: r.id }).catch(() => {});
+  toast('D\'accord : ' + vtName(r) + ' passe par Internet.'); vtRun();
+}
+function vtAsk(r, size) { // une fois par demande ; ensuite, la réponse reste possible dans la fenêtre de la vidéo
+  if (vtSaid.has(r.id) || vrec || document.hidden || document.querySelector('.sheet')) return; vtSaid.add(r.id);
+  const sh = sheet(`<p>Passer par Internet ?</p><small class="calsum">Pas de lien direct entre tes appareils pour ${esc(vtName(r))} (${vtMo(size)}).<br><br>Par Internet, il faut l'envoyer puis la recevoir : environ <b>${vtMo(size * 2)}</b> en tout. Sinon, mets les deux appareils sur le même Wi-Fi, avec l'app ouverte : elle passera en direct.</small><button type="button" class="ok">Passer par Internet</button><button type="button" class="cancel">Attendre le Wi-Fi</button>`);
+  sh.querySelector('.ok').onclick = () => { sh.remove(); haptic(); vtNet(r); };
+}
+// Morceaux déjà reçus
+const vtKey = tid => 'sx.' + tid, vtHave = async tid => new Set((await all('video')).filter(y => y.part === vtKey(tid)).map(y => +y.id.split('~')[1]));
+const vtPut = (tid, p, blob) => put('video', { id: vtKey(tid) + '~' + String(p).padStart(5, '0'), part: vtKey(tid), blob });
+const vtLen = (x, p) => Math.min(VT_PART, x.size - p * VT_PART);
+function vtShow(r, out, pct, how, who) { vtPct.set(r.id, pct); vtBar((out ? '⬆︎ ' : '⬇︎ ') + vtName(r) + (out ? ' vers ton autre appareil' : ' depuis ' + (who || 'ton autre appareil')) + ' : ' + pct + ' % · ' + how + ' · garde l\'app ouverte'); }
+// Range une vidéo arrivée (page ou app), l'annonce, puis retire la demande
+async function vtStore(r, blob, from, gal) {
+  const t = await vidThumb(blob); await put('video', { id: r.id, blob, thumb: t.thumb || '', at: Date.now(), how: 'copiée depuis ' + (from || 'un autre appareil') });
+  if (!(await vidCheck(r.id, blob.size))) { await del('video', r.id).catch(() => {}); throw new Error('rangement'); }
+  if (gal) { const ok = apJson('apGalOk', []); if (!ok.includes(r.id)) setPref('apGalOk', JSON.stringify([...ok, r.id].slice(-500))); } else if (apGalOn()) apGalAdd([r.id]);
+  haptic(); refreshUI(true); toast('🎬 ' + vtName(r) + ' est arrivée sur cet appareil');
+}
+async function vtDone(r, x) {
+  const parts = (await all('video')).filter(y => y.part === vtKey(x.tid)).sort((a, b) => a.id.localeCompare(b.id)); if (parts.length !== x.parts) throw new Error('morceaux');
+  let blob; try { blob = await solidBlob(parts.map(y => y.blob), x.type || 'video/mp4'); } catch (e) { blob = new Blob(parts.map(y => y.blob), { type: x.type || 'video/mp4' }); }
+  if (blob.size !== x.size) { for (const y of parts) await del('video', y.id); throw new Error('taille'); }
+  await vtStore(r, blob, x.from); for (const y of parts) await del('video', y.id); vtBar(''); await vtUnwant(r);
+}
+// Trois transferts à la fois, chacun réessayé quatre fois
+async function vtMany(urls, f) {
+  const l = Object.entries(urls); let bad = false;
+  await Promise.all([0, 1, 2].map(async () => { for (let e; !bad && (e = l.shift());) { while (vrec) await vtWait(1000); /* on filme : le transfert attend */ let ok = false; for (let a = 0; a < 4 && !ok && !bad; a++) { try { ok = await f(+e[0], e[1]); } catch (x) { if (x && x.name === 'QuotaExceededError') { bad = x; break; } } if (!ok) await vtWait(1500 * (a + 1)); } if (!ok && !bad) bad = new Error('réseau'); } }));
+  if (bad) throw bad;
+}
+let vtAgainT = 0; const vtAgain = ms => { clearTimeout(vtAgainT); vtAgainT = setTimeout(() => { if (vtList().length) vtRun(); }, ms); };
+const vtTried = new Map(); // dernier essai en direct
 async function vtSelf() {
-  if (!user) return;
-  const list = [...recDocs.values()].filter(r => r.video && !r.deleted && r.owner === user.id && r.want && Object.keys(r.want).length);
-  for (const r of list) {
-    const v = await get('video', r.id).catch(() => null), x = r.xfer;
-    // je l'ai demandée et elle est prête : téléchargement
-    if (!v && r.want[myDev]) {
-      if (!x || !x.ok || !x.tid) continue;
-      const key = 'sx.' + x.tid, have = new Set((await all('video')).filter(y => y.part === key).map(y => +y.id.split('~')[1]));
-      const need = []; for (let p = 0; p < x.parts; p++) if (!have.has(p)) need.push(p);
-      let got = have.size;
-      try {
-        for (let i = 0; i < need.length; i += 20) {
-          const batch = need.slice(i, i + 20), { urls } = await vtCall({ op: 'mine-get', tid: x.tid, keys: batch.map(p => '0-' + p) });
-          for (const p of batch) {
-          while (vrec) await vtWait(1000); // on filme : le transfert attend
-            let blob = null;
-            for (let a = 0; a < 4 && !blob; a++) { try { const res = await fetch(urls['0-' + p]); if (res.ok) blob = await res.blob(); } catch (e) {} if (!blob) await vtWait(1500 * (a + 1)); }
-            if (!blob) throw new Error('réseau');
-            await put('video', { id: key + '~' + String(p).padStart(5, '0'), part: key, blob });
-            got++; vtBar('⬇︎ « ' + (r.title || 'Vidéo') + ' » depuis ' + (x.from || 'ton autre appareil') + ' : ' + Math.round(got / x.parts * 100) + ' %');
-          }
-        }
-      } catch (e) {
-        if (/introuvable|expir/i.test(String(e && e.message))) { sysEdit('rec', r, { xfer: null }); pushSoon(); continue; } // copie expirée : l'autre appareil la renverra
-        throw e;
-      }
-      const parts = (await all('video')).filter(y => y.part === key).sort((a, b) => a.id.localeCompare(b.id));
-      let blob; try { blob = await solidBlob(parts.map(y => y.blob), x.type || 'video/mp4'); } catch (e) { blob = new Blob(parts.map(y => y.blob), { type: x.type || 'video/mp4' }); }
-      const t = await vidThumb(blob);
-      await put('video', { id: r.id, blob, thumb: t.thumb || '', at: Date.now(), how: 'copiée depuis ' + (x.from || 'un autre appareil') });
-      if (!(await vidCheck(r.id, blob.size))) { await del('video', r.id).catch(() => {}); throw new Error('rangement'); }
-      for (const y of parts) await del('video', y.id);
-      if (apGalOn()) apGalAdd([r.id]);
-      const want = { ...r.want }; delete want[myDev];
-      if (Object.keys(want).length) sysEdit('rec', r, { want }); else { sysEdit('rec', r, { want: {}, xfer: null }); vtCall({ op: 'cancel', tid: x.tid }).catch(() => {}); }
-      pushSoon(); vtBar(''); haptic(); refreshUI(true);
-      toast('🎬 « ' + (r.title || 'Vidéo') + ' » est arrivée sur cet appareil');
-      continue;
+  const list = vtList(); vtNear(list.length > 0); if (!list.length) { vtPct.clear(); return; }
+  let go = false, again = 0; const soon = ms => { again = again ? Math.min(again, ms) : ms; }, inMe = [], out = [];
+  for (const r of list) { const v = await get('video', r.id).catch(() => null), have = !!(v && v.blob); if (r.want[myDev]) inMe.push([r, have]); else if (have) out.push([r, v]); }
+  vtAwake = true;
+  try {
+    for (const [r, v] of out) {
+      if (vtAppOn() && apInGal(r.id)) { go = true; continue; } // l'app s'en charge, même fermée ensuite
+      await vtPush(r, v, soon);
     }
-    // j'ai la vidéo et un autre appareil la demande : envoi
-    if (v && v.blob && Object.keys(r.want).some(d => d !== myDev)) {
-      const fresh = x && x.tid && Date.now() - (x.at || 0) < (x.ok ? 6 * DAY : DAY);
-      if (fresh && (x.ok || x.by !== myDev)) continue; // déjà prête, ou un autre appareil s'en occupe
-      const size = v.blob.size, parts = Math.max(1, Math.ceil(size / VT_PART));
-      const tid = fresh && x.by === myDev ? x.tid : uid();
-      if (!fresh || x.tid !== tid) { sysEdit('rec', r, { xfer: { tid, by: myDev, from: devName(), at: Date.now(), parts, size, type: (v.blob.type || 'video/mp4').split(';')[0], ok: 0 } }); pushSoon(); }
-      const dk = 'selfUp-' + tid; let done; try { done = new Set(JSON.parse(pref(dk, '[]'))); } catch (e) { done = new Set(); }
-      const need = []; for (let p = 0; p < parts; p++) if (!done.has(p)) need.push(p);
-      for (let i = 0; i < need.length; i += 20) {
-        const batch = need.slice(i, i + 20), { urls } = await vtCall({ op: 'put', tid, keys: batch.map(p => '0-' + p) });
-        for (const p of batch) {
-          while (vrec) await vtWait(1000); // on filme : le transfert attend
-          const part = v.blob.slice(p * VT_PART, Math.min(size, (p + 1) * VT_PART));
-          let ok = false;
-          for (let a = 0; a < 4 && !ok; a++) { try { const res = await fetch(urls['0-' + p], { method: 'PUT', body: part }); ok = res.ok; } catch (e) {} if (!ok) await vtWait(1500 * (a + 1)); }
-          if (!ok) throw new Error('réseau');
-          done.add(p); setPref(dk, JSON.stringify([...done]));
-          vtBar('⬆︎ « ' + (r.title || 'Vidéo') + ' » vers ton autre appareil : ' + Math.round(done.size / parts * 100) + ' % · garde l\'app ouverte');
-        }
-      }
-      try { localStorage.removeItem(dk); } catch (e) {}
-      sysEdit('rec', r, { xfer: { ...(r.xfer || {}), tid, by: myDev, from: devName(), parts, size, ok: 1, at: Date.now() } });
-      pushSoon(); vtBar('');
-      toast('🎬 « ' + (r.title || 'Vidéo') + ' » envoyée vers ton autre appareil');
+    for (const [r, have] of inMe) {
+      if (have) { await vtUnwant(r); continue; } // déjà là : il ne restait qu'à le dire
+      if (vtAppOn() && (ap.copie.l || []).some(x => x.id === r.id && (x.voie === 'direct' || x.voie === 'internet'))) continue;
+      if (Date.now() - (vtTried.get(r.id) || 0) > 60000 && await vtDirect(r)) { vtAwake = true; continue; }
+      vtAwake = true;
+      if (vtAppOn()) { go = true; const x = r.xfer; if (x && x.att && !(r.wnet && r.wnet[myDev])) vtAsk(r, x.size); soon(30000); continue; }
+      await vtPull(r, soon);
     }
+    if (go) await apAsk('/copie?do=go', true, 6000);
+  } finally { vtAwake = false; if (again) vtAgain(again); }
+}
+// Par le cloud : recevoir ce qui est déjà arrivé, pendant que l'autre appareil envoie encore
+async function vtPull(r, soon) {
+  let x = null, idle = 0;
+  for (;;) {
+    if (!r.want || !r.want[myDev] || r.deleted) { vtBar(''); return; }
+    const c = r.xfer; if (!c || !c.tid) { soon(20000); return; }
+    if (!(r.wnet && r.wnet[myDev]) && (c.att || vtCell() && c.size > VT_BIG)) { vtBar(''); vtAsk(r, c.size); soon(30000); return; }
+    const have = await vtHave(x ? x.tid : c.tid), a = await vtRelay('morceaux', { id: r.id, have: [...have], n: 9 }); if (a.parti) { vtBar(''); soon(20000); return; }
+    if (!x || x.tid !== a.tid) { const other = x || a.tid !== c.tid; x = { tid: a.tid, parts: a.parts, size: a.size, type: a.type, from: c.from }; if (other) continue; }
+    if (have.size >= x.parts) { await vtDone(r, x); return; }
+    if (!Object.keys(a.urls).length) { if (++idle > 12) { vtBar(''); soon(20000); return; } vtShow(r, 0, Math.round(have.size / x.parts * 100), 'par Internet', x.from); await vtWait(3000); continue; }
+    idle = 0; let n = have.size;
+    await vtMany(a.urls, async (p, u) => { const s = await fetch(u); if (!s.ok) return false; const b = await s.blob(); if (b.size !== vtLen(x, p)) return false; await vtPut(x.tid, p, b); vtShow(r, 0, Math.round(++n / x.parts * 100), 'par Internet', x.from); return true; });
   }
+}
+async function vtPush(r, v, soon) {
+  const others = Object.keys(r.want).filter(d => d !== myDev), size = v.blob.size, type = (v.blob.type || 'video/mp4').split(';')[0], net = d => r.wnet && r.wnet[d];
+  if (r.xfer && r.xfer.ok && r.xfer.by === myDev && r.xfer.size === size && Date.now() - r.xfer.at < 6 * DAY) return; // déjà dans le cloud
+  camSay('vt', { q: 'ici', id: r.id }); for (let i = 0; i < 16 && !vtDirs.has(r.id) && others.some(d => Date.now() - (vtSeen.get(r.id + d) || 0) > 60000); i++) await vtWait(500); // l'autre page est ouverte ? elle va demander en direct
+  if (!vtApart(r.id) && others.some(d => Date.now() - (vtSeen.get(r.id + d) || 0) < 5000)) await vtWait(700);
+  if (vtDirs.has(r.id)) { if (await vtDirs.get(r.id).end) { soon(15000); return; } }
+  const t = await vtRelay('prend', { id: r.id, size, type, nom: devName() }); if (!t.ok) { soon(60000); return; } if (t.fini) return;
+  if (size > VT_BIG && !others.every(d => net(d) || r.wc && r.wc[d] === 0 && !vtCell())) { await vtRelay('attend', { id: r.id }); vtBar('🎬 ' + vtName(r) + ' (' + vtMo(size) + ') : réponds sur ton autre appareil, ou mets-les sur le même Wi-Fi', () => vtBar('')); soon(20000); return; }
+  for (let dit = false; ;) {
+    if (!r.want || !Object.keys(r.want).some(d => d !== myDev)) { vtBar(''); return; } // annulée
+    const a = await vtRelay('liens', { id: r.id, n: 6 }); if (a.parti) { vtBar(''); soon(20000); return; }
+    if (!a.reste) break; let left = a.reste; const pct = () => vtShow(r, 1, Math.round((a.parts - left) / a.parts * 100), 'par Internet'); pct();
+    await vtMany(a.urls, async (p, u) => { const s = await fetch(u, { method: 'PUT', body: v.blob.slice(p * VT_PART, Math.min(size, (p + 1) * VT_PART)) }); if (s.ok) { left--; pct(); if (!dit) { dit = true; camSay('vt', { q: 'nuage', id: r.id }); } } return s.ok; }); // dès le premier morceau, l'autre page commence à recevoir
+  }
+  vtBar(''); toast('🎬 ' + vtName(r) + ' est envoyée : ton autre appareil la reçoit');
+}
+// ---------- Lien direct d'une page à l'autre ----------
+// On se trouve par le canal privé du compte (celui de la caméra télécommandée) ; la vidéo, elle, ne quitte pas le réseau local.
+let vtOff = null;
+function vtNear(on) { // à l'écoute tant qu'une vidéo est demandée
+  if (!on) { if (vtOff && !vtDirs.size) { vtOff(); vtOff = null; } return; } if (vtOff || !window.RTCPeerConnection) return;
+  const un = camListen('vt', m => vtHear(m).catch(e => console.warn('lien direct', e))); vtOff = () => { un(); camLeave(); };
+  camJoin().catch(() => { un(); camUsers = Math.max(0, camUsers - 1); vtOff = null; });
+}
+async function vtHear(m) {
+  if (m.to && m.to !== myDev) return; const d = vtDirs.get(m.id), r = recDocs.get(m.id); if (!r || !user || r.owner !== user.id) return;
+  if (m.q === 'ici') { if (r.want && r.want[myDev] && !d && !document.hidden) { vtTried.delete(m.id); clearTimeout(vtHear.t); vtHear.t = setTimeout(() => vtRun(), 200); } return; }
+  if (m.q === 'nuage') { if (r.want && r.want[myDev]) { vtTried.set(m.id, Date.now()); await sync().catch(() => {}); vtRun(); } return; }
+  if (m.q === 'veux') {
+    vtSeen.set(m.id + m.from, Date.now()); if (d || vrec || vtApart(m.id) || m.app && vtAppOn() && apInGal(m.id)) return; // deux apps Android : elles se débrouillent mieux entre elles
+    const v = await get('video', m.id).catch(() => null); if (!v || !v.blob || vtDirs.has(m.id)) return; vtServe(r, v, m.from); return;
+  }
+  if (d && d.from === m.from || d && !d.from) d.hear(m);
+}
+const vtFails = new Map(), vtApart = id => Date.now() - (vtFails.get(id) || 0) < 15000; // vient d'échouer : on laisse le cloud passer
+// Même réseau ? Les deux appareils s'y voient avec la même adresse publique (ou aucune). Sinon, le « direct » passerait par Internet sans le dire.
+const vtPub = sdp => new Set([...String(sdp).matchAll(/candidate:\S+ \d+ udp \d+ ([\d.]+) \d+ typ srflx/gi)].map(x => x[1]));
+async function vtSame(d) {
+  const hit = () => [...d.mine].some(x => d.his.has(x)); for (let i = 0; i < 8 && !hit(); i++) await vtWait(200); if (hit()) return true; if (!d.mine.size && !d.his.size) return true; // pas d'Internet du tout : forcément le réseau local
+  const by = new Map(); let p = null; (await d.pc.getStats()).forEach(x => { by.set(x.id, x); if (x.type === 'candidate-pair' && x.nominated && x.state === 'succeeded') p = x; });
+  return !!p && [p.localCandidateId, p.remoteCandidateId].every(k => (by.get(k) || {}).candidateType === 'host');
+}
+function vtLink(id, from, hear) { // commun aux deux côtés
+  let done; const d = { from, pc: null, mine: new Set(), his: new Set(), wait: [], end: new Promise(z => { done = z; }) }, iv = setInterval(() => { if (ap && ap.copie) apAsk('/copie?do=retenu&id=' + id, true); }, 8000);
+  if (ap && ap.copie) apAsk('/copie?do=retenu&id=' + id, true);
+  d.say = o => camSay('vt', { to: d.from, id, ...o });
+  d.open = () => { const pc = d.pc = new RTCPeerConnection({ iceServers: RTC_ICE }); pc.onicecandidate = e => { if (e.candidate) { for (const x of vtPub(e.candidate.candidate)) d.mine.add(x); d.say({ q: 'ice', c: e.candidate.toJSON() }); } }; pc.onconnectionstatechange = () => { if (/failed|closed/.test(pc.connectionState)) d.close(false); }; return pc; };
+  d.ice = async c => { for (const x of vtPub(c.candidate)) d.his.add(x); if (d.pc && d.pc.remoteDescription) await d.pc.addIceCandidate(c).catch(() => {}); else d.wait.push(c); };
+  d.desc = async s => { await d.pc.setRemoteDescription(s); for (const c of d.wait.splice(0)) await d.pc.addIceCandidate(c).catch(() => {}); };
+  d.close = ok => { if (d.fin) return; d.fin = true; clearInterval(iv); clearTimeout(d.t); vtDirs.delete(id); vtAwake = false; if (!ok) vtFails.set(id, Date.now()); try { d.pc && d.pc.close(); } catch (e) {} done(!!ok); };
+  d.alive = ms => { clearTimeout(d.t); d.t = setTimeout(() => d.close(false), ms); }; d.hear = m => Promise.resolve(hear(m, d)).catch(e => { console.warn('lien direct', e); d.close(false); });
+  vtDirs.set(id, d); vtAwake = true; return d;
+}
+// Côté qui reçoit : demande, puis va chercher les morceaux qui manquent, deux d'avance
+async function vtDirect(r) {
+  if (!window.RTCPeerConnection || vtDirs.has(r.id)) return false; try { await camReady; } catch (e) { return false; } if (!camCh) return false; vtTried.set(r.id, Date.now());
+  let x = null, got = 0, need = [], cur = [], size = 0; const wait = [];
+  const d = vtLink(r.id, null, async (m, d) => {
+    if (m.q === 'ai' && !x) {
+      if (!(m.size > 0) || m.parts !== Math.max(1, Math.ceil(m.size / VT_PART)) || !/^[a-z0-9]{6,40}$/.test(m.tid)) return; x = { tid: m.tid, size: m.size, parts: m.parts, type: m.type, from: m.nom }; d.from = m.from; d.alive(12000); clearInterval(iv);
+      const have = await vtHave(x.tid); got = have.size; for (let p = 0; p < x.parts; p++) if (!have.has(p)) need.push(p); if (!need.length) { d.close(true); return; }
+      const pc = d.open(), dc = pc.createDataChannel('v'); dc.binaryType = 'arraybuffer'; const ask = () => { while (wait.length < 2 && need.length) { const p = need.shift(); wait.push(p); dc.send(String(p)); } };
+      dc.onopen = async () => { if (!await vtSame(d)) { d.say({ q: 'non' }); d.close(false); return; } if (d.fin) return; d.alive(15000); vtShow(r, 0, Math.round(got / x.parts * 100), 'en direct', x.from); ask(); }; dc.onclose = () => d.close(got >= x.parts);
+      dc.onmessage = async e => { // morceau entier : rangé, puis on demande le suivant
+        d.alive(15000); cur.push(e.data); size += e.data.byteLength; const p = wait[0]; if (p == null || size > vtLen(x, p)) { d.close(false); return; } if (size < vtLen(x, p)) return; wait.shift(); const b = new Blob(cur); cur = []; size = 0; ask();
+        try { await vtPut(x.tid, p, b); } catch (er) { console.warn('place', er); d.close(false); return; } got++; vtShow(r, 0, Math.round(got / x.parts * 100), 'en direct', x.from); if (got >= x.parts) { dc.send('fin'); setTimeout(() => d.close(true), 300); }
+      };
+      await pc.setLocalDescription(await pc.createOffer()); d.say({ q: 'offre', s: pc.localDescription.toJSON() }); return;
+    }
+    if (m.q === 'reponse') await d.desc(m.s); else if (m.q === 'ice') await d.ice(m.c);
+  }), ask = () => camSay('vt', { q: 'veux', id: r.id, app: vtAppOn() ? 1 : 0 }), iv = setInterval(ask, 1500);
+  d.alive(6500); ask(); const ok = await d.end; clearInterval(iv); if (!ok) { vtBar(''); return false; }
+  await vtDone(r, x); return true;
+}
+// Côté qui a la vidéo
+async function vtServe(r, v, from) {
+  const size = v.blob.size, type = (v.blob.type || 'video/mp4').split(';')[0]; let sent = 0, full = false; const q = [];
+  const d = vtLink(r.id, from, async (m, d) => {
+    if (m.q === 'offre') {
+      const pc = d.open(); pc.ondatachannel = e => {
+        const dc = e.channel; dc.binaryType = 'arraybuffer'; dc.bufferedAmountLowThreshold = 1 << 20; let busy = false; dc.onclose = () => d.close(full);
+        const run = async () => {
+          if (busy) return; busy = true;
+          try { for (let p; (p = q.shift()) != null;) { const b = await v.blob.slice(p * VT_PART, Math.min(size, (p + 1) * VT_PART)).arrayBuffer(); for (let i = 0; i < b.byteLength; i += VT_DC) { while (dc.bufferedAmount > 4 << 20) { await new Promise(z => { const t = setTimeout(z, 1000); dc.onbufferedamountlow = () => { clearTimeout(t); z(); }; }); if (d.fin) return; } dc.send(b.slice(i, i + VT_DC)); } sent++; d.alive(20000); vtShow(r, 1, Math.min(99, Math.round(p * VT_PART / size * 100)), 'en direct'); } } catch (er) { d.close(false); } finally { busy = false; }
+        };
+        dc.onmessage = e => { d.alive(20000); if (e.data === 'fin') { full = true; setTimeout(() => d.close(true), 600); return; } const p = +e.data; if (p >= 0 && p * VT_PART < size) { q.push(p); run(); } };
+      };
+      await d.desc(m.s); await pc.setLocalDescription(await pc.createAnswer()); d.say({ q: 'reponse', s: pc.localDescription.toJSON() }); return;
+    }
+    if (m.q === 'ice') await d.ice(m.c); else if (m.q === 'non') d.close(false);
+  });
+  d.alive(15000); let t = null; try { t = await vtRelay('prend', { id: r.id, size, type, nom: devName() }); } catch (e) {} if (!t || !t.ok) { d.close(false); return; }
+  d.say({ q: 'ai', tid: t.tid, parts: t.parts, size, type, nom: devName() });
+  const ok = await d.end; if (sent) vtBar(''); if (ok) toast('🎬 ' + vtName(r) + ' est arrivée sur ton autre appareil'); else vtAgain(1500);
+}
+// ---------- Avec l'app Android : elle copie aussi quand la page est fermée ----------
+let vtTokAt = 0;
+async function apCopie(r) {
+  const c = r.copie; if (!c) return; const j = String(c.j || ''), act = (c.l || []).filter(x => x.voie === 'direct' || x.voie === 'internet')[0];
+  if (!user || !linked()) { clearTimeout(apCopie.t); apCopie.t = setTimeout(() => { if (ap) apCopie(ap); }, 2000); return; } // compte pas encore reconnu
+  if (act && !vtDirs.size) { vtBar((act.sens === 'envoie' ? '⬆︎ ' : '⬇︎ ') + '« ' + act.t + ' » : ' + act.pct + ' % · ' + (act.voie === 'direct' ? 'en direct' : 'par Internet') + ' · tu peux fermer l\'app'); apCopie.bar = 1; } else if (apCopie.bar) { apCopie.bar = 0; vtBar(''); }
+  const [u, d, exp] = j.split('.'); if (u === user.id && d === myDev && +exp > Date.now() + 30 * DAY || Date.now() - vtTokAt < 120000 || !sb || !linked()) return; vtTokAt = Date.now();
+  const k = await vtRelay('jeton').catch(() => null); if (k && k.jeton && user) { const a = await apAsk('/copie?do=jeton&j=' + encodeURIComponent(k.jeton), true, 6000); if (a && a.ok) { if (ap && ap.copie) ap.copie.j = k.jeton.slice(0, k.jeton.lastIndexOf('.')); if (vtList().length) setTimeout(() => vtRun(), 1000); } }
+}
+const apForget = () => ap && ap.copie ? apAsk('/copie?do=oublie', true, 2500) : null; // déconnexion : l'app ne peut plus rien copier pour ce compte
+// Vidéo arrivée pendant que la page était fermée : elle est déjà dans la galerie, on la range ici
+async function apVideo(x) {
+  const r = recDocs.get(x.id), old = await get('video', x.id).catch(() => null);
+  if (r && !r.deleted && !old) { const blob = await apFile(x.id); if (!blob || blob.size !== x.s) return; await vtStore(r, blob, x.de, x.gal); if (r.want && r.want[myDev]) await vtUnwant(r).catch(() => {}); }
+  else if (!r && !lastSync) return; // fiches pas encore là : la prochaine fois
+  await apGot(x.id);
 }
 async function vtUpload() {
   for (const t of vtOut().filter(x => !x.sent)) {
@@ -11145,6 +11281,7 @@ addEventListener('resize', narrow);
 // Écran allumé : « scène » (par défaut) | « travail » (répétition et notes aussi) | « toujours »
 function awakeWanted() {
   if (rec && !rec.tel) return true; // pendant un enregistrement, l'écran ne se met pas en veille (inutile avec l'app Android)
+  if (vtAwake) return true; // une vidéo passe d'un appareil à l'autre
   const m = pref('awake', 'stage'), v = curView();
   if (m === 'always') return true;
   if (m === 'work') return v === 'stage' || v === 'editor' || !!document.querySelector('.sheet .rhplayer');
@@ -11299,7 +11436,7 @@ function accountSheet() {
       const { error } = await sb.rpc('delete_my_account');
       if (error) { toast(/dernier_responsable/.test(errText(error)) ? 'Tu es le dernier responsable d\'une équipe : nomme d\'abord un autre responsable (onglet Membres).' : /compte_administrateur/.test(errText(error)) ? 'Le compte administrateur de l\'app ne peut pas être supprimé ici.' : 'Erreur : ' + errText(error)); return; }
       document.querySelectorAll('.sheet:not(.floatmini)').forEach(x => x.remove());
-      leaving = true; await sb.auth.signOut(); try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
+      leaving = true; await apForget(); await sb.auth.signOut(); try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
       for (const st of ['songs', 'sets', 'items', 'recs', 'pnotes', 'rsvps', 'notes', 'audio']) { try { for (const o of await all(st)) await del(st, o.id); } catch (e) {} }
       location.reload();
     };
@@ -11308,6 +11445,7 @@ function accountSheet() {
 // ---------- Aide, premiers pas, à propos ----------
 // Nouveautés montrées une fois après une mise à jour (les plus récentes en premier)
 const NEWS = [
+  [227, 'Faire venir une vidéo d\'un de tes appareils : en direct sur le même Wi-Fi, plus vite par Internet, et l\'app demande avant d\'y faire passer une grosse vidéo. Sur Android, avec l\'app 1.4, ça continue même app fermée et écran éteint.'],
   [226, 'Android : le son d\'une vidéo lue dans l\'app sort maintenant par les deux haut-parleurs, comme pour les enregistrements.'],
   [225, 'Filmer : si la caméra est encore prise par une autre app, l\'écran reste ouvert et réessaie tout seul, au lieu de se fermer avec «\u00a0Caméra indisponible\u00a0».'],
   [223, 'App Android 1.2 : en mode scène, le téléphone passe en «\u00a0Ne pas déranger\u00a0». Tes données et tes enregistrements sont copiés dans un dossier du téléphone. Et un widget «\u00a0À travailler\u00a0» fait écouter les chants du prochain set. Mise à jour : Réglages › App Android.'],
@@ -11629,6 +11767,7 @@ function helpSheet() {
     ${isAndroid() ? `<details class="hdet"><summary>App Android</summary><ul>
       <li><b>Écran éteint</b> : un enregistrement continue quand tu éteins l'écran ou changes d'app. La notification permet la pause, les repères et l'arrêt.</li>
       <li><b>Deux appuis sur le bouton d'alimentation</b> : à régler une fois (Réglages › App Android › Réglages de l'app). Deux appuis de plus pour arrêter, puis « Renommer » si tu veux lui donner un nom ; c'est rangé dans « Enregistrements sauvages ».</li>
+      <li><b>Vidéos entre tes appareils</b> : « Faire venir sur cet appareil » marche aussi app fermée et écran éteint, pour envoyer comme pour recevoir. L'app regarde toutes les 15 minutes environ s'il y a une demande. Garde l'autorisation « Batterie » ; téléphone éteint ou app arrêtée avec « Forcer l'arrêt », rien ne passe.</li>
       <li><b>Galerie</b> : tes vidéos sont copiées dans l'album « Sets & Notes ».</li>
       <li><b>Mode culte</b> : en mode scène, le téléphone passe en « Ne pas déranger » (appels et notifications), puis la sonnerie revient quand tu en sors. À autoriser une fois : Réglages de l'app › Mode culte.</li>
       <li><b>Copie de sécurité</b> : chaque jour où tu ouvres l'app, tes chants, sets et notes, et tes enregistrements, sont copiés dans Documents › Sets & Notes (14 derniers jours gardés). Pour revenir en arrière : Données et sauvegarde › Restaurer.</li>
